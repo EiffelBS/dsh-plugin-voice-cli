@@ -1,0 +1,102 @@
+/** Window shortcuts contributed to DSH's editable keyboard command catalog. */
+import { voiceControlForTarget } from './controls.ts'
+import { en } from './locales.ts'
+
+export interface ShortcutBindingLike {
+  readonly code: string
+  readonly secondCode?: string
+  readonly modifiers: readonly string[]
+}
+
+export interface ShortcutContextLike {
+  readonly modal: string | null
+  readonly region: 'page' | 'editable' | 'terminal'
+  readonly target: Element | null
+}
+
+export type ShortcutResolutionLike =
+  | { readonly status: 'handled'; run(): void }
+  | { readonly status: 'blocked'; readonly reason: string }
+  | { readonly status: 'pass' }
+
+export interface ShortcutCommandLike {
+  readonly id: string
+  readonly label: () => string
+  readonly aliases: readonly string[]
+  readonly defaults: Readonly<Record<string, ShortcutBindingLike>>
+  readonly regions: readonly string[]
+  readonly modals: readonly string[]
+  resolve(context: ShortcutContextLike): ShortcutResolutionLike
+}
+
+export interface ShortcutsServiceLike {
+  register(command: ShortcutCommandLike): () => void
+}
+
+const DICTATE_DEFAULTS: Readonly<Record<string, ShortcutBindingLike>> = {
+  'desktop:macos': { code: 'Space', modifiers: ['primary', 'shift'] },
+  'desktop:windows': { code: 'Space', modifiers: ['primary', 'shift'] },
+  'desktop:linux': { code: 'KeyD', modifiers: ['primary', 'shift'] },
+  'web:macos': { code: 'Space', modifiers: ['primary', 'shift'] },
+  'web:windows': { code: 'Space', modifiers: ['primary', 'shift'] },
+}
+
+const UNDO_DEFAULTS: Readonly<Record<string, ShortcutBindingLike>> = {
+  'desktop:macos': { code: 'KeyZ', modifiers: ['primary', 'alt'] },
+  'desktop:windows': { code: 'KeyZ', modifiers: ['primary', 'alt'] },
+  'desktop:linux': { code: 'KeyU', modifiers: ['primary', 'alt'] },
+  'web:macos': { code: 'KeyZ', modifiers: ['primary', 'alt'] },
+  'web:windows': { code: 'KeyZ', modifiers: ['primary', 'alt'] },
+}
+
+function defaultLabel(key: string): string {
+  return (en as Record<string, string>)[key] ?? key
+}
+
+/** Build the command definitions; exposed for tests and the client entry. */
+export function voiceShortcutCommands(labelFor: (key: string) => string = defaultLabel): ShortcutCommandLike[] {
+  return [
+    {
+      id: 'voiceCli.toggleDictation',
+      label: () => labelFor('shortcut.dictate'),
+      aliases: ['voice dictation', 'dictate', 'microphone', 'speech to text', 'transcription'],
+      defaults: DICTATE_DEFAULTS,
+      regions: ['page', 'editable'],
+      modals: [],
+      resolve(context) {
+        if (context.modal !== null || context.region === 'terminal') return { status: 'pass' }
+        const control = voiceControlForTarget(context.target)
+        if (control === undefined) return { status: 'pass' }
+        return { status: 'handled', run: () => { control.toggleDictation() } }
+      },
+    },
+    {
+      id: 'voiceCli.undoLastTranscription',
+      label: () => labelFor('shortcut.undo'),
+      aliases: ['undo dictation', 'undo transcription', 'remove transcription'],
+      defaults: UNDO_DEFAULTS,
+      regions: ['page', 'editable'],
+      modals: [],
+      resolve(context) {
+        if (context.modal !== null || context.region === 'terminal') return { status: 'pass' }
+        const control = voiceControlForTarget(context.target)
+        if (control === undefined) return { status: 'pass' }
+        if (!control.canUndo()) return { status: 'blocked', reason: labelFor('undoUnavailable') }
+        return { status: 'handled', run: () => { control.undoLastTranscription() } }
+      },
+    },
+  ]
+}
+
+/** Register both shortcuts and return one disposer that removes them. */
+export function registerVoiceShortcuts(
+  shortcuts: ShortcutsServiceLike,
+  labelFor: (key: string) => string = defaultLabel,
+): () => void {
+  const disposers = voiceShortcutCommands(labelFor).map(command => shortcuts.register(command))
+  return () => {
+    for (const dispose of disposers) {
+      try { dispose() } catch { /* continue removing the other command */ }
+    }
+  }
+}

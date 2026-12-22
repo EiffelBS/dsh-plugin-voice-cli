@@ -80,14 +80,43 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
   }
 }
 
+const hosts: HTMLElement[] = []
+
 function renderButton(overrides: Partial<Parameters<typeof VoiceButton>[0]> = {}) {
-  const insertText = vi.fn(() => true)
-  const captureInsertion = vi.fn(() => ({ marker: 1 }))
-  let capture = 0
-  captureInsertion.mockImplementation(() => ({ marker: ++capture }))
+  const state = { revision: 0, text: '', undoes: 0 }
+  const host = document.createElement('div')
+  const editor = document.createElement('div')
+  editor.setAttribute('role', 'textbox')
+  editor.setAttribute('contenteditable', 'true')
+  editor.tabIndex = 0
+  editor.textContent = ''
+  editor.addEventListener('keydown', (event) => {
+    const keyboard = event as KeyboardEvent
+    if ((keyboard.ctrlKey || keyboard.metaKey) && !keyboard.altKey && !keyboard.shiftKey && keyboard.key.toLowerCase() === 'z') {
+      event.preventDefault()
+      state.undoes += 1
+      state.revision += 1
+      state.text = ''
+      editor.textContent = ''
+    }
+  })
+  const mount = document.createElement('div')
+  host.append(editor, mount)
+  document.body.append(host)
+  hosts.push(host)
+
+  const captureInsertion = vi.fn(() => ({ draftRev: state.revision, start: state.text.length, end: state.text.length }))
+  const insertText = vi.fn((text: string, span: unknown) => {
+    const incoming = span as { draftRev?: number } | null
+    if (incoming?.draftRev !== state.revision) return false
+    state.text += text
+    state.revision += 1
+    editor.textContent = state.text
+    return true
+  })
   const onActiveChange = vi.fn()
   const openSettings = vi.fn(() => true)
-  const view = render(
+  const element = (
     <VoiceButton
       t={t}
       sessionId="session-1"
@@ -95,9 +124,37 @@ function renderButton(overrides: Partial<Parameters<typeof VoiceButton>[0]> = {}
       onActiveChange={onActiveChange}
       openSettings={openSettings}
       {...overrides}
-    />,
+    />
   )
-  return { ...view, insertText, captureInsertion, onActiveChange, openSettings }
+  const view = render(element, { container: mount })
+  return {
+    ...view,
+    host,
+    editor,
+    state,
+    element,
+    insertText,
+    captureInsertion,
+    onActiveChange,
+    openSettings,
+    typeInDraft(next: string) {
+      state.text = next
+      state.revision += 1
+      editor.textContent = next
+      fireEvent.input(editor)
+    },
+  }
+}
+
+async function dictate(button: ReturnType<typeof renderButton>): Promise<void> {
+  fireEvent.click(screen.getByRole('button', { name: en.dictate }))
+  await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+  fireEvent.click(screen.getByRole('button', { name: en.stop }))
+}
+
+async function waitForIdleWithTranscript(button: ReturnType<typeof renderButton>): Promise<void> {
+  await waitFor(() => expect(button.state.text).toBe('Bonjour le monde'))
+  await waitFor(() => expect(screen.getByRole('button', { name: en.dictate })).toBeTruthy())
 }
 
 beforeEach(() => {
@@ -110,20 +167,20 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  for (const host of hosts.splice(0)) host.remove()
 })
 
 describe('VoiceButton', () => {
-  it('records, transcribes, inserts at the captured cursor, and returns to idle', async () => {
-    const { insertText, captureInsertion, onActiveChange } = renderButton()
+  it('records, transcribes, focuses the draft, and inserts at the captured cursor', async () => {
+    const button = renderButton()
     const trigger = screen.getByRole('button', { name: en.dictate })
     expect(trigger).toBeTruthy()
-    expect(onActiveChange).toHaveBeenLastCalledWith(false)
+    expect(button.onActiveChange).toHaveBeenLastCalledWith(false)
 
     fireEvent.click(trigger)
     await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
-    expect(captureInsertion).toHaveBeenCalledTimes(1)
     expect(recorderMocks.instances).toHaveLength(1)
-    expect(onActiveChange).toHaveBeenLastCalledWith(true)
+    expect(button.onActiveChange).toHaveBeenLastCalledWith(true)
     expect(screen.getByText(/Recording/)).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: en.stop }))
@@ -131,9 +188,11 @@ describe('VoiceButton', () => {
     const [blob, signal] = apiMocks.transcribeWav.mock.calls[0] as [Blob, AbortSignal]
     expect(blob).toBeInstanceOf(Blob)
     expect(signal).toBeInstanceOf(AbortSignal)
-    await waitFor(() => expect(insertText).toHaveBeenCalledWith('Bonjour le monde', { marker: 1 }))
-    await waitFor(() => expect(screen.getByRole('button', { name: en.dictate })).toBeTruthy())
-    expect(onActiveChange).toHaveBeenLastCalledWith(false)
+    await waitForIdleWithTranscript(button)
+    expect(button.insertText).toHaveBeenCalledWith('Bonjour le monde', { draftRev: 0, start: 0, end: 0 })
+    expect(document.activeElement).toBe(button.editor)
+    expect(button.onActiveChange).toHaveBeenLastCalledWith(false)
+    expect(screen.getByRole('button', { name: en.undoLast })).toBeTruthy()
   })
 
   it('guides setup when the Host is not ready and opens plugin settings', async () => {
@@ -162,17 +221,19 @@ describe('VoiceButton', () => {
   })
 
   it('offers insertion when the draft changed during dictation', async () => {
-    const { insertText, captureInsertion } = renderButton()
-    insertText.mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const button = renderButton()
     fireEvent.click(screen.getByRole('button', { name: en.dictate }))
     await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    act(() => { button.typeInDraft('brouillon') })
     fireEvent.click(screen.getByRole('button', { name: en.stop }))
     await waitFor(() => expect(screen.getByText(en.conflict)).toBeTruthy())
-    expect(insertText).toHaveBeenCalledWith('Bonjour le monde', { marker: 1 })
+    expect(button.insertText).toHaveBeenCalledWith('Bonjour le monde', { draftRev: 0, start: 0, end: 0 })
+
     fireEvent.click(screen.getByRole('button', { name: en.insert }))
-    await waitFor(() => expect(insertText).toHaveBeenCalledWith('Bonjour le monde', { marker: 2 }))
-    expect(captureInsertion).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(button.state.text).toBe('brouillonBonjour le monde'))
+    expect(button.insertText).toHaveBeenLastCalledWith('Bonjour le monde', { draftRev: 1, start: 9, end: 9 })
     await waitFor(() => expect(screen.getByRole('button', { name: en.dictate })).toBeTruthy())
+    expect(screen.getByRole('button', { name: en.undoLast })).toBeTruthy()
   })
 
   it('reports microphone permission and device failures with retry', async () => {
@@ -244,17 +305,54 @@ describe('VoiceButton', () => {
     expect(apiMocks.transcribeWav).not.toHaveBeenCalled()
   })
 
+  it('undoes the last transcript through the draft history and refocuses the editor', async () => {
+    const button = renderButton()
+    await dictate(button)
+    await waitForIdleWithTranscript(button)
+    expect(document.activeElement).toBe(button.editor)
+
+    fireEvent.click(screen.getByRole('button', { name: en.undoLast }))
+    await waitFor(() => expect(button.state.text).toBe(''))
+    expect(button.state.undoes).toBe(1)
+    expect(button.state.revision).toBe(2)
+    expect(screen.queryByRole('button', { name: en.undoLast })).toBeNull()
+    expect(document.activeElement).toBe(button.editor)
+    expect(screen.getByText(en.undoDone)).toBeTruthy()
+  })
+
+  it('withdraws undo once the draft changes after insertion', async () => {
+    const button = renderButton()
+    await dictate(button)
+    await waitForIdleWithTranscript(button)
+    expect(screen.getByRole('button', { name: en.undoLast })).toBeTruthy()
+
+    act(() => { button.typeInDraft('autre texte') })
+    await waitFor(() => expect(screen.queryByRole('button', { name: en.undoLast })).toBeNull())
+    expect(button.state.undoes).toBe(0)
+  })
+
   it('resets when the session changes and respects the locked prop', async () => {
-    const { rerender, insertText } = renderButton()
+    const button = renderButton()
+    await dictate(button)
+    await waitForIdleWithTranscript(button)
+    expect(screen.getByRole('button', { name: en.undoLast })).toBeTruthy()
+
+    button.rerender(<VoiceButton {...button.element.props} t={t} sessionId="session-2" />)
+    await waitFor(() => expect(screen.queryByRole('button', { name: en.undoLast })).toBeNull())
+    await waitFor(() => expect(screen.getByRole('button', { name: en.dictate })).toBeTruthy())
+
+    button.rerender(<VoiceButton {...button.element.props} t={t} sessionId="session-2" locked />)
+    const trigger = screen.getByRole('button', { name: en.dictate }) as HTMLButtonElement
+    expect(trigger.disabled).toBe(true)
+  })
+
+  it('cancels an in-progress recording when the session changes', async () => {
+    const button = renderButton()
     fireEvent.click(screen.getByRole('button', { name: en.dictate }))
     await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
-    rerender(<VoiceButton t={t} sessionId="session-2" inputActions={{ captureInsertion: vi.fn(() => 1), insertText }} />)
+    button.rerender(<VoiceButton {...button.element.props} t={t} sessionId="session-2" />)
     await waitFor(() => expect(screen.getByRole('button', { name: en.dictate })).toBeTruthy())
     const cancelCount = recorderMocks.instances[0]?.cancel.mock.calls.length ?? 0
     expect(cancelCount).toBeGreaterThan(0)
-
-    rerender(<VoiceButton t={t} sessionId="session-2" locked inputActions={{ captureInsertion: vi.fn(() => 1), insertText }} />)
-    const trigger = screen.getByRole('button', { name: en.dictate }) as HTMLButtonElement
-    expect(trigger.disabled).toBe(true)
   })
 })

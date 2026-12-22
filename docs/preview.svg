@@ -63,6 +63,10 @@
   <path d="M68 234.5v9M63.5 239h9" stroke="#64748b" stroke-width="1.6" stroke-linecap="round"/>
   <rect x="88" y="233" width="74" height="12" rx="6" fill="#f1f5f9"/>
   <rect x="96" y="237" width="44" height="4" rx="2" fill="#cbd5e1"/>
+  <g transform="translate(256 230) scale(0.75)" fill="none" stroke="#64748b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9 14 4 9l5-5"/>
+    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
+  </g>
   <circle cx="292" cy="239" r="15" fill="url(#mic)"/>
   <rect x="288.5" y="230.5" width="7" height="12" rx="3.5" fill="#ffffff"/>
   <path d="M284.5 238.5a7.5 7.5 0 0 0 15 0M292 246v3.5M288 249.5h8" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round"/>

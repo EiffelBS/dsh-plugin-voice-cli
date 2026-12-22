@@ -2,7 +2,7 @@
 
 Local speech-to-text dictation for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH), powered by [audio.cpp](https://github.com/0xShug0/audio.cpp).
 
-The plugin adds a microphone button to the chat composer. Record a sentence, stop, and the transcript is inserted into the draft for review. Nothing is sent to a model until you press Send, and the audio never leaves your computer.
+The plugin adds a microphone button to the chat composer. Record a sentence, stop, and the transcript is inserted into the draft for review. You can also start or stop dictation from a keyboard shortcut, and undo the last transcript with a toolbar icon or another shortcut. Nothing is sent to a model until you press Send, and the audio never leaves your computer.
 
 ![Voice CLI adds a microphone button to the composer and a settings card to the Plugins page](docs/preview.svg)
 
@@ -10,6 +10,8 @@ The plugin adds a microphone button to the chat composer. Record a sentence, sto
 
 - **Push-to-talk dictation in the composer.** Click the microphone, speak, click Stop. The transcript lands at the cursor position when you started recording.
 - **Review before sending.** The transcript is plain editable text in the draft. If the draft changed while you were speaking, the plugin offers **Insert** or discard instead of overwriting your text.
+- **Keyboard shortcuts, editable in DSH.** Start or stop dictation from the keyboard and undo the last transcript with another shortcut. Both commands appear in DSH's keyboard shortcut reference and can be rebound or cleared under **Settings → Keyboard shortcuts**.
+- **One-step undo for the last transcript.** After insertion, an undo icon appears beside the microphone. It undoes that dictation in the draft's own history and puts the caret back in the editor. The offer disappears as soon as you make a newer draft edit, so later text is never undone by mistake.
 - **Local recognition through audio.cpp.** Uses the `audiocpp_cli` executable you already have and the speech-recognition models installed in your models folder. No cloud transcription provider is involved.
 - **Model discovery and selection.** Lists installed, single-file GGUF speech-recognition models from audio.cpp's own `model_specs`, grouped by family, with an automatic choice that prefers small fast multilingual models.
 - **Optional in-app model downloads.** When Python 3 and audio.cpp's `tools/model_manager_v2.py` are present, the settings page can start a model download and show its progress. Downloads use audio.cpp's catalog and package manager, not a copy maintained here.
@@ -67,17 +69,32 @@ If you prefer editing the profile configuration directly, the same settings are 
 1. Click the microphone button in the composer toolbar, between the model picker and Send.
 2. Allow microphone access the first time your browser or desktop app asks.
 3. Speak, then click the stop button (or press **Escape** to cancel and discard the recording). Recording stops automatically after two minutes.
-4. While the local model runs, the toolbar shows **Transcribing…**. The transcript is inserted into the draft when recognition finishes.
-5. Review and edit the text, then send the message normally.
+4. While the local model runs, the toolbar shows **Transcribing…**. The transcript is inserted into the draft and focus returns to the editor when recognition finishes.
+5. To revert that dictation, click the undo icon beside the microphone (or press the undo shortcut below). The icon is available only while the dictation is still the latest draft edit.
+6. Review and edit the text, then send the message normally.
 
 Toolbar behavior:
 
 - **Cancel (×)** discards the current recording, cancels transcription, or dismisses an error.
 - If the draft changed during transcription, the transcript is kept aside. Choose **Insert** to place it at the current cursor, or discard it.
+- **Undo** appears beside the microphone after a successful insertion. It performs one undo of the dictation in the draft editor, restoring any text the transcript replaced. Typing or making another draft change withdraws the undo icon and shortcut.
 - When setup is incomplete, the toolbar explains what is missing and offers **Open settings**, which jumps to the plugin page. Without that navigation control, it shows where to find the plugin in **Plugins**.
 - Errors are shown in the composer toolbar in user-facing language; technical details stay in the Host log.
 
 The composer button uses DSH's single `conversation.input.activity` seat, the same seat as DSH's experimental built-in voice input. Do not enable both voice plugins at the same time.
+
+### Keyboard shortcuts
+
+Voice CLI registers two editable commands in DSH's shortcut catalog:
+
+| Action | Windows | macOS |
+|---|---|---|
+| Start or stop dictation | `Ctrl+Shift+Space` | `⌘⇧Space` |
+| Undo last transcription | `Ctrl+Alt+Z` | `⌘⌥Z` |
+
+On Linux Desktop the defaults are `Ctrl+Shift+D` for dictation and `Ctrl+Alt+U` for undo, because DSH reserves Space and the primary-modifier `Z` chord there. Linux Web has no default binding for these commands.
+
+To change them, open **Settings → Keyboard shortcuts**, or press `Ctrl+/` (`⌘/` on macOS) when no settings or other modal dialog is open. Search for **Voice CLI**, select a command row, and record a new combination; the same dialog can clear a binding or restore its default. The commands work while the DSH window is focused and a Voice CLI composer is visible; they are not operating-system-wide global hotkeys and are ignored while a modal or terminal owns input.
 
 ## Privacy and security
 
@@ -124,7 +141,8 @@ If in-app downloads are unavailable, the settings page explains which prerequisi
 ## Limitations
 
 - Local Host only; remote browser access is refused by design.
-- Completed recordings only. There is no streaming captions, wake word, global hotkey, auto-send, or browser-only fallback.
+- Completed recordings only. There is no streaming captions, wake word, OS-wide global hotkey, auto-send, or browser-only fallback.
+- Undo of the last transcript is a single draft-history step. It is offered only until a newer draft edit or Session change; otherwise use DSH's normal editor undo.
 - Only ASR packages with one GGUF file are supported in this release.
 - Recording stops at two minutes.
 - DSH updates can change client slot or service contracts. If the plugin does not load after a DSH upgrade, check the Plugins page for errors before enabling version exemptions.
@@ -153,7 +171,7 @@ pnpm run build
 - `src/index.ts` is the Host entry: configuration, local routes, CLI probing, model catalog and downloads.
 - `src/client/` is the browser half: the composer microphone activity, settings page, WAV capture/resampling, and locale dictionaries.
 - `src/host/` holds Node-only modules. `lib/` is committed because installations from Git or a local link do not run a build step.
-- Tests use Vitest. Host tests cover config parsing, catalog resolution, WAV validation, the service, and HTTP routes; client tests cover the composer state machine and settings interactions in jsdom. They do not require audio.cpp or model weights.
+- Tests use Vitest. Host tests cover config parsing, catalog resolution, WAV validation, the service, and HTTP routes; client tests cover the composer state machine, undo availability, shortcut routing, and settings interactions in jsdom. They do not require audio.cpp or model weights.
 
 Before reporting a change, verify it on a dedicated DSH instance with its own `DSH_HOME` and a free port — never on a running personal instance. A real end-to-end check uses a fake microphone WAV and audio.cpp with an installed model.
 

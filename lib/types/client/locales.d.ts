@@ -12,6 +12,10 @@ export declare const en: {
     readonly insert: "Insert";
     readonly openSettings: "Open settings";
     readonly dismiss: "Close";
+    readonly undoLast: "Undo last transcription";
+    readonly undoDone: "Last transcription undone.";
+    readonly undoFailed: "Could not undo the last transcription.";
+    readonly undoUnavailable: "There is no transcription to undo.";
     readonly setupChecking: "Checking voice setup…";
     readonly setupNeeded: "Voice dictation needs a quick setup. Choose the audio.cpp program and an installed speech model in the plugin settings.";
     readonly setupManual: "Open the Plugins page and choose Voice CLI to finish setup.";
@@ -32,6 +36,7 @@ export declare const en: {
     readonly noConnection: "The voice service did not answer. Try again.";
     readonly 'settings.heading': "Voice dictation";
     readonly 'settings.intro': "Turn what you say into editable text in the chat draft using a local audio.cpp model. Nothing is sent to the cloud.";
+    readonly 'settings.shortcutHint': "Voice CLI shortcuts can be changed under Settings → Keyboard shortcuts.";
     readonly 'settings.cliLabel': "audio.cpp program";
     readonly 'settings.cliPlaceholder': "Full path to audiocpp_cli.exe";
     readonly 'settings.cliHelp': "The audio.cpp command-line program installed on this computer.";
@@ -93,6 +98,8 @@ export declare const en: {
     readonly 'settings.notReady': "Finish setup below to enable dictation.";
     readonly 'settings.languageCountOne': "{count} language";
     readonly 'settings.languageCountMany': "{count} languages";
+    readonly 'shortcut.dictate': "Voice CLI: start or stop dictation";
+    readonly 'shortcut.undo': "Voice CLI: undo last transcription";
 };
 export type VoiceCliKey = keyof typeof en;
 export declare const fr: Record<VoiceCliKey, string>;

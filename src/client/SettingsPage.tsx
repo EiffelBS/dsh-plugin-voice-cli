@@ -334,6 +334,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
         <div className="vc-settingsHead">
           <h3 className="vc-settingsTitle">{t('settings.heading')}</h3>
           <p className="vc-settingsIntro">{t('settings.intro')}</p>
+          <p className="vc-help">{t('settings.shortcutHint')}</p>
         </div>
 
         <div className="vc-banner" data-tone={status.ready ? 'ok' : undefined} role="status">

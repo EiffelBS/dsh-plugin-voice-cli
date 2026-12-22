@@ -14,6 +14,10 @@ export const en = {
   insert: 'Insert',
   openSettings: 'Open settings',
   dismiss: 'Close',
+  undoLast: 'Undo last transcription',
+  undoDone: 'Last transcription undone.',
+  undoFailed: 'Could not undo the last transcription.',
+  undoUnavailable: 'There is no transcription to undo.',
   setupChecking: 'Checking voice setup…',
   setupNeeded: 'Voice dictation needs a quick setup. Choose the audio.cpp program and an installed speech model in the plugin settings.',
   setupManual: 'Open the Plugins page and choose Voice CLI to finish setup.',
@@ -35,6 +39,7 @@ export const en = {
 
   'settings.heading': 'Voice dictation',
   'settings.intro': 'Turn what you say into editable text in the chat draft using a local audio.cpp model. Nothing is sent to the cloud.',
+  'settings.shortcutHint': 'Voice CLI shortcuts can be changed under Settings → Keyboard shortcuts.',
   'settings.cliLabel': 'audio.cpp program',
   'settings.cliPlaceholder': 'Full path to audiocpp_cli.exe',
   'settings.cliHelp': 'The audio.cpp command-line program installed on this computer.',
@@ -96,6 +101,8 @@ export const en = {
   'settings.notReady': 'Finish setup below to enable dictation.',
   'settings.languageCountOne': '{count} language',
   'settings.languageCountMany': '{count} languages',
+  'shortcut.dictate': 'Voice CLI: start or stop dictation',
+  'shortcut.undo': 'Voice CLI: undo last transcription',
 } as const
 
 export type VoiceCliKey = keyof typeof en
@@ -112,6 +119,10 @@ export const fr: Record<VoiceCliKey, string> = {
   insert: 'Insérer',
   openSettings: 'Ouvrir les réglages',
   dismiss: 'Fermer',
+  undoLast: 'Annuler la dernière transcription',
+  undoDone: 'Dernière transcription annulée.',
+  undoFailed: 'Impossible d’annuler la dernière transcription.',
+  undoUnavailable: 'Aucune transcription à annuler.',
   setupChecking: 'Vérification de la configuration vocale…',
   setupNeeded: 'La dictée vocale doit être configurée. Choisissez le programme audio.cpp et un modèle vocal installé dans les réglages du plugin.',
   setupManual: 'Ouvrez la page Plugins et choisissez Voice CLI pour terminer la configuration.',
@@ -133,6 +144,7 @@ export const fr: Record<VoiceCliKey, string> = {
 
   'settings.heading': 'Dictée vocale',
   'settings.intro': 'Transformez ce que vous dites en texte modifiable dans le brouillon du chat grâce à un modèle audio.cpp local. Rien n’est envoyé dans le cloud.',
+  'settings.shortcutHint': 'Les raccourcis de Voice CLI se modifient dans Réglages → Raccourcis clavier.',
   'settings.cliLabel': 'Programme audio.cpp',
   'settings.cliPlaceholder': 'Chemin complet vers audiocpp_cli.exe',
   'settings.cliHelp': 'Le programme en ligne de commande audio.cpp installé sur cet ordinateur.',
@@ -194,4 +206,6 @@ export const fr: Record<VoiceCliKey, string> = {
   'settings.notReady': 'Terminez la configuration ci-dessous pour activer la dictée.',
   'settings.languageCountOne': '{count} langue',
   'settings.languageCountMany': '{count} langues',
+  'shortcut.dictate': 'Voice CLI : démarrer ou arrêter la dictée',
+  'shortcut.undo': 'Voice CLI : annuler la dernière transcription',
 }

@@ -1,24 +1,35 @@
-/** Composer microphone activity: click to record, stop to transcribe into the draft. */
+/** Composer microphone activity: dictation, draft insertion, and undo of the last transcript. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import { MAX_RECORDING_SECONDS, type VoiceCliStatus } from '../protocol.ts'
 import { failureCode, fetchStatus, transcribeWav } from './api.ts'
-import { CloseIcon, MicrophoneIcon, StopIcon } from './icons.tsx'
+import {
+  dispatchEditorUndo,
+  findDraftEditor,
+  focusDraftEditor,
+  registerVoiceControl,
+  type VoiceControl,
+} from './controls.ts'
+import { CloseIcon, MicrophoneIcon, StopIcon, UndoIcon } from './icons.tsx'
 import { RecorderError, VoiceRecorder } from './recorder.ts'
 import { CLIENT_CSS } from './styles.ts'
 
 export type Translate = (key: string, params?: Record<string, string | number>) => string
 
 export interface ComposerInputActions {
-  /** Capture the current draft cursor for a later insertText call. */
+  /** Capture the current draft cursor and revision for a later insertText call. */
   captureInsertion(): unknown
   /** Insert text at the captured span; false means the draft changed. */
   insertText(text: string, span: unknown): boolean
 }
 
+/** Standard DSH session-scope hook; only the draft revision is needed here. */
+export type UseDraftState = <T>(selector: (state: { readonly draftRev: number }) => T) => T
+
 export interface VoiceButtonProps {
   sessionId?: string
   inputActions: ComposerInputActions
+  useInput?: UseDraftState
   locked?: boolean
   onActiveChange?: (active: boolean) => void
   openSettings?: () => boolean
@@ -32,6 +43,15 @@ interface Feedback {
   key: string
   tone: 'error' | 'info'
   action: FeedbackAction
+}
+
+interface LastUndo {
+  readonly revision: number | undefined
+  readonly text: string
+}
+
+interface VoiceButtonViewProps extends VoiceButtonProps {
+  liveDraftRevision?: number
 }
 
 function fallbackTranslate(key: string): string {
@@ -91,19 +111,39 @@ function transcriptionFeedback(code: string): Feedback {
   }
 }
 
-/** Render the microphone trigger or its expanded recording and feedback toolbar. */
+/**
+ * Slot entry wrapper: session-scope slots receive the standard useInput hook
+ * from DSH; keep hook order stable while still letting component tests omit it.
+ */
 export function VoiceButton(props: VoiceButtonProps): ReactNode {
-  const { sessionId, inputActions, locked = false, onActiveChange, openSettings } = props
+  const useInput = props.useInput
+  if (typeof useInput === 'function') return <VoiceButtonLive {...props} useInput={useInput} />
+  return <VoiceButtonView {...props} />
+}
+
+function VoiceButtonLive(props: VoiceButtonProps & { useInput: UseDraftState }): ReactNode {
+  const liveDraftRevision = props.useInput(state => state.draftRev)
+  return <VoiceButtonView {...props} liveDraftRevision={liveDraftRevision} />
+}
+
+function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
+  const { sessionId, inputActions, locked = false, onActiveChange, openSettings, liveDraftRevision } = props
   const t: Translate = typeof props.t === 'function' ? props.t : fallbackTranslate
   const [phase, setPhase] = useState<Phase>('idle')
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const [pending, setPending] = useState<string | undefined>(undefined)
   const [elapsed, setElapsed] = useState(0)
+  const [lastUndo, setLastUndo] = useState<LastUndo | null>(null)
+  const [announcement, setAnnouncement] = useState<'' | 'undoDone'>('')
+  const [, setDraftTick] = useState(0)
   const generation = useRef(0)
+  const rootRef = useRef<HTMLSpanElement>(null)
+  const editorRef = useRef<HTMLElement | null>(null)
   const recorderRef = useRef<VoiceRecorder | undefined>(undefined)
   const abortRef = useRef<AbortController | undefined>(undefined)
   const spanRef = useRef<unknown>(undefined)
   const pendingRef = useRef<string | undefined>(undefined)
+  const lastUndoRef = useRef<LastUndo | null>(null)
   const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
   const autoStopRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const maxDurationRef = useRef(MAX_RECORDING_SECONDS)
@@ -153,6 +193,40 @@ export function VoiceButton(props: VoiceButtonProps): ReactNode {
     setPhase('feedback')
   }, [cancelActive])
 
+  const captureSpan = useCallback((): unknown => {
+    try {
+      return inputActions.captureInsertion()
+    } catch {
+      return undefined
+    }
+  }, [inputActions])
+
+  const captureRevision = useCallback((): number | undefined => {
+    const span = captureSpan()
+    if (typeof span !== 'object' || span === null) return undefined
+    const revision = (span as { draftRev?: unknown }).draftRev
+    return typeof revision === 'number' && Number.isFinite(revision) ? revision : undefined
+  }, [captureSpan])
+
+  const locateEditor = useCallback((): HTMLElement | null => {
+    const known = editorRef.current
+    if (known !== null && known.isConnected) return known
+    const found = findDraftEditor(rootRef.current)
+    editorRef.current = found
+    return found
+  }, [])
+
+  const clearUndo = useCallback((): void => {
+    lastUndoRef.current = null
+    setLastUndo(null)
+  }, [])
+
+  const rememberUndo = useCallback((text: string, revision: number | undefined): void => {
+    const next = { text, revision }
+    lastUndoRef.current = next
+    setLastUndo(next)
+  }, [])
+
   const finishDictation = useCallback(async (expectedRun?: number): Promise<void> => {
     const run = expectedRun ?? generation.current
     if (run !== generation.current) return
@@ -191,9 +265,17 @@ export function VoiceButton(props: VoiceButtonProps): ReactNode {
         showFeedback({ key: 'empty', tone: 'error', action: 'retry' })
         return
       }
+      const editor = locateEditor()
+      // Explicit focus restores the composer after a toolbar click; background
+      // edits alone can leave a blurred draft painted stale until the next click.
+      focusDraftEditor(editor)
       if (inputActions.insertText(trimmed, spanRef.current)) {
+        const nextRevision = captureRevision()
+        focusDraftEditor(editor)
         generation.current += 1
         spanRef.current = undefined
+        rememberUndo(trimmed, nextRevision)
+        setAnnouncement('')
         setFeedback(null)
         setPhase('idle')
       } else {
@@ -211,7 +293,7 @@ export function VoiceButton(props: VoiceButtonProps): ReactNode {
       if (code === 'cancelled') return
       showFeedback(transcriptionFeedback(code))
     }
-  }, [clearTimers, inputActions, showFeedback])
+  }, [captureRevision, clearTimers, inputActions, locateEditor, rememberUndo, showFeedback])
 
   const beginDictation = useCallback(async (): Promise<void> => {
     if (locked) return
@@ -221,6 +303,7 @@ export function VoiceButton(props: VoiceButtonProps): ReactNode {
     spanRef.current = undefined
     setPending(undefined)
     setFeedback(null)
+    setAnnouncement('')
     setElapsed(0)
     setPhase('checking')
 
@@ -239,6 +322,7 @@ export function VoiceButton(props: VoiceButtonProps): ReactNode {
       return
     }
     maxDurationRef.current = status.maxDurationSeconds > 0 ? status.maxDurationSeconds : MAX_RECORDING_SECONDS
+    editorRef.current = findDraftEditor(rootRef.current) ?? (editorRef.current?.isConnected ? editorRef.current : null)
     try {
       spanRef.current = inputActions.captureInsertion()
     } catch {
@@ -273,6 +357,99 @@ export function VoiceButton(props: VoiceButtonProps): ReactNode {
       void finishDictation(run)
     }, Math.max(1, maxDurationRef.current) * 1000)
   }, [cancelActive, finishDictation, inputActions, locked, showFeedback])
+
+  const insertPending = useCallback((): void => {
+    const text = pendingRef.current
+    if (text === undefined) return
+    try {
+      const span = inputActions.captureInsertion()
+      const editor = locateEditor()
+      focusDraftEditor(editor)
+      if (inputActions.insertText(text, span)) {
+        const nextRevision = captureRevision()
+        focusDraftEditor(editor)
+        rememberUndo(text, nextRevision)
+        setAnnouncement('')
+        resetToIdle()
+      }
+    } catch {
+      /* keep the transcript aside for another attempt */
+    }
+  }, [captureRevision, inputActions, locateEditor, rememberUndo, resetToIdle])
+
+  const draftRevision = liveDraftRevision ?? captureRevision()
+  const canUndo = !locked && phase === 'idle' && lastUndo !== null
+    && (lastUndo.revision === undefined || draftRevision === undefined || lastUndo.revision === draftRevision)
+
+  const undoLastTranscription = useCallback((): boolean => {
+    const last = lastUndoRef.current
+    if (locked || last === null) return false
+    const captured = captureRevision()
+    const current = captured ?? liveDraftRevision
+    if (last.revision !== undefined
+      && ((captured !== undefined && last.revision !== captured)
+        || (liveDraftRevision !== undefined && last.revision !== liveDraftRevision))) {
+      clearUndo()
+      return false
+    }
+    const editor = locateEditor()
+    if (editor === null) return false
+    focusDraftEditor(editor)
+    // Lexical acknowledges a consumed undo chord by preventing the event default.
+    // Its draft revision is published asynchronously, so it is not compared here.
+    if (!dispatchEditorUndo(editor)) {
+      showFeedback({ key: 'undoFailed', tone: 'error', action: 'none' })
+      return false
+    }
+    clearUndo()
+    setAnnouncement('undoDone')
+    focusDraftEditor(editor)
+    return true
+  }, [captureRevision, clearUndo, liveDraftRevision, locateEditor, locked, showFeedback])
+
+  const commandsRef = useRef<VoiceControl>({
+    toggleDictation: () => undefined,
+    undoLastTranscription: () => undefined,
+    canUndo: () => false,
+  })
+  commandsRef.current = {
+    toggleDictation: () => {
+      if (locked) return
+      if (phase === 'idle') void beginDictation()
+      else if (phase === 'recording') void finishDictation()
+      else if (phase === 'checking' || phase === 'starting') resetToIdle()
+    },
+    undoLastTranscription: () => { void undoLastTranscription() },
+    canUndo: () => canUndo,
+  }
+
+  // Register the stable DOM root once; command callbacks read the latest refs.
+  useEffect(() => {
+    const root = rootRef.current
+    if (root === null) return
+    return registerVoiceControl(root, {
+      toggleDictation: () => commandsRef.current.toggleDictation(),
+      undoLastTranscription: () => commandsRef.current.undoLastTranscription(),
+      canUndo: () => commandsRef.current.canUndo(),
+    })
+  }, [])
+
+  // A new session owns a different draft; drop the previous session's undo offer.
+  useEffect(() => {
+    clearUndo()
+    setAnnouncement('')
+    editorRef.current = null
+  }, [sessionId, clearUndo])
+
+  // Without the reactive hook (tests or an older shell), repaint when the draft changes.
+  useEffect(() => {
+    if (lastUndo === null) return
+    const editor = locateEditor()
+    if (editor === null) return
+    const onInput = (): void => { setDraftTick(tick => tick + 1) }
+    editor.addEventListener('input', onInput)
+    return () => { editor.removeEventListener('input', onInput) }
+  }, [lastUndo, locateEditor])
 
   const expanded = phase !== 'idle'
   useLayoutEffect(() => {
@@ -332,36 +509,49 @@ export function VoiceButton(props: VoiceButtonProps): ReactNode {
     if (!opened) setFeedback({ key: 'setupManual', tone: 'error', action: 'none' })
   }, [openSettings])
 
-  const insertPending = useCallback((): void => {
-    const text = pendingRef.current
-    if (text === undefined) return
-    let inserted = false
-    try {
-      inserted = inputActions.insertText(text, inputActions.captureInsertion())
-    } catch {
-      inserted = false
-    }
-    if (inserted) resetToIdle()
-  }, [inputActions, resetToIdle])
+  // Keep focus in the draft when a toolbar control is pressed with the mouse;
+  // keyboard activation still focuses the buttons normally.
+  const keepComposerFocus = useCallback((event: ReactMouseEvent<HTMLButtonElement>): void => {
+    event.preventDefault()
+  }, [])
 
   const style = <style>{CLIENT_CSS}</style>
+  const announcementNode = (
+    <span className="vc-srOnly" role="status" aria-live="polite">
+      {announcement === '' ? '' : t(announcement)}
+    </span>
+  )
 
   if (!expanded) {
     return (
-      <>
+      <span ref={rootRef} className="vc-root" data-voice-cli-control="">
         {style}
+        {announcementNode}
         <button
           type="button"
           className="vc-trigger"
           aria-label={t('dictate')}
           title={t('dictate')}
           disabled={locked}
-          onMouseDown={(event) => { event.preventDefault() }}
+          onMouseDown={keepComposerFocus}
           onClick={() => { void beginDictation() }}
         >
           <MicrophoneIcon size={18} />
         </button>
-      </>
+        {canUndo && (
+          <button
+            type="button"
+            className="vc-trigger vc-undo"
+            data-voice-undo="true"
+            aria-label={t('undoLast')}
+            title={t('undoLast')}
+            onMouseDown={keepComposerFocus}
+            onClick={() => { void undoLastTranscription() }}
+          >
+            <UndoIcon size={16} />
+          </button>
+        )}
+      </span>
     )
   }
 
@@ -376,6 +566,7 @@ export function VoiceButton(props: VoiceButtonProps): ReactNode {
       className="vc-round"
       aria-label={cancelLabel}
       title={cancelLabel}
+      onMouseDown={keepComposerFocus}
       onClick={resetToIdle}
     >
       <CloseIcon size={14} />
@@ -384,8 +575,9 @@ export function VoiceButton(props: VoiceButtonProps): ReactNode {
 
   if (phase === 'recording') {
     return (
-      <>
+      <span ref={rootRef} className="vc-root vc-root--expanded" data-voice-cli-control="">
         {style}
+        {announcementNode}
         <div className="vc-activity" role="group" aria-label={t('recording')}>
           {cancelButton}
           <span className="vc-dot" aria-hidden="true" />
@@ -395,19 +587,21 @@ export function VoiceButton(props: VoiceButtonProps): ReactNode {
             className="vc-round vc-round--stop"
             aria-label={t('stop')}
             title={t('stop')}
+            onMouseDown={keepComposerFocus}
             onClick={() => { void finishDictation() }}
           >
             <StopIcon size={14} />
           </button>
         </div>
-      </>
+      </span>
     )
   }
 
   if (phase === 'feedback' && feedback !== null) {
     return (
-      <>
+      <span ref={rootRef} className="vc-root vc-root--expanded" data-voice-cli-control="">
         {style}
+        {announcementNode}
         <div className="vc-activity" data-feedback="true" role="group" aria-label={t('dictate')}>
           {cancelButton}
           <p className="vc-message" role={feedback.tone === 'error' ? 'alert' : 'status'} data-tone={feedback.tone === 'error' ? 'error' : undefined}>
@@ -416,18 +610,18 @@ export function VoiceButton(props: VoiceButtonProps): ReactNode {
           {feedback.action !== 'none' && (
             <div className="vc-feedbackActions">
               {feedback.action === 'settings' && (
-                <button type="button" className="vc-primary" onClick={openVoiceSettings}>{t('openSettings')}</button>
+                <button type="button" className="vc-primary" onMouseDown={keepComposerFocus} onClick={openVoiceSettings}>{t('openSettings')}</button>
               )}
               {feedback.action === 'retry' && (
-                <button type="button" className="vc-primary" onClick={() => { void beginDictation() }}>{t('retry')}</button>
+                <button type="button" className="vc-primary" onMouseDown={keepComposerFocus} onClick={() => { void beginDictation() }}>{t('retry')}</button>
               )}
               {feedback.action === 'insert' && (
-                <button type="button" className="vc-primary" onClick={insertPending}>{t('insert')}</button>
+                <button type="button" className="vc-primary" onMouseDown={keepComposerFocus} onClick={insertPending}>{t('insert')}</button>
               )}
             </div>
           )}
         </div>
-      </>
+      </span>
     )
   }
 
@@ -437,13 +631,14 @@ export function VoiceButton(props: VoiceButtonProps): ReactNode {
       ? t('starting')
       : t('transcribing')
   return (
-    <>
+    <span ref={rootRef} className="vc-root vc-root--expanded" data-voice-cli-control="">
       {style}
+      {announcementNode}
       <div className="vc-activity" role="group" aria-label={statusText}>
         {cancelButton}
         <span className="vc-spinner" aria-hidden="true" />
         <span className="vc-statusText" role="status">{statusText}</span>
       </div>
-    </>
+    </span>
   )
 }

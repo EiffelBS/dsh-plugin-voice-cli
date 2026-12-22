@@ -8,18 +8,21 @@
 import { PACKAGE_NAME } from '../protocol.ts'
 import { en, fr, NS } from './locales.ts'
 import { SettingsPage } from './SettingsPage.tsx'
+import { registerVoiceShortcuts, type ShortcutsServiceLike } from './shortcuts.ts'
 import { VoiceButton } from './VoiceButton.tsx'
 
-export const inject = ['slots', 'locale']
+export const inject = ['slots', 'locale', 'shortcuts']
 
 interface ClientContext {
   effect(work: () => (() => void) | void, label?: string): void
   get(name: string): unknown
   locale: {
     register(ns: string, dicts: Record<string, Record<string, string>>): () => void
+    bind?(ns: string): (key: string) => string
     getLocale?(): { active: string }
     getSnapshot?(): { active: string }
   }
+  shortcuts: ShortcutsServiceLike
   slots: {
     inject(key: string, callback: () => () => void): () => void
     register(options: Record<string, unknown>, component: unknown): () => void
@@ -37,6 +40,16 @@ function activeLocale(ctx: ClientContext): string {
 /** Register locale dictionaries, the composer microphone button, and the settings card. */
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { en, fr }), 'voice-cli: locale dictionaries')
+  const labelFor = (key: string): string => {
+    try {
+      const bound = ctx.locale.bind?.(NS)
+      if (typeof bound === 'function') return bound(key)
+    } catch {
+      /* fall back to the bundled English label */
+    }
+    return (en as Record<string, string>)[key] ?? key
+  }
+  ctx.effect(() => registerVoiceShortcuts(ctx.shortcuts, labelFor), 'voice-cli: keyboard shortcuts')
 
   const actions = {
     openSettings: (): boolean => {

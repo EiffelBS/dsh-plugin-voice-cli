@@ -2,6 +2,6 @@
   "meta": {
     "title": "Voice CLI",
     "detail": "docs/DETAIL.fr.md",
-    "description": "Dictez dans le brouillon du chat avec votre micro et un modèle audio.cpp local. Ajoute un bouton micro dans la zone de saisie et une page de réglages pour le programme audio.cpp, les modèles vocaux installés et le téléchargement de modèles. L’audio reste sur cet ordinateur et les transcriptions sont insérées dans le brouillon pour relecture, sans envoi automatique."
+    "description": "Dictez dans le brouillon du chat avec votre micro et un modèle audio.cpp local. Ajoute un bouton micro dans la zone de saisie, des raccourcis clavier personnalisables, l’annulation de la dernière transcription et une page de réglages pour le programme audio.cpp, les modèles vocaux installés et le téléchargement de modèles. L’audio reste sur cet ordinateur et les transcriptions sont insérées dans le brouillon pour relecture, sans envoi automatique."
   }
 }

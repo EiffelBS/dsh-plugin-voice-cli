@@ -9,3 +9,6 @@ export declare function StopIcon({ size }: {
 export declare function CloseIcon({ size }: {
     size?: number;
 }): ReactNode;
+export declare function UndoIcon({ size }: {
+    size?: number;
+}): ReactNode;

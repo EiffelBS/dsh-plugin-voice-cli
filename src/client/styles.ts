@@ -1,5 +1,8 @@
 /** Scoped styles for the composer activity and the plugin settings page. */
 export const CLIENT_CSS = `
+.vc-root { display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 100%; }
+.vc-root--expanded { display: flex; flex: 1 1 auto; width: 100%; align-items: center; }
+.vc-srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .vc-trigger { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; flex: none; border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; transition: background-color .15s ease, color .15s ease; }
 .vc-trigger:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 .vc-trigger:active:not(:disabled) { background: var(--dsw-alias-interactive-bg-active); }
