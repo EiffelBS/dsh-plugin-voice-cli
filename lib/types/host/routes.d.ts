@@ -12,7 +12,7 @@ export interface RouteDefinition {
 /** Persistence callback implemented in the Host entry through ctx.configEditor. */
 export type SaveSettings = (patch: ConfigSaveRequest) => Promise<void>;
 /**
- * Build the four exact routes. Each handler owns its response lifecycle and
+ * Build the exact routes. Each handler owns its response lifecycle and
  * relies on the plugin's local browser fence rather than DSH peer auth.
  */
 export declare function makeVoiceCliRoutes(service: VoiceCliService, saveSettings: SaveSettings): RouteDefinition[];

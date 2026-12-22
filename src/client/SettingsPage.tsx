@@ -11,7 +11,8 @@ import {
   type VoiceCliSettings,
   type VoiceCliStatus,
 } from '../protocol.ts'
-import { cancelDownload, failureCode, fetchStatus, saveSettings, startDownload } from './api.ts'
+import { cancelDownload, failureCode, fetchStatus, locateCli, saveSettings, startDownload } from './api.ts'
+import { FolderIcon, PasteIcon } from './icons.tsx'
 import { AUDIO_CPP_LATEST_RELEASE_URL } from './links.ts'
 import { CLIENT_CSS } from './styles.ts'
 import type { Translate } from './VoiceButton.tsx'
@@ -23,9 +24,40 @@ export interface SettingsPageProps {
   getLocaleId?: () => string
   /** Open DSH's built-in keyboard shortcuts dialog; returns whether it was opened. */
   openShortcuts?: () => boolean
+  /** DSH's adaptive directory picker rendered by the slot renderer. */
+  renderFactorySlot?: RenderDirectoryPicker
+  /** Whether DSH registered its adaptive directory picker factory. */
+  canBrowseDirectories?: () => boolean
 }
 
 type Notice = { tone: 'ok' | 'info' | 'error'; key: string; model?: string }
+type PathField = 'cliPath' | 'modelsRoot'
+type PathNotice = { field: PathField; key: string }
+
+/** Owner conversation passed to DSH's `directory.browser` Component Factory. */
+export interface DirectoryPickerOwnerProps {
+  open: boolean
+  busy: boolean
+  onPicked: (path: string) => void
+  onCancel: () => void
+  onError: (message: string) => void
+}
+
+export type RenderDirectoryPicker = (
+  name: 'directory.browser',
+  props: DirectoryPickerOwnerProps,
+  options?: { fallback?: ReactNode },
+) => ReactNode
+
+function normalizeClipboardPath(input: string): string {
+  const trimmed = input.trim()
+  if (trimmed.length >= 2) {
+    const first = trimmed[0]
+    const last = trimmed[trimmed.length - 1]
+    if ((first === '"' && last === '"') || (first === "'" && last === "'")) return trimmed.slice(1, -1).trim()
+  }
+  return trimmed
+}
 
 function fallbackTranslate(key: string): string {
   return key
@@ -96,6 +128,9 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const [saving, setSaving] = useState(false)
   const [saveNotice, setSaveNotice] = useState<Notice | null>(null)
   const [shortcutOpenFailed, setShortcutOpenFailed] = useState(false)
+  const [pathNotice, setPathNotice] = useState<PathNotice | null>(null)
+  const [browseTarget, setBrowseTarget] = useState<PathField | null>(null)
+  const [browseBusy, setBrowseBusy] = useState(false)
   const [downloadId, setDownloadId] = useState('')
   const [downloadBusy, setDownloadBusy] = useState(false)
   const [downloadNotice, setDownloadNotice] = useState<Notice | null>(null)
@@ -330,6 +365,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const percent = status.download.percent
   const progressLabel = percent !== undefined ? `${percent} %` : undefined
   const canDownload = canEdit && managerReady && !running && !downloadBusy && downloadId !== ''
+  const canBrowse = props.renderFactorySlot !== undefined && (props.canBrowseDirectories?.() ?? true)
 
   const handleOpenShortcuts = (): void => {
     let opened = false
@@ -339,6 +375,68 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
       opened = false
     }
     setShortcutOpenFailed(!opened)
+  }
+
+  const handlePathInput = (field: PathField, value: string): void => {
+    setPathNotice(null)
+    updateField(field, value)
+  }
+
+  const pastePath = async (field: PathField): Promise<void> => {
+    setPathNotice(null)
+    let value = ''
+    try {
+      if (typeof navigator === 'undefined' || typeof navigator.clipboard?.readText !== 'function') throw new Error('clipboard-unavailable')
+      value = normalizeClipboardPath(await navigator.clipboard.readText())
+    } catch {
+      setPathNotice({ field, key: 'settings.pasteFailed' })
+      return
+    }
+    if (value === '') {
+      setPathNotice({ field, key: 'settings.pasteFailed' })
+      return
+    }
+    updateField(field, value)
+  }
+
+  const chooseFolder = (field: PathField): void => {
+    if (!canEdit || !canBrowse || browseBusy) return
+    setPathNotice(null)
+    setBrowseTarget(field)
+  }
+
+  const handlePicked = (path: string): void => {
+    const target = browseTarget
+    if (target === null) return
+    setBrowseTarget(null)
+    if (target === 'modelsRoot') {
+      updateField('modelsRoot', path)
+      return
+    }
+    setBrowseBusy(true)
+    void locateCli(path).then((found) => {
+      if (found !== undefined) {
+        setPathNotice(null)
+        updateField('cliPath', found)
+      } else {
+        setPathNotice({ field: 'cliPath', key: 'settings.cliFolderNone' })
+      }
+    }).catch(() => {
+      setPathNotice({ field: 'cliPath', key: 'settings.cliFolderFailed' })
+    }).finally(() => {
+      setBrowseBusy(false)
+    })
+  }
+
+  const handleBrowseCancel = (): void => {
+    if (!browseBusy) setBrowseTarget(null)
+  }
+
+  const handleBrowseError = (): void => {
+    const target = browseTarget
+    setBrowseTarget(null)
+    setBrowseBusy(false)
+    if (target !== null) setPathNotice({ field: target, key: 'settings.browseCliFailed' })
   }
 
   return (
@@ -388,17 +486,41 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
           <div className="vc-field">
             <label className="vc-fieldLabel" htmlFor={`${baseId}-cli`}>{t('settings.cliLabel')}</label>
             <div className="vc-fieldControl">
-              <input
-                id={`${baseId}-cli`}
-                className="vc-input"
-                type="text"
-                value={draft.cliPath}
-                placeholder={t('settings.cliPlaceholder')}
-                onChange={(event) => updateField('cliPath', event.target.value)}
-                disabled={lockedForEdit}
-                spellCheck={false}
-                autoComplete="off"
-              />
+              <div className="vc-pathRow">
+                <input
+                  id={`${baseId}-cli`}
+                  className="vc-input"
+                  type="text"
+                  value={draft.cliPath}
+                  placeholder={t('settings.cliPlaceholder')}
+                  onChange={(event) => handlePathInput('cliPath', event.target.value)}
+                  disabled={lockedForEdit}
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+                <button
+                  type="button"
+                  className="vc-iconButton"
+                  aria-label={`${t('settings.pastePath')} : ${t('settings.cliLabel')}`}
+                  title={t('settings.pastePath')}
+                  onClick={() => { void pastePath('cliPath') }}
+                  disabled={lockedForEdit}
+                >
+                  <PasteIcon size={15} />
+                </button>
+                {canBrowse && (
+                  <button
+                    type="button"
+                    className="vc-secondary vc-browseButton"
+                    onClick={() => chooseFolder('cliPath')}
+                    disabled={lockedForEdit || browseBusy}
+                  >
+                    <FolderIcon size={15} />
+                    {t('settings.browseFolder')}
+                  </button>
+                )}
+              </div>
+              {pathNotice?.field === 'cliPath' && <p className="vc-errorText" role="alert">{t(pathNotice.key)}</p>}
               {status.cli.state === 'ready'
                 ? <p className="vc-help">{t('settings.cliFound', { version: status.cli.version ?? '' })}</p>
                 : status.cli.state === 'missing'
@@ -413,17 +535,41 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
           <div className="vc-field">
             <label className="vc-fieldLabel" htmlFor={`${baseId}-models-root`}>{t('settings.modelsRootLabel')}</label>
             <div className="vc-fieldControl">
-              <input
-                id={`${baseId}-models-root`}
-                className="vc-input"
-                type="text"
-                value={draft.modelsRoot}
-                placeholder={t('settings.modelsRootPlaceholder')}
-                onChange={(event) => updateField('modelsRoot', event.target.value)}
-                disabled={lockedForEdit}
-                spellCheck={false}
-                autoComplete="off"
-              />
+              <div className="vc-pathRow">
+                <input
+                  id={`${baseId}-models-root`}
+                  className="vc-input"
+                  type="text"
+                  value={draft.modelsRoot}
+                  placeholder={t('settings.modelsRootPlaceholder')}
+                  onChange={(event) => handlePathInput('modelsRoot', event.target.value)}
+                  disabled={lockedForEdit}
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+                <button
+                  type="button"
+                  className="vc-iconButton"
+                  aria-label={`${t('settings.pastePath')} : ${t('settings.modelsRootLabel')}`}
+                  title={t('settings.pastePath')}
+                  onClick={() => { void pastePath('modelsRoot') }}
+                  disabled={lockedForEdit}
+                >
+                  <PasteIcon size={15} />
+                </button>
+                {canBrowse && (
+                  <button
+                    type="button"
+                    className="vc-secondary vc-browseButton"
+                    onClick={() => chooseFolder('modelsRoot')}
+                    disabled={lockedForEdit || browseBusy}
+                  >
+                    <FolderIcon size={15} />
+                    {t('settings.browseFolder')}
+                  </button>
+                )}
+              </div>
+              {pathNotice?.field === 'modelsRoot' && <p className="vc-errorText" role="alert">{t(pathNotice.key)}</p>}
               {status.catalog.state === 'missing' && status.cli.state === 'ready' && (
                 <p className="vc-errorText">{t('settings.catalogMissing')}</p>
               )}
@@ -650,6 +796,13 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
           )}
         </div>
       </section>
+      {canBrowse && browseTarget !== null && props.renderFactorySlot?.('directory.browser', {
+        open: true,
+        busy: browseBusy,
+        onPicked: handlePicked,
+        onCancel: handleBrowseCancel,
+        onError: handleBrowseError,
+      }, { fallback: null })}
     </>
   )
 }

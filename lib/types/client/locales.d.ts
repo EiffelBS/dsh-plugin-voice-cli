@@ -47,7 +47,13 @@ export declare const en: {
     readonly 'settings.shortcutUnavailable': "Could not open DSH's keyboard shortcuts here. Open them from DSH Settings instead.";
     readonly 'settings.cliLabel': "audio.cpp program";
     readonly 'settings.cliPlaceholder': "Full path to audiocpp_cli.exe";
-    readonly 'settings.cliHelp': "The audio.cpp command-line program installed on this computer.";
+    readonly 'settings.cliHelp': "The audio.cpp command-line program installed on this computer. Pick its folder and Voice CLI fills in the program it finds there.";
+    readonly 'settings.pastePath': "Paste path";
+    readonly 'settings.pasteFailed': "Could not read the clipboard. Click the field and press Ctrl+V (⌘V on macOS) instead.";
+    readonly 'settings.browseFolder': "Browse folder…";
+    readonly 'settings.browseCliFailed': "Could not open the folder chooser. Try again.";
+    readonly 'settings.cliFolderNone': "No audio.cpp program was found in that folder. Pick the folder that contains audiocpp_cli.exe (Windows) or audiocpp_cli (macOS and Linux).";
+    readonly 'settings.cliFolderFailed': "Could not check the selected folder. Try again or paste the program path.";
     readonly 'settings.modelsRootLabel': "Models folder";
     readonly 'settings.modelsRootPlaceholder': "Models folder inside the audio.cpp installation";
     readonly 'settings.modelsRootHelp': "Where downloaded speech models are stored. Leave empty to use the models folder beside the program.";

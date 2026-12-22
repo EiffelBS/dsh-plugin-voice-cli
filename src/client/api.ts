@@ -69,6 +69,18 @@ export async function saveSettings(patch: ConfigSaveRequest): Promise<void> {
   if (!response.ok || payload?.ok !== true) throw failureOf(response, payload)
 }
 
+/** Resolve the audio.cpp program inside a folder chosen with the directory picker. */
+export async function locateCli(folder: string): Promise<string | undefined> {
+  const response = await fetchOrThrow(`${API_PREFIX}/locate-cli`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ folder }),
+  })
+  const payload = await payloadOf(response)
+  if (!response.ok || payload?.ok !== true) throw failureOf(response, payload)
+  return typeof payload.path === 'string' && payload.path !== '' ? payload.path : undefined
+}
+
 /** Send one 16 kHz mono PCM16 WAV recording and return the transcript. */
 export async function transcribeWav(audio: Blob, signal: AbortSignal): Promise<string> {
   const response = await fetchOrThrow(`${API_PREFIX}/transcribe`, {

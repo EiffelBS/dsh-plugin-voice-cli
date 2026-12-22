@@ -26,6 +26,7 @@ interface ClientContext {
   slots: {
     inject(key: string, callback: () => () => void): () => void
     register(options: Record<string, unknown>, component: unknown): () => void
+    snapshot?(root?: string): unknown
   }
 }
 
@@ -71,6 +72,17 @@ export function apply(ctx: ClientContext): void {
     name: 'plugins.bundle.config',
     key: PACKAGE_NAME,
     locale: NS,
-    inject: () => ({ getLocaleId: () => activeLocale(ctx), openShortcuts: actions.openShortcuts }),
+    inject: () => ({
+      getLocaleId: () => activeLocale(ctx),
+      openShortcuts: actions.openShortcuts,
+      canBrowseDirectories: (): boolean => {
+        try {
+          const roots = ctx.slots.snapshot?.('factory:directory.browser')
+          return Array.isArray(roots) && roots.length > 0
+        } catch {
+          return false
+        }
+      },
+    }),
   }, SettingsPage))
 }

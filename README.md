@@ -39,6 +39,7 @@ brew install audio-cpp
 - **Model discovery and selection.** Lists installed, single-file GGUF speech-recognition models from audio.cpp's own `model_specs`, grouped by family, with an automatic choice that prefers small fast multilingual models.
 - **Optional in-app model downloads.** When Python 3 and audio.cpp's `tools/model_manager_v2.py` are present, the settings page can start a model download and show its progress. Downloads use audio.cpp's catalog and package manager, not a copy maintained here.
 - **Setup help inside the plugin.** The plugin's description gives a short version of this guide, and its settings card has a **Before you dictate: install audio.cpp** section with direct links for Windows, macOS, and Linux.
+- **Pick paths instead of copying them.** Both the audio.cpp program and models folder fields have a **Paste path** icon and a **Browse folder…** button. The button opens DSH's adaptive directory picker (the native folder dialog on a local desktop, or the in-app browser on remote hosts). Choosing the folder that contains the audio.cpp release automatically fills in the executable path; choosing a models folder sets that field directly.
 - **Every DSH interface language.** English, French, German, Spanish, Portuguese, Russian, Japanese, and Simplified Chinese, following the active DSH language. The installation notice, plugin description, settings, error messages, and shortcut labels are localized.
 
 ## Requirements
@@ -80,8 +81,8 @@ dsh plugin --profile web remove dsh-plugin-voice-cli
 
 1. Install audio.cpp from the [latest release](#install-audiocpp-first) and unpack the complete archive.
 2. Open **Plugins** in the sidebar and select **Voice CLI**.
-3. Under **Voice dictation**, set **audio.cpp program** to the full path of `audiocpp_cli` (for example `C:\tools\audio.cpp\audiocpp_cli.exe`).
-4. Set **Models folder** to the folder containing your installed models. If you leave it empty, the plugin uses the `models` folder beside the executable. A shared model store elsewhere is fine — point the field at its `models` folder.
+3. Under **Voice dictation**, set **audio.cpp program** to the full path of `audiocpp_cli` (for example `C:\tools\audio.cpp\audiocpp_cli.exe`). Click **Browse folder…** and choose the extracted audio.cpp folder to fill in the executable found there, or click the **Paste path** icon to paste a copied path.
+4. Set **Models folder** to the folder containing your installed models. Use its **Browse folder…** button or **Paste path** icon instead of typing if you prefer. If you leave it empty, the plugin uses the `models` folder beside the executable. A shared model store elsewhere is fine — point the field at its `models` folder.
 5. Keep **Speech model** on **Automatic**, or pick an installed model. **Automatic** prefers Parakeet-TDT, Qwen3-ASR, CrisperWhisper and other small multilingual models when they are installed.
 6. Keep **Compute backend** on **Automatic** to use the fastest device the CLI reports (for example CUDA), or pick a specific backend.
 7. Choose a **Language** if the selected model accepts a language hint; otherwise the model detects it automatically.
@@ -131,6 +132,8 @@ To change them, open **Plugins → Voice CLI** and select **Open keyboard shortc
 - The transcript stays in your DSH draft. Sending it to an LLM happens only when you press Send and is governed by your DSH model settings.
 
 ## Configuration reference
+
+DSH's directory picker selects folders, not individual files. For **audio.cpp program**, pick the folder that contains the executable (at the release archive root, or in its `bin` child); the plugin resolves the program inside that folder. **Paste path** reads the clipboard from a click and falls back to a localized keyboard-paste hint if the browser denies clipboard access. Path selections stay in the form until you click **Save settings**.
 
 | Field | Default | Meaning |
 |---|---|---|

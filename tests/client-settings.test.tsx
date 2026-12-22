@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelView, VoiceCliStatus } from '../src/protocol.ts'
 import { en } from '../src/client/locales.ts'
@@ -9,6 +9,7 @@ const apiMocks = vi.hoisted(() => ({
   saveSettings: vi.fn(),
   startDownload: vi.fn(),
   cancelDownload: vi.fn(),
+  locateCli: vi.fn(),
 }))
 
 vi.mock('../src/client/api.ts', async (importOriginal) => {
@@ -19,11 +20,13 @@ vi.mock('../src/client/api.ts', async (importOriginal) => {
     saveSettings: apiMocks.saveSettings,
     startDownload: apiMocks.startDownload,
     cancelDownload: apiMocks.cancelDownload,
+    locateCli: apiMocks.locateCli,
   }
 })
 
 import { ApiFailure } from '../src/client/api.ts'
 import { SettingsPage, type SettingsPageProps } from '../src/client/SettingsPage.tsx'
+import type { DirectoryPickerOwnerProps } from '../src/client/SettingsPage.tsx'
 import type { Translate } from '../src/client/VoiceButton.tsx'
 
 const t: Translate = (key, params) => {
@@ -84,6 +87,7 @@ beforeEach(() => {
   apiMocks.saveSettings.mockReset().mockResolvedValue(undefined)
   apiMocks.startDownload.mockReset().mockResolvedValue(undefined)
   apiMocks.cancelDownload.mockReset().mockResolvedValue(true)
+  apiMocks.locateCli.mockReset().mockResolvedValue(undefined)
 })
 
 afterEach(() => {
@@ -135,6 +139,89 @@ describe('SettingsPage', () => {
     await screen.findByText(en['settings.ready'])
     expect(screen.queryByRole('button', { name: en['settings.shortcutAction'] })).toBeNull()
     expect(screen.getByText(en['settings.shortcutHint'])).toBeTruthy()
+  })
+
+  it('browses to the audio.cpp folder and models folder through DSH directory picking', async () => {
+    apiMocks.locateCli.mockResolvedValue('E:/audio/audiocpp_cli.exe')
+    const renderFactorySlot = vi.fn((_name: 'directory.browser', owner: DirectoryPickerOwnerProps) => (
+      <div data-testid="directory-picker" data-busy={String(owner.busy)} />
+    ))
+    renderPage({ renderFactorySlot, canBrowseDirectories: () => true })
+    await screen.findByText(en['settings.ready'])
+    const browseButtons = screen.getAllByRole('button', { name: en['settings.browseFolder'] })
+    expect(browseButtons).toHaveLength(2)
+
+    fireEvent.click(browseButtons[0])
+    expect(await screen.findByTestId('directory-picker')).toBeTruthy()
+    expect(renderFactorySlot).toHaveBeenCalledWith('directory.browser', expect.objectContaining({ open: true, busy: false }), { fallback: null })
+    const cliPicker = renderFactorySlot.mock.calls.at(-1)?.[1] as DirectoryPickerOwnerProps
+    await act(async () => {
+      cliPicker.onPicked('E:/AUDIO')
+    })
+    expect(apiMocks.locateCli).toHaveBeenCalledWith('E:/AUDIO')
+    await waitFor(() => expect((screen.getByLabelText(en['settings.cliLabel']) as HTMLInputElement).value).toBe('E:/audio/audiocpp_cli.exe'))
+    expect(screen.queryByTestId('directory-picker')).toBeNull()
+
+    fireEvent.click(browseButtons[1])
+    const modelsPicker = renderFactorySlot.mock.calls.at(-1)?.[1] as DirectoryPickerOwnerProps
+    act(() => { modelsPicker.onPicked('D:/Speech Models') })
+    expect((screen.getByLabelText(en['settings.modelsRootLabel']) as HTMLInputElement).value).toBe('D:/Speech Models')
+    expect(apiMocks.locateCli).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports when a picked audio.cpp folder has no program or cannot be checked', async () => {
+    const renderFactorySlot = vi.fn((_name: 'directory.browser', owner: DirectoryPickerOwnerProps) => (
+      <div data-testid="directory-picker" data-busy={String(owner.busy)} />
+    ))
+    renderPage({ renderFactorySlot, canBrowseDirectories: () => true })
+    await screen.findByText(en['settings.ready'])
+    const browseButtons = screen.getAllByRole('button', { name: en['settings.browseFolder'] })
+    const cli = screen.getByLabelText(en['settings.cliLabel']) as HTMLInputElement
+    const originalCli = cli.value
+
+    fireEvent.click(browseButtons[0])
+    let picker = renderFactorySlot.mock.calls.at(-1)?.[1] as DirectoryPickerOwnerProps
+    await act(async () => { picker.onPicked('E:/empty') })
+    expect(await screen.findByText(en['settings.cliFolderNone'])).toBeTruthy()
+    expect(cli.value).toBe(originalCli)
+
+    apiMocks.locateCli.mockRejectedValueOnce(new ApiFailure('network'))
+    fireEvent.click(browseButtons[0])
+    picker = renderFactorySlot.mock.calls.at(-1)?.[1] as DirectoryPickerOwnerProps
+    await act(async () => { picker.onPicked('E:/unreadable') })
+    expect(await screen.findByText(en['settings.cliFolderFailed'])).toBeTruthy()
+
+    fireEvent.click(browseButtons[1])
+    picker = renderFactorySlot.mock.calls.at(-1)?.[1] as DirectoryPickerOwnerProps
+    act(() => { picker.onError('chooser unavailable') })
+    expect(await screen.findByText(en['settings.browseCliFailed'])).toBeTruthy()
+    expect(screen.queryByTestId('directory-picker')).toBeNull()
+  })
+
+  it('pastes paths from the clipboard and falls back to manual paste when reading is denied', async () => {
+    const readText = vi.fn().mockResolvedValue('  "E:\\tools\\audio.cpp\\audiocpp_cli.exe"  ')
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } })
+    try {
+      renderPage()
+      await screen.findByText(en['settings.ready'])
+      fireEvent.click(screen.getByRole('button', { name: `${en['settings.pastePath']} : ${en['settings.cliLabel']}` }))
+      await waitFor(() => expect((screen.getByLabelText(en['settings.cliLabel']) as HTMLInputElement).value).toBe('E:\\tools\\audio.cpp\\audiocpp_cli.exe'))
+      expect(readText).toHaveBeenCalledTimes(1)
+
+      readText.mockRejectedValueOnce(new Error('denied'))
+      fireEvent.click(screen.getByRole('button', { name: `${en['settings.pastePath']} : ${en['settings.modelsRootLabel']}` }))
+      expect(await screen.findByRole('alert')).toBeTruthy()
+      expect(screen.getByText(en['settings.pasteFailed'])).toBeTruthy()
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard')
+    }
+  })
+
+  it('omits folder browsing when DSH has no directory picker', async () => {
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    expect(screen.queryByRole('button', { name: en['settings.browseFolder'] })).toBeNull()
+    expect(screen.getAllByRole('button', { name: new RegExp(en['settings.pastePath']) })).toHaveLength(2)
   })
 
   it('renders the configured values, automatic model, backend, and no-language note', async () => {

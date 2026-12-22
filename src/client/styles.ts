@@ -58,6 +58,13 @@ export const CLIENT_CSS = `
 .vc-fieldLabel { padding-top: 6px; font-weight: 500; line-height: 1.4; color: var(--dsw-alias-label-primary); }
 .vc-fieldControl { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .vc-input, .vc-select { box-sizing: border-box; width: 100%; min-height: 32px; margin: 0; padding: 6px 10px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; line-height: 1.4; }
+.vc-pathRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.vc-pathRow .vc-input { flex: 1 1 160px; width: auto; min-width: 0; }
+.vc-iconButton { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex: none; padding: 0; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; transition: background-color .15s ease, color .15s ease; }
+.vc-iconButton:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.vc-iconButton:disabled { opacity: .5; cursor: default; }
+.vc-browseButton { display: inline-flex; align-items: center; gap: 5px; flex: none; min-height: 32px; }
+.vc-iconButton:focus-visible, .vc-browseButton:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
 .vc-input::placeholder { color: var(--dsw-alias-label-tertiary); opacity: 1; }
 .vc-input:hover:not(:disabled), .vc-select:hover:not(:disabled) { border-color: var(--dsw-alias-border-l2); }
 .vc-input:focus-visible, .vc-select:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; border-color: var(--dsw-alias-brand-primary); }
@@ -94,5 +101,6 @@ export const CLIENT_CSS = `
   .vc-progressBar { transition: none; }
   .vc-trigger, .vc-round, .vc-primary, .vc-secondary, .vc-ghost { transition: none; }
   .vc-platformLink { transition: none; }
+  .vc-iconButton { transition: none; }
 }
 `

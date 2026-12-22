@@ -9,6 +9,8 @@ export declare class ApiFailure extends Error {
 export declare function fetchStatus(refresh?: boolean, signal?: AbortSignal): Promise<VoiceCliStatus>;
 /** Persist changed fields through the Host's config editor. */
 export declare function saveSettings(patch: ConfigSaveRequest): Promise<void>;
+/** Resolve the audio.cpp program inside a folder chosen with the directory picker. */
+export declare function locateCli(folder: string): Promise<string | undefined>;
 /** Send one 16 kHz mono PCM16 WAV recording and return the transcript. */
 export declare function transcribeWav(audio: Blob, signal: AbortSignal): Promise<string>;
 /** Ask the Host to start downloading one package from its computed catalog. */

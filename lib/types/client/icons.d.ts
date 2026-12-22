@@ -12,3 +12,9 @@ export declare function CloseIcon({ size }: {
 export declare function UndoIcon({ size }: {
     size?: number;
 }): ReactNode;
+export declare function FolderIcon({ size }: {
+    size?: number;
+}): ReactNode;
+export declare function PasteIcon({ size }: {
+    size?: number;
+}): ReactNode;

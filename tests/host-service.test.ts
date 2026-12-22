@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { VoiceCliError } from '../src/host/errors.ts'
 import {
   captureCommand,
+  findAudioCppCli,
   parseDevices,
   parseVersionOutput,
   resolveBackend,
@@ -307,6 +308,24 @@ describe('VoiceCliService model downloads', () => {
   })
 })
 
+describe('audio.cpp folder discovery', () => {
+  it('finds the CLI at the release root or in a bin child folder', () => {
+    const executable = process.platform === 'win32' ? 'audiocpp_cli.exe' : 'audiocpp_cli'
+    const root = tempDir()
+    writeFileSync(join(root, executable), 'cli')
+    expect(findAudioCppCli(root)).toBe(join(root, executable))
+
+    const empty = tempDir()
+    expect(findAudioCppCli(empty)).toBeUndefined()
+
+    const install = tempDir()
+    const bin = join(install, 'bin')
+    mkdirSync(bin)
+    writeFileSync(join(bin, executable), 'cli')
+    expect(findAudioCppCli(install)).toBe(join(bin, executable))
+  })
+})
+
 describe('Voice CLI HTTP routes', () => {
   function statusFixture(): VoiceCliStatus {
     return {
@@ -377,6 +396,30 @@ describe('Voice CLI HTTP routes', () => {
       expect(body.modelId).toBe('model_q8')
       const post = await fetch(`${api.base}/api/voice-cli/status`, { method: 'POST', headers: { origin: api.base } })
       expect(post.status).toBe(405)
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('resolves an audio.cpp program from an operator-selected folder', async () => {
+    const api = await startServer(fakeService())
+    try {
+      const executable = process.platform === 'win32' ? 'audiocpp_cli.exe' : 'audiocpp_cli'
+      const install = tempDir()
+      writeFileSync(join(install, executable), 'cli')
+      const locate = async (folder: unknown): Promise<Response> => await fetch(`${api.base}/api/voice-cli/locate-cli`, {
+        method: 'POST',
+        headers: { origin: api.base, 'content-type': 'application/json' },
+        body: JSON.stringify({ folder }),
+      })
+      const found = await locate(install)
+      expect(found.status).toBe(200)
+      expect(await found.json()).toEqual({ ok: true, path: join(install, executable) })
+      const absent = await locate(tempDir())
+      expect(absent.status).toBe(200)
+      expect(await absent.json()).toEqual({ ok: true, path: null })
+      expect((await locate('relative/dir')).status).toBe(400)
+      expect((await locate(42)).status).toBe(400)
     } finally {
       await api.close()
     }

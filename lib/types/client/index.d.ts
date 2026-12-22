@@ -17,6 +17,7 @@ interface ClientContext {
     slots: {
         inject(key: string, callback: () => () => void): () => void;
         register(options: Record<string, unknown>, component: unknown): () => void;
+        snapshot?(root?: string): unknown;
     };
 }
 /** Register locale dictionaries, the composer microphone button, and the settings card. */

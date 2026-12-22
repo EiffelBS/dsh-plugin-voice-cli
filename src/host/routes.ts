@@ -1,12 +1,15 @@
 /** HTTP routes exposed by the Host plugin under /api/voice-cli. */
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { isAbsolute } from 'node:path'
 import {
   API_PREFIX,
+  MAX_PATH_LENGTH,
   MAX_UPLOAD_BYTES,
   type ConfigSaveRequest,
   type VoiceCliErrorCode,
 } from '../protocol.ts'
 import { parseSettingsPatch } from './config.ts'
+import { findAudioCppCli } from './cli.ts'
 import { VoiceCliError } from './errors.ts'
 import { isTrustedLocalRequest } from './guard.ts'
 import { BodyTooLargeError, readJsonBody, readRequestBody, writeApiError, writeJson } from './http.ts'
@@ -65,7 +68,7 @@ function guard(req: IncomingMessage, res: ServerResponse): boolean {
 }
 
 /**
- * Build the four exact routes. Each handler owns its response lifecycle and
+ * Build the exact routes. Each handler owns its response lifecycle and
  * relies on the plugin's local browser fence rather than DSH peer auth.
  */
 export function makeVoiceCliRoutes(service: VoiceCliService, saveSettings: SaveSettings): RouteDefinition[] {
@@ -115,6 +118,23 @@ export function makeVoiceCliRoutes(service: VoiceCliService, saveSettings: SaveS
         console.warn('[dsh-plugin-voice-cli] saving settings failed:', error)
         writeApiError(res, 500, 'config-save-failed')
       }
+    }),
+
+    route('/locate-cli', async (req, res) => {
+      if (!guard(req, res)) return
+      if (req.method !== 'POST') return methodNotAllowed(res, 'POST')
+      let input: unknown
+      try {
+        input = await readJsonBody(req, 4096)
+      } catch (error) {
+        if (error instanceof BodyTooLargeError) return writeApiError(res, 413, 'request-too-large')
+        return writeApiError(res, 400, 'invalid-request')
+      }
+      if (typeof input !== 'object' || input === null || Array.isArray(input)) return writeApiError(res, 400, 'invalid-request')
+      const rawFolder = (input as { folder?: unknown }).folder
+      const folder = typeof rawFolder === 'string' ? rawFolder.trim() : ''
+      if (folder === '' || folder.length > MAX_PATH_LENGTH || !isAbsolute(folder)) return writeApiError(res, 400, 'invalid-request')
+      writeJson(res, 200, { ok: true, path: findAudioCppCli(folder) ?? null })
     }),
 
     route('/transcribe', async (req, res) => {
