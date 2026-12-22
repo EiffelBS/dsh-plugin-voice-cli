@@ -28,8 +28,19 @@ export interface ShortcutCommandLike {
 }
 export interface ShortcutsServiceLike {
     register(command: ShortcutCommandLike): () => void;
+    /** Runtime registry behind DSH's shortcut service, feature-detected below. */
+    readonly registry?: {
+        invoke(id: string, context: ShortcutContextLike): void;
+    };
 }
 /** Build the command definitions; exposed for tests and the client entry. */
 export declare function voiceShortcutCommands(labelFor?: (key: string) => string): ShortcutCommandLike[];
 /** Register both shortcuts and return one disposer that removes them. */
 export declare function registerVoiceShortcuts(shortcuts: ShortcutsServiceLike, labelFor?: (key: string) => string): () => void;
+/**
+ * Open DSH's built-in keyboard shortcuts dialog through the menu-invocation
+ * path of its command registry. DSH 0.3.0-rc.4 publishes no service method for
+ * opening the dialog, so the registry is optional and feature-detected; a
+ * future release without it leaves the inline path hint in place.
+ */
+export declare function openShortcutReference(shortcuts: ShortcutsServiceLike): boolean;

@@ -44,7 +44,9 @@ export const ru: Record<VoiceCliKey, string> = {
 
   'settings.heading': 'Голосовая диктовка',
   'settings.intro': 'Превращайте сказанное в редактируемый текст черновика чата с помощью локальной модели audio.cpp. В облако ничего не отправляется.',
-  'settings.shortcutHint': 'Сочетания клавиш Voice CLI можно изменить в разделе «Настройки → Сочетания клавиш».',
+  'settings.shortcutHint': 'Запускайте, останавливайте диктовку или отменяйте её с клавиатуры. Обе команды Voice CLI можно изменить в диалоге «Сочетания клавиш» DSH.',
+  'settings.shortcutAction': 'Открыть сочетания клавиш',
+  'settings.shortcutUnavailable': 'Не удалось открыть сочетания клавиш DSH здесь. Откройте их в настройках DSH.',
   'settings.cliLabel': 'Программа audio.cpp',
   'settings.cliPlaceholder': 'Полный путь к audiocpp_cli.exe',
   'settings.cliHelp': 'Программа audio.cpp командной строки, установленная на этом компьютере.',

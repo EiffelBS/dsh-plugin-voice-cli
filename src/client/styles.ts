@@ -37,6 +37,10 @@ export const CLIENT_CSS = `
 .vc-settingsHead { display: flex; flex-direction: column; gap: 4px; }
 .vc-settingsTitle { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--dsw-alias-label-primary); }
 .vc-settingsIntro { margin: 0; max-width: 68ch; color: var(--dsw-alias-label-secondary); }
+.vc-shortcutHelp { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.vc-linkAction { display: inline-flex; align-items: center; gap: 3px; padding: 0; border: 0; background: transparent; color: var(--dsw-alias-link); font: inherit; font-size: 12px; font-weight: 500; line-height: 1.45; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; cursor: pointer; }
+.vc-linkAction:hover { text-decoration-thickness: 2px; }
+.vc-linkAction:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; border-radius: 2px; }
 .vc-install { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 0.5px solid var(--dsw-alias-border-l1); border-left: 3px solid var(--dsw-alias-state-business-primary); border-radius: 10px; background: var(--dsw-alias-bg-layer-2); }
 .vc-installTitle { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--dsw-alias-label-primary); }
 .vc-installBody { margin: 0; max-width: 72ch; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary); }

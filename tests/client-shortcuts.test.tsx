@@ -9,6 +9,7 @@ import {
   type VoiceControl,
 } from '../src/client/controls.ts'
 import {
+  openShortcutReference,
   registerVoiceShortcuts,
   voiceShortcutCommands,
   type ShortcutCommandLike,
@@ -196,5 +197,22 @@ describe('composer editor helpers', () => {
     expect(voiceControlForTarget(occurrence.target)).toBe(second)
     unregisterSecond()
     expect(voiceControlForTarget(occurrence.target)).toBeUndefined()
+  })
+
+  it('opens the DSH keyboard shortcuts dialog through menu invocation', () => {
+    const invoke = vi.fn()
+    expect(openShortcutReference({ register: () => () => {}, registry: { invoke } })).toBe(true)
+    expect(invoke).toHaveBeenCalledTimes(1)
+    expect(invoke.mock.calls[0]?.[0]).toBe('shortcuts.open')
+    expect(invoke.mock.calls[0]?.[1]).toMatchObject({ modal: null, region: 'page' })
+    expect(invoke.mock.calls[0]?.[1]?.target).toBe(document.activeElement)
+  })
+
+  it('reports when the shortcut dialog cannot be opened', () => {
+    expect(openShortcutReference({ register: () => () => {} })).toBe(false)
+    expect(openShortcutReference({
+      register: () => () => {},
+      registry: { invoke: () => { throw new Error('unavailable') } },
+    })).toBe(false)
   })
 })

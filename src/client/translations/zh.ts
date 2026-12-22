@@ -44,7 +44,9 @@ export const zh: Record<VoiceCliKey, string> = {
 
   'settings.heading': '语音听写',
   'settings.intro': '使用本地 audio.cpp 模型，将你所说的话转成聊天草稿中可编辑的文字。内容不会发送到云端。',
-  'settings.shortcutHint': '可在“设置 → 键盘快捷键”中更改 Voice CLI 的快捷键。',
+  'settings.shortcutHint': '用键盘开始、停止或撤销听写。Voice CLI 的两个命令都可以在 DSH 的“快捷键”对话框中修改。',
+  'settings.shortcutAction': '打开键盘快捷键',
+  'settings.shortcutUnavailable': '无法在此打开 DSH 的键盘快捷键。请改为从 DSH 设置中打开。',
   'settings.cliLabel': 'audio.cpp 程序',
   'settings.cliPlaceholder': 'audiocpp_cli.exe 的完整路径',
   'settings.cliHelp': '安装在这台电脑上的 audio.cpp 命令行程序。',

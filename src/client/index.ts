@@ -8,7 +8,7 @@
 import { PACKAGE_NAME } from '../protocol.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { SettingsPage } from './SettingsPage.tsx'
-import { registerVoiceShortcuts, type ShortcutsServiceLike } from './shortcuts.ts'
+import { openShortcutReference, registerVoiceShortcuts, type ShortcutsServiceLike } from './shortcuts.ts'
 import { VoiceButton } from './VoiceButton.tsx'
 
 export const inject = ['slots', 'locale', 'shortcuts']
@@ -58,6 +58,7 @@ export function apply(ctx: ClientContext): void {
       navigation.openBundle(PACKAGE_NAME)
       return true
     },
+    openShortcuts: (): boolean => openShortcutReference(ctx.shortcuts),
   }
 
   ctx.slots.inject('conversation.input.activity', () => ctx.slots.register({
@@ -70,6 +71,6 @@ export function apply(ctx: ClientContext): void {
     name: 'plugins.bundle.config',
     key: PACKAGE_NAME,
     locale: NS,
-    inject: () => ({ getLocaleId: () => activeLocale(ctx) }),
+    inject: () => ({ getLocaleId: () => activeLocale(ctx), openShortcuts: actions.openShortcuts }),
   }, SettingsPage))
 }

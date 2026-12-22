@@ -24,7 +24,7 @@ function placeholders(text: string): string[] {
 describe('DSH interface locale coverage', () => {
   it('provides every English message key in all eight DSH languages', () => {
     const englishKeys = Object.keys(en).sort()
-    expect(englishKeys).toHaveLength(105)
+    expect(englishKeys).toHaveLength(107)
     for (const locale of localeIds) {
       const messages = locales[locale] as Record<string, string>
       expect(Object.keys(messages).sort(), locale).toEqual(englishKeys)
@@ -52,6 +52,12 @@ describe('DSH interface locale coverage', () => {
     expect(ru['install.windows']).toBe('Скачать для Windows')
     expect(ja['install.windows']).toBe('Windows 版をダウンロード')
     expect(zh['install.windows']).toBe('下载 Windows 版')
+    for (const locale of localeIds) {
+      const messages = locales[locale] as Record<string, string>
+      expect(messages['settings.shortcutAction'], locale).not.toBe('')
+      expect(messages['settings.shortcutUnavailable'], locale).not.toBe('')
+      expect(messages['settings.shortcutHint'], locale).toContain('DSH')
+    }
   })
 
   it('declares localized metadata and validates the one-image detail document for every language', () => {

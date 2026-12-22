@@ -44,7 +44,9 @@ export const es: Record<VoiceCliKey, string> = {
 
   'settings.heading': 'Dictado por voz',
   'settings.intro': 'Convierta lo que dice en texto editable en el borrador del chat con un modelo local de audio.cpp. Nada se envía a la nube.',
-  'settings.shortcutHint': 'Los atajos de Voice CLI se pueden cambiar en Ajustes → Atajos de teclado.',
+  'settings.shortcutHint': 'Inicie, detenga o deshaga el dictado con el teclado. Ambos comandos de Voice CLI se pueden cambiar en el diálogo Atajos de teclado de DSH.',
+  'settings.shortcutAction': 'Abrir atajos de teclado',
+  'settings.shortcutUnavailable': 'No se pudieron abrir los atajos de teclado de DSH aquí. Ábralos desde los ajustes de DSH.',
   'settings.cliLabel': 'Programa audio.cpp',
   'settings.cliPlaceholder': 'Ruta completa a audiocpp_cli.exe',
   'settings.cliHelp': 'El programa de línea de comandos de audio.cpp instalado en este equipo.',

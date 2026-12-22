@@ -23,7 +23,7 @@ vi.mock('../src/client/api.ts', async (importOriginal) => {
 })
 
 import { ApiFailure } from '../src/client/api.ts'
-import { SettingsPage } from '../src/client/SettingsPage.tsx'
+import { SettingsPage, type SettingsPageProps } from '../src/client/SettingsPage.tsx'
 import type { Translate } from '../src/client/VoiceButton.tsx'
 
 const t: Translate = (key, params) => {
@@ -75,8 +75,8 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
   }
 }
 
-function renderPage() {
-  return render(<SettingsPage t={t} view="page" getLocaleId={() => 'en'} />)
+function renderPage(overrides: Partial<SettingsPageProps> = {}) {
+  return render(<SettingsPage t={t} view="page" getLocaleId={() => 'en'} {...overrides} />)
 }
 
 beforeEach(() => {
@@ -109,6 +109,32 @@ describe('SettingsPage', () => {
       expect(link.target).toBe('_blank')
       expect(link.rel).toBe('noopener noreferrer')
     }
+  })
+
+  it('opens DSH keyboard shortcuts from the settings card and reports when it cannot', async () => {
+    const openShortcuts = vi.fn<() => boolean>(() => true)
+    renderPage({ openShortcuts })
+    await screen.findByText(en['settings.ready'])
+    const action = screen.getByRole('button', { name: en['settings.shortcutAction'] })
+    expect(screen.getByText(en['settings.shortcutHint'])).toBeTruthy()
+    fireEvent.click(action)
+    expect(openShortcuts).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText(en['settings.shortcutUnavailable'])).toBeNull()
+
+    openShortcuts.mockReturnValueOnce(false)
+    fireEvent.click(action)
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(screen.getByText(en['settings.shortcutUnavailable'])).toBeTruthy()
+
+    fireEvent.click(action)
+    await waitFor(() => expect(screen.queryByText(en['settings.shortcutUnavailable'])).toBeNull())
+  })
+
+  it('omits the shortcut action when DSH does not inject it', async () => {
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    expect(screen.queryByRole('button', { name: en['settings.shortcutAction'] })).toBeNull()
+    expect(screen.getByText(en['settings.shortcutHint'])).toBeTruthy()
   })
 
   it('renders the configured values, automatic model, backend, and no-language note', async () => {

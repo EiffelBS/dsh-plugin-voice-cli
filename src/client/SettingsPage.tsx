@@ -21,6 +21,8 @@ export interface SettingsPageProps {
   view?: string
   /** Active DSH locale id, used for native language names. */
   getLocaleId?: () => string
+  /** Open DSH's built-in keyboard shortcuts dialog; returns whether it was opened. */
+  openShortcuts?: () => boolean
 }
 
 type Notice = { tone: 'ok' | 'info' | 'error'; key: string; model?: string }
@@ -93,6 +95,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [saving, setSaving] = useState(false)
   const [saveNotice, setSaveNotice] = useState<Notice | null>(null)
+  const [shortcutOpenFailed, setShortcutOpenFailed] = useState(false)
   const [downloadId, setDownloadId] = useState('')
   const [downloadBusy, setDownloadBusy] = useState(false)
   const [downloadNotice, setDownloadNotice] = useState<Notice | null>(null)
@@ -328,6 +331,16 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const progressLabel = percent !== undefined ? `${percent} %` : undefined
   const canDownload = canEdit && managerReady && !running && !downloadBusy && downloadId !== ''
 
+  const handleOpenShortcuts = (): void => {
+    let opened = false
+    try {
+      opened = props.openShortcuts?.() === true
+    } catch {
+      opened = false
+    }
+    setShortcutOpenFailed(!opened)
+  }
+
   return (
     <>
       {style}
@@ -335,7 +348,15 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
         <div className="vc-settingsHead">
           <h3 className="vc-settingsTitle">{t('settings.heading')}</h3>
           <p className="vc-settingsIntro">{t('settings.intro')}</p>
-          <p className="vc-help">{t('settings.shortcutHint')}</p>
+          <div className="vc-shortcutHelp">
+            <p className="vc-help">{t('settings.shortcutHint')}</p>
+            {props.openShortcuts !== undefined && (
+              <button type="button" className="vc-linkAction" onClick={handleOpenShortcuts}>
+                {t('settings.shortcutAction')}
+              </button>
+            )}
+          </div>
+          {shortcutOpenFailed && <p className="vc-errorText" role="alert">{t('settings.shortcutUnavailable')}</p>}
         </div>
 
         <section className="vc-install" aria-label={t('install.title')}>

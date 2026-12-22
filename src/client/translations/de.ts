@@ -44,7 +44,9 @@ export const de: Record<VoiceCliKey, string> = {
 
   'settings.heading': 'Sprachdiktat',
   'settings.intro': 'Verwandeln Sie Gesprochenes mit einem lokalen audio.cpp-Modell in bearbeitbaren Text im Chat-Entwurf. Nichts wird in die Cloud gesendet.',
-  'settings.shortcutHint': 'Die Voice-CLI-Tastenkürzel ändern Sie unter Einstellungen → Tastenkürzel.',
+  'settings.shortcutHint': 'Starten, beenden oder widerrufen Sie das Diktat per Tastatur. Beide Voice-CLI-Befehle ändern Sie im Dialog „Tastaturkürzel“ von DSH.',
+  'settings.shortcutAction': 'Tastaturkürzel öffnen',
+  'settings.shortcutUnavailable': 'Die Tastaturkürzel von DSH konnten hier nicht geöffnet werden. Öffnen Sie sie stattdessen in den DSH-Einstellungen.',
   'settings.cliLabel': 'audio.cpp-Programm',
   'settings.cliPlaceholder': 'Vollständiger Pfad zu audiocpp_cli.exe',
   'settings.cliHelp': 'Das auf diesem Computer installierte audio.cpp-Kommandozeilenprogramm.',

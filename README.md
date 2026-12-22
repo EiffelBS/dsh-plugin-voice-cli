@@ -33,7 +33,7 @@ brew install audio-cpp
 
 - **Push-to-talk dictation in the composer.** Click the microphone, speak, click Stop. The transcript lands at the cursor position when you started recording.
 - **Review before sending.** The transcript is plain editable text in the draft. If the draft changed while you were speaking, the plugin offers **Insert** or discard instead of overwriting your text.
-- **Keyboard shortcuts, editable in DSH.** Start or stop dictation from the keyboard and undo the last transcript with another shortcut. Both commands appear in DSH's keyboard shortcut reference and can be rebound or cleared under **Settings → Keyboard shortcuts**.
+- **Keyboard shortcuts, editable in DSH.** Start or stop dictation from the keyboard and undo the last transcript with another shortcut. Both commands appear in DSH's keyboard shortcuts dialog and can be rebound or cleared there. The plugin settings include an **Open keyboard shortcuts** link that opens this dialog directly.
 - **One-step undo for the last transcript.** After insertion, an undo icon appears beside the microphone. It undoes that dictation in the draft's own history and puts the caret back in the editor. The offer disappears as soon as you make a newer draft edit, so later text is never undone by mistake.
 - **Local recognition through audio.cpp.** Uses the `audiocpp_cli` executable you already have and the speech-recognition models installed in your models folder. No cloud transcription provider is involved.
 - **Model discovery and selection.** Lists installed, single-file GGUF speech-recognition models from audio.cpp's own `model_specs`, grouped by family, with an automatic choice that prefers small fast multilingual models.
@@ -119,7 +119,7 @@ Voice CLI registers two editable commands in DSH's shortcut catalog:
 
 On Linux Desktop the defaults are `Ctrl+Shift+D` for dictation and `Ctrl+Alt+U` for undo, because DSH reserves Space and the primary-modifier `Z` chord there. Linux Web has no default binding for these commands.
 
-To change them, open **Settings → Keyboard shortcuts**, or press `Ctrl+/` (`⌘/` on macOS) when no settings or other modal dialog is open. Search for **Voice CLI**, select a command row, and record a new combination; the same dialog can clear a binding or restore its default. The commands work while the DSH window is focused and a Voice CLI composer is visible; they are not operating-system-wide global hotkeys and are ignored while a modal or terminal owns input.
+To change them, open **Plugins → Voice CLI** and select **Open keyboard shortcuts** below **Voice dictation**. The same dialog opens from DSH's **Settings → General** keyboard shortcuts row, or with `Ctrl+/` (`⌘/` on macOS) when no settings or other modal dialog is open. Search for **Voice CLI**, select a command row, and record a new combination; the same dialog can clear a binding or restore its default. The commands work while the DSH window is focused and a Voice CLI composer is visible; they are not operating-system-wide global hotkeys and are ignored while a modal or terminal owns input.
 
 ## Privacy and security
 

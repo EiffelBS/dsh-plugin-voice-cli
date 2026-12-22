@@ -42,7 +42,9 @@ export declare const en: {
     readonly noConnection: "The voice service did not answer. Try again.";
     readonly 'settings.heading': "Voice dictation";
     readonly 'settings.intro': "Turn what you say into editable text in the chat draft using a local audio.cpp model. Nothing is sent to the cloud.";
-    readonly 'settings.shortcutHint': "Voice CLI shortcuts can be changed under Settings → Keyboard shortcuts.";
+    readonly 'settings.shortcutHint': "Start, stop, or undo dictation from the keyboard. Both Voice CLI commands can be changed in DSH's Keyboard shortcuts dialog.";
+    readonly 'settings.shortcutAction': "Open keyboard shortcuts";
+    readonly 'settings.shortcutUnavailable': "Could not open DSH's keyboard shortcuts here. Open them from DSH Settings instead.";
     readonly 'settings.cliLabel': "audio.cpp program";
     readonly 'settings.cliPlaceholder': "Full path to audiocpp_cli.exe";
     readonly 'settings.cliHelp': "The audio.cpp command-line program installed on this computer.";

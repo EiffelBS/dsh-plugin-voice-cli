@@ -44,7 +44,9 @@ export const ja: Record<VoiceCliKey, string> = {
 
   'settings.heading': '音声入力',
   'settings.intro': 'ローカルの audio.cpp モデルを使って、話した内容をチャットの下書きに編集可能なテキストとして入力します。クラウドには何も送信されません。',
-  'settings.shortcutHint': 'Voice CLI のショートカットは「設定 → キーボードショートカット」で変更できます。',
+  'settings.shortcutHint': '音声入力の開始・停止、取り消しをキーボードから実行できます。Voice CLI の 2 つのコマンドは DSH の「キーボードショートカット」ダイアログで変更できます。',
+  'settings.shortcutAction': 'キーボードショートカットを開く',
+  'settings.shortcutUnavailable': 'ここから DSH のキーボードショートカットを開けませんでした。DSH の設定から開いてください。',
   'settings.cliLabel': 'audio.cpp プログラム',
   'settings.cliPlaceholder': 'audiocpp_cli.exe への完全なパス',
   'settings.cliHelp': 'このコンピューターにインストールされている audio.cpp のコマンドラインプログラム。',

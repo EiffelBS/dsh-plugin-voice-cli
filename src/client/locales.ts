@@ -45,7 +45,9 @@ export const en = {
 
   'settings.heading': 'Voice dictation',
   'settings.intro': 'Turn what you say into editable text in the chat draft using a local audio.cpp model. Nothing is sent to the cloud.',
-  'settings.shortcutHint': 'Voice CLI shortcuts can be changed under Settings → Keyboard shortcuts.',
+  'settings.shortcutHint': 'Start, stop, or undo dictation from the keyboard. Both Voice CLI commands can be changed in DSH\'s Keyboard shortcuts dialog.',
+  'settings.shortcutAction': 'Open keyboard shortcuts',
+  'settings.shortcutUnavailable': 'Could not open DSH\'s keyboard shortcuts here. Open them from DSH Settings instead.',
   'settings.cliLabel': 'audio.cpp program',
   'settings.cliPlaceholder': 'Full path to audiocpp_cli.exe',
   'settings.cliHelp': 'The audio.cpp command-line program installed on this computer.',
@@ -156,7 +158,9 @@ export const fr: Record<VoiceCliKey, string> = {
 
   'settings.heading': 'Dictée vocale',
   'settings.intro': 'Transformez ce que vous dites en texte modifiable dans le brouillon du chat grâce à un modèle audio.cpp local. Rien n’est envoyé dans le cloud.',
-  'settings.shortcutHint': 'Les raccourcis de Voice CLI se modifient dans Réglages → Raccourcis clavier.',
+  'settings.shortcutHint': 'Lancez, arrêtez ou annulez la dictée au clavier. Les deux commandes Voice CLI se modifient dans la boîte de dialogue Raccourcis clavier de DSH.',
+  'settings.shortcutAction': 'Ouvrir les raccourcis clavier',
+  'settings.shortcutUnavailable': 'Impossible d’ouvrir les raccourcis clavier de DSH ici. Ouvrez-les depuis les Réglages de DSH.',
   'settings.cliLabel': 'Programme audio.cpp',
   'settings.cliPlaceholder': 'Chemin complet vers audiocpp_cli.exe',
   'settings.cliHelp': 'Le programme en ligne de commande audio.cpp installé sur cet ordinateur.',
