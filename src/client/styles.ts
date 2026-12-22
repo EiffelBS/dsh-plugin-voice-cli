@@ -45,6 +45,14 @@ export const CLIENT_CSS = `
 .vc-installTitle { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--dsw-alias-label-primary); }
 .vc-installBody { margin: 0; max-width: 72ch; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary); }
 .vc-installLinks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.vc-installExamples { display: flex; flex-direction: column; gap: 6px; padding: 9px 10px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }
+.vc-installExamplesHeading { margin: 0; font-size: 12px; font-weight: 600; line-height: 1.45; color: var(--dsw-alias-label-primary); }
+.vc-installList { display: flex; flex-direction: column; gap: 4px; margin: 0; }
+.vc-installRow { display: grid; grid-template-columns: minmax(150px, 0.85fr) minmax(0, 2fr); gap: 2px 10px; align-items: baseline; }
+.vc-installRow dt { font-size: 12px; line-height: 1.55; color: var(--dsw-alias-label-secondary); }
+.vc-installRow dd { margin: 0; min-width: 0; font-size: 12px; line-height: 1.75; overflow-wrap: anywhere; }
+.vc-installRow code { padding: 1px 4px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 4px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; overflow-wrap: anywhere; }
+.vc-installExamples .vc-help { margin: 0; }
 .vc-platformLink { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-link); font-size: 12px; font-weight: 500; line-height: 1.35; text-decoration: none; transition: background-color .15s ease; }
 .vc-platformLink:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .vc-platformLink:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
@@ -118,6 +126,7 @@ export const CLIENT_CSS = `
   .vc-field { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
   .vc-fieldLabel { padding-top: 0; }
   .vc-feedbackActions { margin-left: 0; }
+  .vc-installRow { grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .vc-pickerOverlay { padding: 12px; }
   .vc-pickerDialog { max-height: calc(100vh - 24px); }
 }

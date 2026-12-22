@@ -21,7 +21,13 @@ export declare const en: {
     readonly 'install.windows': "Download for Windows";
     readonly 'install.macos': "Download for macOS";
     readonly 'install.linux': "Download for Linux";
-    readonly 'install.hint': "Choose the archive for your system: Windows x64, macOS Apple silicon or Intel, or Linux x64. CUDA builds also need their matching runtime archive.";
+    readonly 'install.pickHeading': "Which file to download? The ellipsis stands for the version number.";
+    readonly 'install.exampleWindows': "Windows x64, simplest (CPU)";
+    readonly 'install.exampleWindowsCuda': "Windows x64 with NVIDIA GPU";
+    readonly 'install.exampleMacApple': "macOS, Apple silicon";
+    readonly 'install.exampleMacIntel': "macOS, Intel";
+    readonly 'install.exampleLinux': "Linux x64, simplest (CPU)";
+    readonly 'install.hint': "Download a file whose name contains bin, such as the examples above. Files containing lib are developer libraries, not the program. For CUDA, download both the bin and matching cudart archives and unpack them into the same folder. Unpack the whole archive and keep its folders beside the program.";
     readonly setupChecking: "Checking voice setup…";
     readonly setupNeeded: "Voice dictation needs a quick setup. Choose the audio.cpp program and an installed speech model in the plugin settings.";
     readonly setupManual: "Open the Plugins page and choose Voice CLI to finish setup.";

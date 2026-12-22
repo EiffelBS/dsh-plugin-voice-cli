@@ -475,7 +475,36 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
               <span aria-hidden="true">↗</span>
             </a>
           </div>
-          <p className="vc-help">{t('install.hint')}</p>
+          <div className="vc-installExamples">
+            <p className="vc-installExamplesHeading">{t('install.pickHeading')}</p>
+            <dl className="vc-installList">
+              <div className="vc-installRow">
+                <dt>{t('install.exampleWindows')}</dt>
+                <dd><code>audio-v…-bin-windows-x64-cpu-portable.zip</code></dd>
+              </div>
+              <div className="vc-installRow">
+                <dt>{t('install.exampleWindowsCuda')}</dt>
+                <dd>
+                  <code>audio-v…-bin-windows-x64-cuda12.4.zip</code>
+                  {' + '}
+                  <code>audio-v…-cudart-windows-x64-cuda12.4.zip</code>
+                </dd>
+              </div>
+              <div className="vc-installRow">
+                <dt>{t('install.exampleMacApple')}</dt>
+                <dd><code>audio-v…-bin-macos-arm64-metal.tar.gz</code></dd>
+              </div>
+              <div className="vc-installRow">
+                <dt>{t('install.exampleMacIntel')}</dt>
+                <dd><code>audio-v…-bin-macos-x64-cpu.tar.gz</code></dd>
+              </div>
+              <div className="vc-installRow">
+                <dt>{t('install.exampleLinux')}</dt>
+                <dd><code>audio-v…-bin-ubuntu-x64-cpu-portable.tar.gz</code></dd>
+              </div>
+            </dl>
+            <p className="vc-help">{t('install.hint')}</p>
+          </div>
         </section>
 
         <div className="vc-banner" data-tone={status.ready ? 'ok' : undefined} role="status">

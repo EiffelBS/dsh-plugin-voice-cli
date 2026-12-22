@@ -19,7 +19,7 @@ Voice CLI is the bridge between DSH and [audio.cpp](https://github.com/0xShug0/a
 | macOS (Intel) | CPU build | [audio-v0.9.9-bin-macos-x64-cpu.tar.gz](https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-bin-macos-x64-cpu.tar.gz) |
 | Linux x64 (Ubuntu) | CPU portable build; Vulkan builds are on the same release page | [audio-v0.9.9-bin-ubuntu-x64-cpu-portable.tar.gz](https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-bin-ubuntu-x64-cpu-portable.tar.gz) |
 
-Those direct links are pinned to v0.9.9. When upstream publishes a newer release, use the **latest release** link above and pick the equivalent archive (`windows-x64`, `macos-arm64` or `macos-x64`, `ubuntu-x64`) from its Assets list. Windows CUDA packages need the matching `cudart` archive from the same release extracted beside the binaries. On macOS, upstream also provides a Homebrew tap:
+Those direct links are pinned to v0.9.9. When upstream publishes a newer release, use the **latest release** link above and pick the equivalent archive (`windows-x64`, `macos-arm64` or `macos-x64`, `ubuntu-x64`) from its Assets list; the plugin's setup card shows the same examples with a version placeholder. Pick a **bin** archive: the plugin needs the CLI executable, while **lib** archives are C API libraries for developers. For NVIDIA CUDA on Windows, download both the `bin` archive and the matching `cudart` archive from the same release and extract them into the same folder (for example `audio-v<version>-bin-windows-x64-cuda12.4.zip` with `audio-v<version>-cudart-windows-x64-cuda12.4.zip`; CUDA 13.3 follows the same pairing). On macOS, upstream also provides a Homebrew tap:
 
 ```sh
 brew tap 0xShug0/audio-cpp

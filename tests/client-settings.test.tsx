@@ -121,6 +121,13 @@ describe('SettingsPage', () => {
     expect(within(guide).getByText(en['install.title'])).toBeTruthy()
     expect(within(guide).getByText(en['install.body'])).toBeTruthy()
     expect(within(guide).getByText(en['install.hint'])).toBeTruthy()
+    expect(within(guide).getByText(en['install.pickHeading'])).toBeTruthy()
+    expect(within(guide).getByText('audio-v…-bin-windows-x64-cpu-portable.zip')).toBeTruthy()
+    expect(within(guide).getByText('audio-v…-bin-windows-x64-cuda12.4.zip')).toBeTruthy()
+    expect(within(guide).getByText('audio-v…-cudart-windows-x64-cuda12.4.zip')).toBeTruthy()
+    expect(within(guide).getByText('audio-v…-bin-macos-arm64-metal.tar.gz')).toBeTruthy()
+    expect(within(guide).getByText('audio-v…-bin-macos-x64-cpu.tar.gz')).toBeTruthy()
+    expect(within(guide).getByText('audio-v…-bin-ubuntu-x64-cpu-portable.tar.gz')).toBeTruthy()
     const links = within(guide).getAllByRole('link') as HTMLAnchorElement[]
     expect(links.map(link => link.textContent?.replace('↗', '').trim())).toEqual([
       en['install.windows'],

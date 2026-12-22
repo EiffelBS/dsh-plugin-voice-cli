@@ -24,7 +24,7 @@ function placeholders(text: string): string[] {
 describe('DSH interface locale coverage', () => {
   it('provides every English message key in all eight DSH languages', () => {
     const englishKeys = Object.keys(en).sort()
-    expect(englishKeys).toHaveLength(121)
+    expect(englishKeys).toHaveLength(127)
     for (const locale of localeIds) {
       const messages = locales[locale] as Record<string, string>
       expect(Object.keys(messages).sort(), locale).toEqual(englishKeys)
@@ -43,6 +43,15 @@ describe('DSH interface locale coverage', () => {
       expect(messages['install.windows'], locale).not.toBe('')
       expect(messages['install.macos'], locale).not.toBe('')
       expect(messages['install.linux'], locale).not.toBe('')
+      expect(messages['install.pickHeading'], locale).not.toBe('')
+      expect(messages['install.exampleWindows'], locale).not.toBe('')
+      expect(messages['install.exampleWindowsCuda'], locale).not.toBe('')
+      expect(messages['install.exampleMacApple'], locale).not.toBe('')
+      expect(messages['install.exampleMacIntel'], locale).not.toBe('')
+      expect(messages['install.exampleLinux'], locale).not.toBe('')
+      expect(messages['install.hint'], locale).toContain('bin')
+      expect(messages['install.hint'], locale).toContain('lib')
+      expect(messages['install.hint'], locale).toContain('CUDA')
     }
     expect(en['install.title']).toContain('install audio.cpp')
     expect(fr['install.windows']).toBe('Télécharger pour Windows')
