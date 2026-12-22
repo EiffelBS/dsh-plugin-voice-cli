@@ -158,6 +158,7 @@ If in-app downloads are unavailable, the settings page explains which prerequisi
 | Microphone access failed | Allow microphone permission for DSH in the browser or operating system. Use `localhost`, `127.0.0.1`, or HTTPS. |
 | Transcription fails or times out | Try another backend (**Automatic** or **CPU**), check free memory, or inspect the DSH Host log. Very large models take longer to load. |
 | Download button is disabled | Check the prerequisite message under **Get a speech model**; Python and `model_manager_v2.py` are needed. |
+| Plugins page reports that Voice CLI could not sync | Reload the DSH page once to clear browser-side plugin state; the Host enablement is unchanged. If it repeats, check the DSH Host log and confirm the DSH version matches the plugin's supported engine range. |
 
 ## Development
 

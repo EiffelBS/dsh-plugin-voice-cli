@@ -93,7 +93,19 @@ export function registerVoiceShortcuts(
   shortcuts: ShortcutsServiceLike,
   labelFor: (key: string) => string = defaultLabel,
 ): () => void {
-  const disposers = voiceShortcutCommands(labelFor).map(command => shortcuts.register(command))
+  const disposers: Array<() => void> = []
+  try {
+    for (const command of voiceShortcutCommands(labelFor)) {
+      disposers.push(shortcuts.register(command))
+    }
+  } catch (error) {
+    // The registry has no unregister-by-id API: roll back the commands that
+    // did register so a rejected default or conflict cannot leave a stale id.
+    for (const dispose of disposers.reverse()) {
+      try { dispose() } catch { /* continue releasing earlier registrations */ }
+    }
+    throw error
+  }
   return () => {
     for (const dispose of disposers) {
       try { dispose() } catch { /* continue removing the other command */ }

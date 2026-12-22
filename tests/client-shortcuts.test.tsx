@@ -77,6 +77,24 @@ describe('voice CLI shortcut commands', () => {
     expect(disposed).toEqual(['voiceCli.toggleDictation', 'voiceCli.undoLastTranscription'])
   })
 
+  it('rolls back the first command when registering the second one fails', () => {
+    const active = new Set<string>()
+    const disposed: string[] = []
+    const shortcuts = {
+      register(command: ShortcutCommandLike) {
+        if (command.id === 'voiceCli.undoLastTranscription') throw new Error('Reserved shortcut default: ' + command.id)
+        active.add(command.id)
+        return () => {
+          if (!active.delete(command.id)) return
+          disposed.push(command.id)
+        }
+      },
+    }
+    expect(() => registerVoiceShortcuts(shortcuts)).toThrow('Reserved shortcut default: voiceCli.undoLastTranscription')
+    expect([...active]).toEqual([])
+    expect(disposed).toEqual(['voiceCli.toggleDictation'])
+  })
+
   it('routes shortcuts to the conversation occurrence that owns the focused target', () => {
     const first = makeOccurrence('first')
     const second = makeOccurrence('second')
