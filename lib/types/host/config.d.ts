@@ -1,0 +1,46 @@
+/** Plugin configuration schema and in-place readers for volatile fields. */
+import z from '@deepseek-ai/schemastery';
+import type { ConfigSaveRequest, VoiceCliSettings } from '../protocol.ts';
+/** A volatile schemastery field exposes the latest committed value through get(). */
+export interface VolatileField<T> {
+    get(): T;
+}
+export type ConfigValue<T> = T | VolatileField<T>;
+/** Raw composition config as delivered to apply(). */
+export interface Config {
+    cliPath?: ConfigValue<string>;
+    modelsRoot?: ConfigValue<string>;
+    model?: ConfigValue<string>;
+    backend?: ConfigValue<string>;
+    language?: ConfigValue<string>;
+    pythonPath?: ConfigValue<string>;
+    modelManagerPath?: ConfigValue<string>;
+}
+export declare const DEFAULT_SETTINGS: VoiceCliSettings;
+/** Schema exported to the DSH Loader. Every field is volatile so saving settings needs no restart. */
+export declare const Config: z<Schemastery.ObjectS<NoInfer<{
+    cliPath: z<string, string, "volatile-defined">;
+    modelsRoot: z<string, string, "volatile-defined">;
+    model: z<string, string, "volatile-defined">;
+    backend: z<string, string, "volatile-defined">;
+    language: z<string, string, "volatile-defined">;
+    pythonPath: z<string, string, "volatile-defined">;
+    modelManagerPath: z<string, string, "volatile-defined">;
+}>>, Schemastery.ObjectT<NoInfer<{
+    cliPath: z<string, string, "volatile-defined">;
+    modelsRoot: z<string, string, "volatile-defined">;
+    model: z<string, string, "volatile-defined">;
+    backend: z<string, string, "volatile-defined">;
+    language: z<string, string, "volatile-defined">;
+    pythonPath: z<string, string, "volatile-defined">;
+    modelManagerPath: z<string, string, "volatile-defined">;
+}>>, "plain">;
+/** Read every setting fresh from the volatile composition fields. */
+export declare function readSettings(config?: Config): VoiceCliSettings;
+/** Validate a JSON patch; returns only known fields, already trimmed. */
+export declare function parseSettingsPatch(input: unknown): {
+    ok: true;
+    patch: ConfigSaveRequest;
+} | {
+    ok: false;
+};

@@ -1,0 +1,331 @@
+/**
+ * Host-side orchestration for Voice CLI: settings probes, model status,
+ * one-shot dictation, and optional model downloads.
+ */
+import { dirname, join, resolve } from 'node:path'
+import type {
+  BackendView,
+  CliView,
+  DownloadView,
+  ManagerView,
+  ModelView,
+  SetupIssue,
+  VoiceCliSettings,
+  VoiceCliStatus,
+} from '../protocol.ts'
+import { MAX_RECORDING_SECONDS } from '../protocol.ts'
+import {
+  chooseAutomaticModel,
+  readCatalog,
+  viewOf,
+  type Catalog,
+  type InstalledModel,
+} from './catalog.ts'
+import {
+  probeCli,
+  resolveBackend,
+  transcribeWithCli,
+  type CliProbe,
+  type TranscribeRequest,
+} from './cli.ts'
+import {
+  DownloadManager,
+  probeManager,
+  resolveManagerScript,
+  type DownloadStartResult,
+} from './download.ts'
+import { VoiceCliError } from './errors.ts'
+import { validateWav } from './wav.ts'
+
+const PROBE_TTL_MS = 15_000
+const MANAGER_TTL_MS = 30_000
+
+type ManagerInfo = ManagerView & { python?: string; scriptPath?: string; specsDir?: string }
+
+export interface VoiceCliServiceOptions {
+  getSettings: () => VoiceCliSettings
+  isEditable?: () => boolean
+  /** Test seams; production uses the real audio.cpp adapters. */
+  probeCli?: (cliPath: string) => Promise<CliProbe>
+  readCatalog?: (cliPath: string, modelsRoot: string) => Catalog
+  probeManager?: (requestedPython: string, managerScript: string, specsDir: string | undefined) => Promise<ManagerInfo>
+  transcribe?: (request: TranscribeRequest) => Promise<string>
+  downloadTimeoutMs?: number
+  tempBase?: string
+}
+
+function effectiveModelsRoot(settings: VoiceCliSettings): string {
+  if (settings.modelsRoot !== '') return resolve(settings.modelsRoot)
+  if (settings.cliPath === '') return ''
+  return join(dirname(resolve(settings.cliPath)), 'models')
+}
+
+function managerInfoToView(manager: ManagerInfo): ManagerView {
+  return {
+    state: manager.state,
+    ...(manager.reason === undefined ? {} : { reason: manager.reason }),
+    ...(manager.pythonVersion === undefined ? {} : { pythonVersion: manager.pythonVersion }),
+  }
+}
+
+export class VoiceCliService {
+  private readonly options: VoiceCliServiceOptions
+  private readonly lifetime = new AbortController()
+  private readonly downloadManager: DownloadManager
+  private probeCache: { key: string; value: CliProbe; at: number } | undefined
+  private catalogCache: { key: string; value: Catalog } | undefined
+  private managerCache: { key: string; value: ManagerInfo; at: number } | undefined
+  private dictating = false
+
+  constructor(options: VoiceCliServiceOptions) {
+    this.options = options
+    this.downloadManager = new DownloadManager({
+      timeoutMs: options.downloadTimeoutMs,
+      onSettled: (outcome) => {
+        // A completed install changes the installed-model scan.
+        this.catalogCache = undefined
+        if (outcome.state === 'failed') {
+          const diagnostics = this.downloadManager?.diagnostics() ?? ''
+          console.warn(`[dsh-plugin-voice-cli] model download failed (${outcome.error ?? 'unknown'}): ${diagnostics.slice(-2000)}`)
+        }
+      },
+    })
+  }
+
+  private async probeFor(cliPath: string, force: boolean): Promise<CliProbe> {
+    const now = Date.now()
+    if (!force && this.probeCache !== undefined && this.probeCache.key === cliPath && now - this.probeCache.at < PROBE_TTL_MS) {
+      return this.probeCache.value
+    }
+    const value = await (this.options.probeCli ?? probeCli)(cliPath)
+    this.probeCache = { key: cliPath, value, at: now }
+    return value
+  }
+
+  private catalogFor(cliPath: string, modelsRoot: string, force: boolean): Catalog {
+    const key = JSON.stringify([cliPath, modelsRoot])
+    if (!force && this.catalogCache !== undefined && this.catalogCache.key === key) return this.catalogCache.value
+    const value = (this.options.readCatalog ?? readCatalog)(cliPath, modelsRoot)
+    this.catalogCache = { key, value }
+    return value
+  }
+
+  private async managerFor(settings: VoiceCliSettings, probe: CliProbe, catalog: Catalog, force = false): Promise<ManagerInfo> {
+    const cliDir = settings.cliPath === '' ? '' : dirname(resolve(settings.cliPath))
+    const scriptPath = resolveManagerScript(settings.modelManagerPath, settings.cliPath)
+    const key = JSON.stringify([settings.pythonPath, scriptPath, catalog.specsDir ?? null, cliDir])
+    const now = Date.now()
+    if (!force && this.managerCache !== undefined && this.managerCache.key === key && now - this.managerCache.at < MANAGER_TTL_MS) {
+      return this.managerCache.value
+    }
+    void probe
+    const value = await (this.options.probeManager ?? probeManager)(settings.pythonPath, scriptPath, catalog.specsDir)
+    this.managerCache = { key, value, at: now }
+    return value
+  }
+
+  private backendsFromProbe(probe: CliProbe): BackendView[] {
+    const devices = probe.devices ?? []
+    const views: BackendView[] = []
+    const seen = new Set<string>()
+    for (const device of devices) {
+      if (seen.has(device.backend)) continue
+      seen.add(device.backend)
+      const description = device.description !== '' && device.description !== device.name ? ` (${device.description})` : ''
+      views.push({
+        id: device.backend,
+        label: device.backend.toUpperCase(),
+        deviceName: `${device.name}${description}`,
+      })
+    }
+    if (views.length === 0) {
+      for (const backend of probe.backends ?? []) {
+        if (seen.has(backend)) continue
+        seen.add(backend)
+        views.push({ id: backend, label: backend.toUpperCase(), deviceName: '' })
+      }
+    }
+    return views
+  }
+
+  private resolveSelectedModel(settings: VoiceCliSettings, catalog: Catalog): { active?: InstalledModel; auto: boolean; missingExplicit: boolean } {
+    if (settings.model !== '') {
+      const active = catalog.models.find(model => model.id === settings.model)
+      return { active, auto: false, missingExplicit: active === undefined }
+    }
+    return { active: chooseAutomaticModel(catalog.models), auto: true, missingExplicit: false }
+  }
+
+  /** Build the complete status document for the settings page and mic preflight. */
+  async status(force = false): Promise<VoiceCliStatus> {
+    const settings = this.options.getSettings()
+    const probe = await this.probeFor(settings.cliPath, force)
+    const catalog = this.catalogFor(settings.cliPath, settings.modelsRoot, force)
+    const manager = await this.managerFor(settings, probe, catalog, force)
+    const selected = this.resolveSelectedModel(settings, catalog)
+    const backends = probe.state === 'ready' ? this.backendsFromProbe(probe) : []
+    let activeBackend: BackendView | null = null
+    let backendOk = true
+    if (probe.state === 'ready') {
+      const resolution = resolveBackend(probe, settings.backend)
+      if (resolution.ok) {
+        activeBackend = resolution.backendId === ''
+          ? null
+          : backends.find(backend => backend.id === resolution.backendId)
+            ?? { id: resolution.backendId, label: resolution.backendId.toUpperCase(), deviceName: '' }
+      } else {
+        backendOk = false
+      }
+    }
+    const cli: CliView = probe.state === 'ready'
+      ? {
+          state: 'ready',
+          ...(probe.version === undefined ? {} : { version: probe.version }),
+          ...(probe.backends === undefined ? {} : { backends: probe.backends }),
+        }
+      : probe.state === 'not-configured'
+        ? { state: 'not-configured' }
+        : probe.state === 'missing'
+          ? { state: 'missing' }
+          : { state: 'error', ...(probe.error === undefined ? {} : { error: probe.error }) }
+    let setupIssue: SetupIssue = 'none'
+    if (probe.state !== 'ready') setupIssue = 'cli'
+    else if (catalog.specsDir === undefined) setupIssue = 'catalog'
+    else if (selected.active === undefined) setupIssue = 'model'
+    else if (!backendOk) setupIssue = 'backend'
+    const models: ModelView[] = catalog.models.map(viewOf)
+    const downloads: ModelView[] = catalog.downloads
+    const download: DownloadView = this.downloadManager.status()
+    return {
+      settings,
+      editable: this.options.isEditable?.() ?? false,
+      maxDurationSeconds: MAX_RECORDING_SECONDS,
+      cli,
+      catalog: { state: catalog.specsDir === undefined ? 'missing' : 'ready' },
+      modelId: selected.active?.id ?? '',
+      autoModel: selected.auto,
+      models,
+      languages: selected.active?.languages ?? [],
+      backends,
+      activeBackend,
+      manager: managerInfoToView(manager),
+      downloads,
+      download,
+      ready: setupIssue === 'none',
+      setupIssue,
+    }
+  }
+
+  private invalidateCaches(): void {
+    this.probeCache = undefined
+    this.catalogCache = undefined
+    this.managerCache = undefined
+  }
+
+  /** Drop probe caches after a volatile configuration write. */
+  refresh(): void {
+    this.invalidateCaches()
+  }
+
+  /** Validate and transcribe one WAV recording. Only one dictation runs at a time. */
+  async transcribe(audio: Uint8Array, signal?: AbortSignal): Promise<string> {
+    if (this.dictating) throw new VoiceCliError('busy')
+    this.dictating = true
+    try {
+      if (this.lifetime.signal.aborted) throw new VoiceCliError('cancelled')
+      if (signal?.aborted) throw new VoiceCliError('cancelled')
+      validateWav(audio)
+      const settings = this.options.getSettings()
+      const probe = await this.probeFor(settings.cliPath, false)
+      if (probe.state === 'not-configured') throw new VoiceCliError('not-configured')
+      if (probe.state === 'missing') throw new VoiceCliError('cli-missing')
+      if (probe.state !== 'ready') throw new VoiceCliError('cli-failed', 'audio.cpp CLI could not be probed')
+      const catalog = this.catalogFor(settings.cliPath, settings.modelsRoot, false)
+      if (catalog.specsDir === undefined) throw new VoiceCliError('catalog-missing')
+      const selected = this.resolveSelectedModel(settings, catalog)
+      if (selected.active === undefined) throw new VoiceCliError('model-missing')
+      const backend = resolveBackend(probe, settings.backend)
+      if (!backend.ok) throw new VoiceCliError('backend-unavailable')
+      const language = settings.language === ''
+        || settings.language === 'auto'
+        || !selected.active.acceptsLanguage
+        || (selected.active.languages.length > 0 && !selected.active.languages.includes(settings.language))
+        ? ''
+        : settings.language
+      const combinedSignal = signal === undefined
+        ? this.lifetime.signal
+        : AbortSignal.any([signal, this.lifetime.signal])
+      const run = this.options.transcribe ?? transcribeWithCli
+      return await run({
+        cliPath: settings.cliPath,
+        modelPath: selected.active.path,
+        family: selected.active.family,
+        backendArgs: backend.args,
+        language,
+        audio,
+        signal: combinedSignal,
+        tempBase: this.options.tempBase,
+      })
+    } catch (error) {
+      if (error instanceof VoiceCliError) {
+        if (error.technical !== undefined) {
+          console.warn(`[dsh-plugin-voice-cli] transcription failed (${error.code}): ${error.technical}`)
+        }
+        throw error
+      }
+      const detail = error instanceof Error ? error.message : String(error)
+      console.warn(`[dsh-plugin-voice-cli] transcription failed unexpectedly: ${detail}`)
+      throw new VoiceCliError('cli-failed', 'transcription failed', detail)
+    } finally {
+      this.dictating = false
+    }
+  }
+
+  /** Start installing one downloadable package from the current catalog. */
+  async startDownload(packageId: string): Promise<DownloadStartResult> {
+    if (this.downloadManager.isRunning()) return { ok: false, error: 'busy' }
+    const settings = this.options.getSettings()
+    const probe = await this.probeFor(settings.cliPath, false)
+    const catalog = this.catalogFor(settings.cliPath, settings.modelsRoot, false)
+    const target = catalog.downloads.find(option => option.id === packageId)
+    if (target === undefined) throw new VoiceCliError('unknown-package')
+    if (catalog.specsDir === undefined) throw new VoiceCliError('download-unavailable')
+    const manager = await this.managerFor(settings, probe, catalog, true)
+    if (manager.state !== 'ready' || manager.python === undefined || manager.scriptPath === undefined) {
+      throw new VoiceCliError('download-unavailable')
+    }
+    const modelsRoot = effectiveModelsRoot(settings)
+    if (modelsRoot === '') throw new VoiceCliError('download-unavailable')
+    const cliDir = settings.cliPath === '' ? '' : dirname(resolve(settings.cliPath))
+    const result = this.downloadManager.start({
+      python: manager.python,
+      scriptPath: manager.scriptPath,
+      specsDir: catalog.specsDir,
+      modelsRoot,
+      cliDir,
+      packageId,
+      label: target.label,
+    })
+    if (!result.ok) {
+      return result.error === 'busy'
+        ? { ok: false, error: 'busy' }
+        : { ok: false, error: 'spawn-failed' }
+    }
+    return { ok: true }
+  }
+
+  cancelDownload(): boolean {
+    return this.downloadManager.cancel()
+  }
+
+  isDownloading(): boolean {
+    return this.downloadManager.isRunning()
+  }
+
+  /** Stop background work when the Host plugin unloads. */
+  dispose(): void {
+    this.lifetime.abort()
+    this.downloadManager.dispose()
+    this.invalidateCaches()
+  }
+}

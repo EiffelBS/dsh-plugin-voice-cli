@@ -1,0 +1,7 @@
+# Bundle layer for dsh-plugin-voice-cli. Installing the package adds it to the
+# profile's bundle list; this row mounts the Host half and the client
+# declaration in package.json supplies the matching Web UI half.
+- insert:
+    - id: voice-cli
+      name: 'dsh-plugin-voice-cli'
+      config: {}

@@ -1,0 +1,488 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { VoiceCliError } from '../src/host/errors.ts'
+import {
+  captureCommand,
+  parseDevices,
+  parseVersionOutput,
+  resolveBackend,
+  type CliProbe,
+  type TranscribeRequest,
+} from '../src/host/cli.ts'
+import { VoiceCliService } from '../src/host/service.ts'
+import { makeVoiceCliRoutes } from '../src/host/routes.ts'
+import type { VoiceCliSettings, VoiceCliStatus } from '../src/protocol.ts'
+import { encodeWav } from '../src/client/recorder.ts'
+
+const cleanup: string[] = []
+afterEach(() => {
+  vi.restoreAllMocks()
+  for (const dir of cleanup.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'voice-cli-service-'))
+  cleanup.push(dir)
+  return dir
+}
+
+const readyProbe: CliProbe = {
+  state: 'ready',
+  version: '0.9.7',
+  backends: ['cpu', 'cuda'],
+  devices: [
+    { backend: 'cuda', index: 0, name: 'CUDA0', description: 'NVIDIA GeForce RTX 4090' },
+    { backend: 'cpu', index: 0, name: 'CPU', description: 'AMD Ryzen 9 7950X' },
+  ],
+}
+
+function makeFixture(options: { withDownload?: boolean } = {}): { root: string; cliPath: string; modelsRoot: string; specsDir: string } {
+  const root = tempDir()
+  const cliPath = join(root, 'release', 'audiocpp_cli.exe')
+  const modelsRoot = join(root, 'store', 'models')
+  const specsDir = join(root, 'release', 'model_specs')
+  mkdirSync(specsDir, { recursive: true })
+  mkdirSync(join(root, 'release'), { recursive: true })
+  const write = (name: string, value: unknown): void => writeFileSync(join(specsDir, name), JSON.stringify(value), 'utf8')
+  write('qwen3_asr.json', {
+    family: 'qwen3_asr', display_name: 'Qwen3-ASR', category: 'asr', status: 'supported', tasks: ['asr'],
+    languages: ['zh', 'en', 'fr'], options: { request: [{ name: 'language', type: 'string' }] },
+    packages: [{
+      id: 'qwen3_asr_0_6b_q8_0', display_name: 'Qwen3-ASR 0.6B Q8_0 GGUF', precision: 'q8_0', format: 'gguf',
+      target_directory: 'Qwen3-ASR-0.6B-GGUF', strip_prefix: 'Qwen3-ASR-0.6B-GGUF',
+      files: ['Qwen3-ASR-0.6B-GGUF/qwen3-asr-0.6b-q8_0.gguf'],
+    }],
+  })
+  write('nolanguage_asr.json', {
+    family: 'nolanguage_asr', display_name: 'Auto Detect ASR', category: 'asr', status: 'supported', tasks: ['asr'],
+    languages: ['en', 'fr', 'de'], options: { request: [{ name: 'keep_language_tags', type: 'bool' }] },
+    packages: [{
+      id: 'nolanguage_q8', display_name: 'Auto Detect ASR Q8', precision: 'q8_0', format: 'gguf',
+      target_directory: 'Auto-ASR-GGUF', strip_prefix: 'Auto-ASR-GGUF',
+      files: ['Auto-ASR-GGUF/auto-q8.gguf'],
+    }],
+  })
+  mkdirSync(join(modelsRoot, 'Qwen3-ASR-0.6B-GGUF'), { recursive: true })
+  writeFileSync(join(modelsRoot, 'Qwen3-ASR-0.6B-GGUF', 'qwen3-asr-0.6b-q8_0.gguf'), 'qwen weights')
+  mkdirSync(join(modelsRoot, 'Auto-ASR-GGUF'), { recursive: true })
+  writeFileSync(join(modelsRoot, 'Auto-ASR-GGUF', 'auto-q8.gguf'), 'auto weights')
+  if (options.withDownload !== false) {
+    write('beta_asr.json', {
+      family: 'beta_asr', display_name: 'Beta ASR', category: 'asr', status: 'community', tasks: ['asr'],
+      languages: ['en', 'fr'], options: { request: [] },
+      packages: [{
+        id: 'beta_q8', display_name: 'Beta ASR Q8', precision: 'q8_0', format: 'gguf',
+        target_directory: 'beta-asr-q8', strip_prefix: 'Beta-ASR-GGUF',
+        files: ['Beta-ASR-GGUF/beta-q8.gguf'], default: true,
+      }],
+    })
+  }
+  return { root, cliPath, modelsRoot, specsDir }
+}
+
+function baseSettings(fixture: ReturnType<typeof makeFixture>): VoiceCliSettings {
+  return {
+    cliPath: fixture.cliPath,
+    modelsRoot: fixture.modelsRoot,
+    model: '',
+    backend: 'auto',
+    language: 'fr',
+    pythonPath: 'python',
+    modelManagerPath: '',
+  }
+}
+
+const wav = (): Uint8Array<ArrayBuffer> => encodeWav(new Float32Array(1600).fill(0.1))
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reject: (error: unknown) => void } {
+  let resolve!: (value: T) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
+function waitFor(predicate: () => boolean, timeoutMs = 3000): Promise<void> {
+  const started = Date.now()
+  return new Promise((resolve, reject) => {
+    const check = (): void => {
+      if (predicate()) return resolve()
+      if (Date.now() - started > timeoutMs) return reject(new Error('condition timed out'))
+      setTimeout(check, 20)
+    }
+    check()
+  })
+}
+
+describe('audio.cpp CLI helpers', () => {
+  it('parses version, backend list, and device JSON with trims', () => {
+    expect(parseVersionOutput('audio.cpp 0.9.7\ngit: abc\nbackends: cpu,cuda\n')).toEqual({ version: '0.9.7', backends: ['cpu', 'cuda'] })
+    const devices = parseDevices('noise\n{"devices":[{"backend":"CUDA","index":0,"name":"CUDA0","description":" GeForce RTX 4090  "}]}')
+    expect(devices).toEqual([{ backend: 'cuda', index: 0, name: 'CUDA0', description: 'GeForce RTX 4090' }])
+    expect(parseDevices('not json')).toEqual([])
+  })
+
+  it('resolves automatic and explicit backends', () => {
+    expect(resolveBackend(readyProbe, 'auto')).toEqual({ ok: true, args: ['--backend', 'cuda', '--device', '0'], backendId: 'cuda' })
+    expect(resolveBackend(readyProbe, 'cpu')).toEqual({ ok: true, args: ['--backend', 'cpu', '--device', '0'], backendId: 'cpu' })
+    expect(resolveBackend(readyProbe, 'metal')).toEqual({ ok: false, code: 'backend-unavailable' })
+    const noDevices: CliProbe = { state: 'ready', version: '1', backends: ['cpu'], devices: [] }
+    expect(resolveBackend(noDevices, 'auto')).toEqual({ ok: true, args: ['--backend', 'cpu'], backendId: 'cpu' })
+    expect(resolveBackend(noDevices, 'cuda')).toEqual({ ok: false, code: 'backend-unavailable' })
+  })
+
+  it('captures bounded command output', async () => {
+    const result = await captureCommand(process.execPath, ['-e', 'console.log("hello"); console.error("warn"); process.exit(3)'], { timeoutMs: 5000 })
+    expect(result.code).toBe(3)
+    expect(result.timedOut).toBe(false)
+    expect(result.stdout.trim()).toBe('hello')
+    expect(result.stderr.trim()).toBe('warn')
+  })
+})
+
+describe('VoiceCliService status and transcription', () => {
+  function setup(overrides: { settings?: Partial<VoiceCliSettings>; probe?: CliProbe; transcribe?: (request: TranscribeRequest) => Promise<string> } = {}) {
+    const fixture = makeFixture()
+    const settings = { ...baseSettings(fixture), ...overrides.settings }
+    const calls: TranscribeRequest[] = []
+    const spy = vi.fn(async (request: TranscribeRequest) => {
+      calls.push(request)
+      if (overrides.transcribe !== undefined) return await overrides.transcribe(request)
+      return 'Bonjour le monde'
+    })
+    const service = new VoiceCliService({
+      getSettings: () => settings,
+      isEditable: () => true,
+      probeCli: async () => overrides.probe ?? readyProbe,
+      probeManager: async () => ({ state: 'unavailable', reason: 'script-missing' }),
+      transcribe: spy,
+    })
+    return { fixture, settings, calls, spy, service }
+  }
+
+  it('builds a ready status with the automatic model, languages, and active backend', async () => {
+    const { service } = setup()
+    const status = await service.status(true)
+    expect(status.ready).toBe(true)
+    expect(status.setupIssue).toBe('none')
+    expect(status.cli).toEqual({ state: 'ready', version: '0.9.7', backends: ['cpu', 'cuda'] })
+    expect(status.autoModel).toBe(true)
+    expect(status.modelId).toBe('qwen3_asr_0_6b_q8_0')
+    expect(status.models.map(model => model.id)).toEqual(['nolanguage_q8', 'qwen3_asr_0_6b_q8_0'])
+    expect(status.models.find(model => model.id === 'qwen3_asr_0_6b_q8_0')?.acceptsLanguage).toBe(true)
+    expect(status.models.find(model => model.id === 'nolanguage_q8')?.acceptsLanguage).toBe(false)
+    expect(status.languages).toEqual(['zh', 'en', 'fr'])
+    expect(status.activeBackend).toEqual({ id: 'cuda', label: 'CUDA', deviceName: 'CUDA0 (NVIDIA GeForce RTX 4090)' })
+    expect(status.backends.map(backend => backend.id)).toEqual(['cuda', 'cpu'])
+    expect(status.downloads.map(model => model.id)).toEqual(['beta_q8'])
+    expect(status.editable).toBe(true)
+    expect(status.manager).toEqual({ state: 'unavailable', reason: 'script-missing' })
+    service.dispose()
+  })
+
+  it('reports missing setup pieces with a stable setup issue', async () => {
+    const missingCli = setup({ settings: { cliPath: '' }, probe: { state: 'not-configured' } })
+    let status = await missingCli.service.status(true)
+    expect(status.ready).toBe(false)
+    expect(status.setupIssue).toBe('cli')
+    expect(status.cli.state).toBe('not-configured')
+
+    const explicitMissing = setup({ settings: { model: 'not_installed_q8' } })
+    status = await explicitMissing.service.status(true)
+    expect(status.ready).toBe(false)
+    expect(status.setupIssue).toBe('model')
+    expect(status.modelId).toBe('')
+    expect(status.autoModel).toBe(false)
+
+    const badBackend = setup({ settings: { backend: 'metal' } })
+    status = await badBackend.service.status(true)
+    expect(status.ready).toBe(false)
+    expect(status.setupIssue).toBe('backend')
+    expect(status.activeBackend).toBeNull()
+  })
+
+  it('sends the configured language only to models that accept it', async () => {
+    const { service, calls } = setup()
+    expect(await service.transcribe(wav())).toBe('Bonjour le monde')
+    expect(calls[0]).toMatchObject({
+      family: 'qwen3_asr',
+      language: 'fr',
+      backendArgs: ['--backend', 'cuda', '--device', '0'],
+    })
+    expect(calls[0]?.audio).toBeInstanceOf(Uint8Array)
+
+    const noLanguage = setup({ settings: { model: 'nolanguage_q8' } })
+    await noLanguage.service.transcribe(wav())
+    expect(noLanguage.calls[0]).toMatchObject({ family: 'nolanguage_asr', language: '' })
+    noLanguage.service.dispose()
+    service.dispose()
+  })
+
+  it('rejects invalid audio and concurrent dictations', async () => {
+    const { service } = setup()
+    await expect(service.transcribe(new Uint8Array([1, 2, 3]))).rejects.toMatchObject({ code: 'invalid-audio' })
+
+    const gate = deferred<string>()
+    const slow = setup({ transcribe: () => gate.promise })
+    const first = slow.service.transcribe(wav())
+    await expect(slow.service.transcribe(wav())).rejects.toMatchObject({ code: 'busy' })
+    gate.resolve('terminé')
+    await expect(first).resolves.toBe('terminé')
+    await expect(slow.service.transcribe(wav())).resolves.toBe('terminé')
+    slow.service.dispose()
+    service.dispose()
+  })
+
+  it('maps unexpected transcription failures and cleans up on dispose', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const failing = setup({ transcribe: async () => { throw new Error('model exploded') } })
+    await expect(failing.service.transcribe(wav())).rejects.toMatchObject({ code: 'cli-failed' })
+    expect(warn).toHaveBeenCalled()
+    failing.service.dispose()
+    await expect(failing.service.transcribe(wav())).rejects.toMatchObject({ code: 'cancelled' })
+  })
+})
+
+describe('VoiceCliService model downloads', () => {
+  it('runs the bundled manager shape, reports progress, and refreshes installed models', async () => {
+    const fixture = makeFixture()
+    const scriptPath = join(fixture.root, 'fake-manager.mjs')
+    writeFileSync(scriptPath, [
+      "import { mkdirSync, writeFileSync } from 'node:fs'",
+      "import { join } from 'node:path'",
+      "const args = process.argv.slice(2)",
+      "const root = args[args.indexOf('--models-root') + 1]",
+      "const id = args[args.length - 1]",
+      "console.log('AUDIOCPP_PROGRESS downloaded=0 total=100')",
+      "setTimeout(() => {",
+      "  console.log('AUDIOCPP_PROGRESS downloaded=45 total=100')",
+      "  mkdirSync(join(root, 'beta-asr-q8'), { recursive: true })",
+      "  writeFileSync(join(root, 'beta-asr-q8', 'beta-q8.gguf'), 'beta weights')",
+      "  console.log('AUDIOCPP_PROGRESS downloaded=100 total=100')",
+      "  console.error('installed ' + id)",
+      "}, 60)",
+    ].join('\n'), 'utf8')
+    const settings = baseSettings(fixture)
+    const service = new VoiceCliService({
+      getSettings: () => settings,
+      probeCli: async () => readyProbe,
+      probeManager: async (_python, _script, specsDir) => ({
+        state: 'ready', python: process.execPath, scriptPath, specsDir, pythonVersion: '3.13.0',
+      }),
+      transcribe: async () => '',
+    })
+    const before = await service.status(true)
+    expect(before.ready).toBe(true)
+    expect(before.manager.state).toBe('ready')
+    expect(before.downloads.map(model => model.id)).toEqual(['beta_q8'])
+    expect(await service.startDownload('beta_q8')).toEqual({ ok: true })
+    expect(service.isDownloading()).toBe(true)
+    expect(await service.startDownload('beta_q8')).toEqual({ ok: false, error: 'busy' })
+    await waitFor(() => !service.isDownloading())
+    const after = await service.status(true)
+    expect(after.download.state).toBe('done')
+    expect(after.download.percent).toBe(100)
+    expect(after.models.map(model => model.id)).toContain('beta_q8')
+    expect(after.downloads).toEqual([])
+    await expect(service.startDownload('nonexistent')).rejects.toBeInstanceOf(VoiceCliError)
+    service.dispose()
+  })
+
+  it('marks uninstalled download candidates as unavailable until setup is complete', async () => {
+    const fixture = makeFixture()
+    const settings = baseSettings(fixture)
+    const service = new VoiceCliService({
+      getSettings: () => settings,
+      probeCli: async () => readyProbe,
+      probeManager: async () => ({ state: 'unavailable', reason: 'python-missing' }),
+      transcribe: async () => '',
+    })
+    const status = await service.status(true)
+    expect(status.manager).toEqual({ state: 'unavailable', reason: 'python-missing' })
+    await expect(service.startDownload('beta_q8')).rejects.toMatchObject({ code: 'download-unavailable' })
+    service.dispose()
+  })
+})
+
+describe('Voice CLI HTTP routes', () => {
+  function statusFixture(): VoiceCliStatus {
+    return {
+      settings: baseSettings(makeFixture()),
+      editable: true,
+      maxDurationSeconds: 120,
+      cli: { state: 'ready', version: '0.9.7', backends: ['cpu'] },
+      catalog: { state: 'ready' },
+      modelId: 'model_q8',
+      autoModel: true,
+      models: [],
+      languages: ['fr'],
+      backends: [{ id: 'cpu', label: 'CPU', deviceName: 'CPU' }],
+      activeBackend: { id: 'cpu', label: 'CPU', deviceName: 'CPU' },
+      manager: { state: 'unavailable', reason: 'script-missing' },
+      downloads: [],
+      download: { state: 'idle' },
+      ready: true,
+      setupIssue: 'none',
+    }
+  }
+
+  async function startServer(service: VoiceCliService, saveSettings = vi.fn(async () => undefined)) {
+    const routes = makeVoiceCliRoutes(service, saveSettings)
+    const server = createServer((req, res) => {
+      const path = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
+      const route = routes.find(candidate => candidate.path === path)
+      if (route === undefined) {
+        res.writeHead(404)
+        res.end('not found')
+        return
+      }
+      void Promise.resolve(route.handler(req, res)).catch(() => {
+        if (!res.headersSent) res.writeHead(500)
+        res.end()
+      })
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as AddressInfo
+    const base = `http://127.0.0.1:${port}`
+    return { server, base, saveSettings, close: () => new Promise<void>(resolve => server.close(() => resolve())) }
+  }
+
+  function fakeService(overrides: Partial<Record<string, unknown>> = {}): VoiceCliService {
+    const status = statusFixture()
+    return {
+      status: vi.fn(async () => status),
+      transcribe: vi.fn(async () => 'texte reconnu'),
+      startDownload: vi.fn(async () => ({ ok: true })),
+      cancelDownload: vi.fn(() => true),
+      isDownloading: vi.fn(() => false),
+      refresh: vi.fn(),
+      dispose: vi.fn(),
+      ...overrides,
+    } as unknown as VoiceCliService
+  }
+
+  it('serves status only to trusted local browser requests', async () => {
+    const api = await startServer(fakeService())
+    try {
+      const bare = await fetch(`${api.base}/api/voice-cli/status`)
+      expect(bare.status).toBe(403)
+      expect(await bare.json()).toEqual({ ok: false, error: { code: 'forbidden' } })
+      const browser = await fetch(`${api.base}/api/voice-cli/status`, { headers: { origin: api.base } })
+      expect(browser.status).toBe(200)
+      const body = await browser.json() as VoiceCliStatus
+      expect(body.ready).toBe(true)
+      expect(body.modelId).toBe('model_q8')
+      const post = await fetch(`${api.base}/api/voice-cli/status`, { method: 'POST', headers: { origin: api.base } })
+      expect(post.status).toBe(405)
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('validates and saves configuration patches and refreshes probes', async () => {
+    const service = fakeService()
+    const saveSettings = vi.fn(async () => undefined)
+    const api = await startServer(service, saveSettings)
+    try {
+      const response = await fetch(`${api.base}/api/voice-cli/config`, {
+        method: 'POST',
+        headers: { origin: api.base, 'content-type': 'application/json' },
+        body: JSON.stringify({ cliPath: ' D:/audio/audiocpp_cli.exe ', backend: 'cpu' }),
+      })
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({ ok: true })
+      expect(saveSettings).toHaveBeenCalledWith({ cliPath: 'D:/audio/audiocpp_cli.exe', backend: 'cpu' })
+      expect((service as unknown as { refresh: ReturnType<typeof vi.fn> }).refresh).toHaveBeenCalled()
+
+      const invalid = await fetch(`${api.base}/api/voice-cli/config`, {
+        method: 'POST',
+        headers: { origin: api.base, 'content-type': 'application/json' },
+        body: JSON.stringify({ backend: 'cuda; rm' }),
+      })
+      expect(invalid.status).toBe(400)
+      const malformed = await fetch(`${api.base}/api/voice-cli/config`, {
+        method: 'POST',
+        headers: { origin: api.base, 'content-type': 'application/json' },
+        body: '{nope',
+      })
+      expect(malformed.status).toBe(400)
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('maps config save failures and download requests to stable codes', async () => {
+    const failingSave = vi.fn(async () => { throw new VoiceCliError('config-save-failed') })
+    const api = await startServer(fakeService(), failingSave)
+    try {
+      const failed = await fetch(`${api.base}/api/voice-cli/config`, {
+        method: 'POST',
+        headers: { origin: api.base, 'content-type': 'application/json' },
+        body: JSON.stringify({ language: 'fr' }),
+      })
+      expect(failed.status).toBe(409)
+      expect(await failed.json()).toEqual({ ok: false, error: { code: 'config-save-failed' } })
+
+      const started = await fetch(`${api.base}/api/voice-cli/download`, {
+        method: 'POST',
+        headers: { origin: api.base, 'content-type': 'application/json' },
+        body: JSON.stringify({ packageId: 'beta_q8' }),
+      })
+      expect(started.status).toBe(200)
+      expect(await started.json()).toEqual({ ok: true })
+      const badId = await fetch(`${api.base}/api/voice-cli/download`, {
+        method: 'POST',
+        headers: { origin: api.base, 'content-type': 'application/json' },
+        body: JSON.stringify({ packageId: '../evil' }),
+      })
+      expect(badId.status).toBe(400)
+      const cancel = await fetch(`${api.base}/api/voice-cli/download/cancel`, { method: 'POST', headers: { origin: api.base } })
+      expect(await cancel.json()).toEqual({ ok: true, cancelled: true })
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('returns transcripts and classifies transcription errors', async () => {
+    const service = fakeService()
+    const api = await startServer(service)
+    try {
+      const ok = await fetch(`${api.base}/api/voice-cli/transcribe`, {
+        method: 'POST',
+        headers: { origin: api.base, 'content-type': 'audio/wav' },
+        body: wav(),
+      })
+      expect(ok.status).toBe(200)
+      expect(await ok.json()).toEqual({ ok: true, text: 'texte reconnu' })
+      expect((service as unknown as { transcribe: ReturnType<typeof vi.fn> }).transcribe).toHaveBeenCalledTimes(1)
+
+      const wrongType = await fetch(`${api.base}/api/voice-cli/transcribe`, {
+        method: 'POST',
+        headers: { origin: api.base, 'content-type': 'application/json' },
+        body: '{}',
+      })
+      expect(wrongType.status).toBe(400)
+
+      for (const [code, status] of [['timeout', 504], ['empty', 422], ['model-missing', 503], ['busy', 409], ['invalid-audio', 400]] as const) {
+        const failing = fakeService({ transcribe: vi.fn(async () => { throw new VoiceCliError(code) }) })
+        const local = await startServer(failing)
+        try {
+          const response = await fetch(`${local.base}/api/voice-cli/transcribe`, {
+            method: 'POST',
+            headers: { origin: local.base, 'content-type': 'audio/wav' },
+            body: wav(),
+          })
+          expect(response.status).toBe(status)
+          expect(await response.json()).toEqual({ ok: false, error: { code } })
+        } finally {
+          await local.close()
+        }
+      }
+    } finally {
+      await api.close()
+    }
+  })
+})

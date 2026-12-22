@@ -1,1 +1,164 @@
 # dsh-plugin-voice-cli
+
+Local speech-to-text dictation for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH), powered by [audio.cpp](https://github.com/0xShug0/audio.cpp).
+
+The plugin adds a microphone button to the chat composer. Record a sentence, stop, and the transcript is inserted into the draft for review. Nothing is sent to a model until you press Send, and the audio never leaves your computer.
+
+![Voice CLI adds a microphone button to the composer and a settings card to the Plugins page](docs/preview.svg)
+
+## Features
+
+- **Push-to-talk dictation in the composer.** Click the microphone, speak, click Stop. The transcript lands at the cursor position when you started recording.
+- **Review before sending.** The transcript is plain editable text in the draft. If the draft changed while you were speaking, the plugin offers **Insert** or discard instead of overwriting your text.
+- **Local recognition through audio.cpp.** Uses the `audiocpp_cli` executable you already have and the speech-recognition models installed in your models folder. No cloud transcription provider is involved.
+- **Model discovery and selection.** Lists installed, single-file GGUF speech-recognition models from audio.cpp's own `model_specs`, grouped by family, with an automatic choice that prefers small fast multilingual models.
+- **Optional in-app model downloads.** When Python 3 and audio.cpp's `tools/model_manager_v2.py` are present, the settings page can start a model download and show its progress. Downloads use audio.cpp's catalog and package manager, not a copy maintained here.
+- **Bilingual interface.** English and French UI, following the active DSH language.
+
+## Requirements
+
+- DeepSeek Harness with the Web GUI. Developed and tested against DSH `0.3.0-rc.4`.
+- An audio.cpp release with `audiocpp_cli` (tested with audio.cpp `0.9.7`) and the matching `model_specs` folder.
+- At least one installed audio.cpp speech-recognition model that is packaged as a single GGUF file. Packages that need several files or safetensors shards are not listed as compatible.
+- For in-app downloads only: Python 3 and `tools/model_manager_v2.py`, both included in audio.cpp's full releases.
+
+The plugin is meant for a DSH Host running on the same computer as the browser. Its Host routes accept loopback requests only. Browsers also require a secure context for microphone access: `http://localhost`, `http://127.0.0.1`, DSH Desktop, or HTTPS.
+
+## Install
+
+This repository builds its distributable files into `lib/` so it can be installed without a registry or npm publication.
+
+From a local checkout (build first if you changed sources):
+
+```sh
+pnpm install
+pnpm run build
+dsh plugin --profile web add link:/absolute/path/to/dsh-plugin-voice-cli
+```
+
+From GitHub, pinned to a release tag once one is published:
+
+```sh
+dsh plugin --profile web add github:EiffelBS/dsh-plugin-voice-cli#v0.1.0
+```
+
+Use the profile you actually run (`--profile web` for a standalone web server; choose your Desktop profile when installing into DSH Desktop). Restart the DSH instance after adding the bundle, then confirm **Voice CLI** appears under **Plugins**.
+
+To remove it:
+
+```sh
+dsh plugin --profile web remove dsh-plugin-voice-cli
+```
+
+## Setup
+
+1. Open **Plugins** in the sidebar and select **Voice CLI**.
+2. Under **Voice dictation**, set **audio.cpp program** to the full path of `audiocpp_cli` (for example `C:\tools\audio.cpp\audiocpp_cli.exe`).
+3. Set **Models folder** to the folder containing your installed models. If you leave it empty, the plugin uses the `models` folder beside the executable. A shared model store elsewhere is fine — point the field at its `models` folder.
+4. Keep **Speech model** on **Automatic**, or pick an installed model. **Automatic** prefers Parakeet-TDT, Qwen3-ASR, CrisperWhisper and other small multilingual models when they are installed.
+5. Keep **Compute backend** on **Automatic** to use the fastest device the CLI reports (for example CUDA), or pick a specific backend.
+6. Choose a **Language** if the selected model accepts a language hint; otherwise the model detects it automatically.
+7. Click **Save settings**. The status line changes to **Ready to dictate from the chat composer**, and the CLI version is shown beside the path field.
+
+If you prefer editing the profile configuration directly, the same settings are stored in the plugin's entry under the `voice-cli` row. Changes made through the page are saved in the active profile with DSH's configuration editor.
+
+## Usage
+
+1. Click the microphone button in the composer toolbar, between the model picker and Send.
+2. Allow microphone access the first time your browser or desktop app asks.
+3. Speak, then click the stop button (or press **Escape** to cancel and discard the recording). Recording stops automatically after two minutes.
+4. While the local model runs, the toolbar shows **Transcribing…**. The transcript is inserted into the draft when recognition finishes.
+5. Review and edit the text, then send the message normally.
+
+Toolbar behavior:
+
+- **Cancel (×)** discards the current recording, cancels transcription, or dismisses an error.
+- If the draft changed during transcription, the transcript is kept aside. Choose **Insert** to place it at the current cursor, or discard it.
+- When setup is incomplete, the toolbar explains what is missing and offers **Open settings**, which jumps to the plugin page. Without that navigation control, it shows where to find the plugin in **Plugins**.
+- Errors are shown in the composer toolbar in user-facing language; technical details stay in the Host log.
+
+The composer button uses DSH's single `conversation.input.activity` seat, the same seat as DSH's experimental built-in voice input. Do not enable both voice plugins at the same time.
+
+## Privacy and security
+
+- Audio is recorded in the browser and uploaded by same-origin `fetch` to the local DSH Host. It is written to a private temporary file only for the duration of the CLI call and removed afterwards.
+- The Host launches `audiocpp_cli` directly with argument arrays — there is no shell. The CLI path must point to an existing file before the plugin will run it.
+- The plugin's HTTP routes are restricted to loopback sockets with a loopback Host header, and browser same-origin signals are required. The settings routes are not exposed to remote browsers or LAN clients.
+- Transcribe requests are limited to 12 MiB of canonical 16 kHz mono PCM16 WAV and two minutes of audio. Only one dictation runs at a time; a disconnect or **Cancel** terminates the child process.
+- Model downloads run only after an explicit click, only for package IDs in the current audio.cpp catalog, and never overwrite an installed model. The plugin does not bundle the audio.cpp binary or model weights.
+- The transcript stays in your DSH draft. Sending it to an LLM happens only when you press Send and is governed by your DSH model settings.
+
+## Configuration reference
+
+| Field | Default | Meaning |
+|---|---|---|
+| `cliPath` | empty | Full path to `audiocpp_cli` (`audiocpp_cli.exe` on Windows). |
+| `modelsRoot` | empty | Folder holding installed audio.cpp packages. Empty uses the `models` folder beside the CLI. |
+| `model` | empty | Installed package ID to use. Empty selects a recommended installed model automatically. |
+| `backend` | `auto` | Compute backend (`cuda`, `cpu`, `vulkan`, …) or `auto` for the fastest reported device. |
+| `language` | `auto` | Language hint passed as `--language` only to models whose spec declares a `language` request option. |
+| `pythonPath` | empty | Python 3 executable for in-app downloads. Empty probes `python3` and `python` (and `py` on Windows). |
+| `modelManagerPath` | empty | Path to `model_manager_v2.py`. Empty uses `tools/model_manager_v2.py` beside the CLI. |
+
+Settings are volatile: saving them applies immediately without restarting the Host plugin.
+
+## Models and downloads
+
+The plugin reads `model_specs/*.json` from the audio.cpp release beside the CLI, or from a `model_specs` folder next to the models folder. A package is offered when its family is an ASR family and it declares exactly one `.gguf` file.
+
+Installed checkpoints are detected by their expected file path inside the models folder, so the list always reflects the folder on disk. Example: `Qwen3-ASR-0.6B-GGUF/qwen3-asr-0.6b-q8_0.gguf`.
+
+In-app downloads call audio.cpp's own manager:
+
+```sh
+python tools/model_manager_v2.py --specs-dir <release>/model_specs install --models-root <modelsRoot> --progress <packageId>
+```
+
+The progress bar reads the manager's `AUDIOCPP_PROGRESS downloaded=… total=…` lines. When an install finishes, the new model appears under installed models; saving the settings page with it selected makes it the active model. Model weights keep their own licenses, which are separate from this plugin's MIT license. Some models are large; the plugin shows the download progress and lets you cancel before it finishes. Partially downloaded staging files can be cleaned with the same manager.
+
+If in-app downloads are unavailable, the settings page explains which prerequisite is missing:
+- **Python 3 not found:** install Python or set its path under **Advanced**.
+- **Model manager script missing:** use a full audio.cpp release that includes `tools/model_manager_v2.py`, or set its path under **Advanced**.
+- **Model catalog missing:** check that `model_specs` is present beside the CLI or above the models folder.
+
+## Limitations
+
+- Local Host only; remote browser access is refused by design.
+- Completed recordings only. There is no streaming captions, wake word, global hotkey, auto-send, or browser-only fallback.
+- Only ASR packages with one GGUF file are supported in this release.
+- Recording stops at two minutes.
+- DSH updates can change client slot or service contracts. If the plugin does not load after a DSH upgrade, check the Plugins page for errors before enabling version exemptions.
+
+## Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| Microphone button opens the setup message | Fill the CLI path and models folder on the plugin page, select or download a model, and save. |
+| `No audio.cpp program was found` | The path must point to an existing `audiocpp_cli` executable, not its folder. |
+| `The audio.cpp model catalog was not found` | Keep the `model_specs` folder from the audio.cpp release beside the CLI, or put a copy next to the models folder. |
+| No compatible speech model is listed | Install or download an ASR model packaged as a single GGUF file in the configured models folder. |
+| Microphone access failed | Allow microphone permission for DSH in the browser or operating system. Use `localhost`, `127.0.0.1`, or HTTPS. |
+| Transcription fails or times out | Try another backend (**Automatic** or **CPU**), check free memory, or inspect the DSH Host log. Very large models take longer to load. |
+| Download button is disabled | Check the prerequisite message under **Get a speech model**; Python and `model_manager_v2.py` are needed. |
+
+## Development
+
+```sh
+pnpm install
+pnpm run typecheck
+pnpm test
+pnpm run build
+```
+
+- `src/index.ts` is the Host entry: configuration, local routes, CLI probing, model catalog and downloads.
+- `src/client/` is the browser half: the composer microphone activity, settings page, WAV capture/resampling, and locale dictionaries.
+- `src/host/` holds Node-only modules. `lib/` is committed because installations from Git or a local link do not run a build step.
+- Tests use Vitest. Host tests cover config parsing, catalog resolution, WAV validation, the service, and HTTP routes; client tests cover the composer state machine and settings interactions in jsdom. They do not require audio.cpp or model weights.
+
+Before reporting a change, verify it on a dedicated DSH instance with its own `DSH_HOME` and a free port — never on a running personal instance. A real end-to-end check uses a fake microphone WAV and audio.cpp with an installed model.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+audio.cpp and the models are separate projects with their own licenses and release cadence. This plugin only invokes the executable and the model manager that you provide.

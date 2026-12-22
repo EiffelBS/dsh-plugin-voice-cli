@@ -1,0 +1,89 @@
+{
+  "name": "dsh-plugin-voice-cli",
+  "version": "0.1.0",
+  "description": "Local speech-to-text dictation for the DeepSeek Harness composer, powered by audio.cpp.",
+  "license": "MIT",
+  "author": "EiffelBS",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/EiffelBS/dsh-plugin-voice-cli.git"
+  },
+  "homepage": "https://github.com/EiffelBS/dsh-plugin-voice-cli#readme",
+  "bugs": {
+    "url": "https://github.com/EiffelBS/dsh-plugin-voice-cli/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "voice",
+    "dictation",
+    "speech-to-text",
+    "asr",
+    "audio.cpp"
+  ],
+  "type": "module",
+  "main": "lib/index.js",
+  "icon": "assets/icon.svg",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "types": "./lib/types/client/index.d.ts",
+      "default": "./lib/client.js"
+    },
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./assets/icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/**/*.js",
+    "lib/types/**/*.d.ts",
+    "src",
+    "locale",
+    "assets/icon.svg",
+    "docs",
+    "README.md",
+    "LICENSE",
+    "cordis.patch.yml"
+  ],
+  "dsh": {
+    "engines": {
+      "dsh": ">=0.3.0-rc.4"
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && tsdown",
+    "bundle": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@deepseek-ai/schemastery": "3.20.1",
+    "@testing-library/dom": "^10.4.0",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^22.20.0",
+    "@types/react": "~19.3.0",
+    "@types/react-dom": "~19.3.0",
+    "jsdom": "^26.1.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsdown": "0.22.2",
+    "typescript": "~5.7.2",
+    "vitest": "^3.0.0"
+  }
+}

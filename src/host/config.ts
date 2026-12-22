@@ -1,0 +1,93 @@
+/** Plugin configuration schema and in-place readers for volatile fields. */
+import z from '@deepseek-ai/schemastery'
+import type { ConfigSaveRequest, VoiceCliSettings } from '../protocol.ts'
+
+/** A volatile schemastery field exposes the latest committed value through get(). */
+export interface VolatileField<T> {
+  get(): T
+}
+
+export type ConfigValue<T> = T | VolatileField<T>
+
+/** Raw composition config as delivered to apply(). */
+export interface Config {
+  cliPath?: ConfigValue<string>
+  modelsRoot?: ConfigValue<string>
+  model?: ConfigValue<string>
+  backend?: ConfigValue<string>
+  language?: ConfigValue<string>
+  pythonPath?: ConfigValue<string>
+  modelManagerPath?: ConfigValue<string>
+}
+
+export const DEFAULT_SETTINGS: VoiceCliSettings = {
+  cliPath: '',
+  modelsRoot: '',
+  model: '',
+  backend: 'auto',
+  language: 'auto',
+  pythonPath: '',
+  modelManagerPath: '',
+}
+
+/** Schema exported to the DSH Loader. Every field is volatile so saving settings needs no restart. */
+export const Config = z.object({
+  cliPath: z.string().default('').volatile()
+    .description('Path to the audiocpp_cli executable on the machine running DeepSeek Harness.'),
+  modelsRoot: z.string().default('').volatile()
+    .description('Folder holding installed audio.cpp packages. Empty uses the models folder beside the executable.'),
+  model: z.string().default('').volatile()
+    .description('Installed model package id. Empty automatically picks a recommended installed ASR model.'),
+  backend: z.string().default('auto').volatile()
+    .description('Compute backend name (cuda, cpu, ...) or auto.'),
+  language: z.string().default('auto').volatile()
+    .description('Speech recognition language code, or auto.'),
+  pythonPath: z.string().default('').volatile()
+    .description('Python 3 executable used by in-app model downloads. Empty probes python3 and python.'),
+  modelManagerPath: z.string().default('').volatile()
+    .description('Path to model_manager_v2.py. Empty uses tools/model_manager_v2.py beside the CLI.'),
+})
+
+function readField(value: unknown, fallback: string): string {
+  if (typeof value === 'string') return value
+  if (typeof value === 'object' && value !== null) {
+    const getter = (value as { get?: unknown }).get
+    if (typeof getter === 'function') {
+      const current: unknown = getter.call(value)
+      if (typeof current === 'string') return current
+    }
+  }
+  return fallback
+}
+
+/** Read every setting fresh from the volatile composition fields. */
+export function readSettings(config?: Config): VoiceCliSettings {
+  return {
+    cliPath: readField(config?.cliPath, DEFAULT_SETTINGS.cliPath).trim(),
+    modelsRoot: readField(config?.modelsRoot, DEFAULT_SETTINGS.modelsRoot).trim(),
+    model: readField(config?.model, DEFAULT_SETTINGS.model).trim(),
+    backend: readField(config?.backend, DEFAULT_SETTINGS.backend).trim() || DEFAULT_SETTINGS.backend,
+    language: readField(config?.language, DEFAULT_SETTINGS.language).trim() || DEFAULT_SETTINGS.language,
+    pythonPath: readField(config?.pythonPath, DEFAULT_SETTINGS.pythonPath).trim(),
+    modelManagerPath: readField(config?.modelManagerPath, DEFAULT_SETTINGS.modelManagerPath).trim(),
+  }
+}
+
+const MAX_SETTING_LENGTH = 2048
+
+/** Validate a JSON patch; returns only known fields, already trimmed. */
+export function parseSettingsPatch(input: unknown): { ok: true; patch: ConfigSaveRequest } | { ok: false } {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return { ok: false }
+  const patch: ConfigSaveRequest = {}
+  for (const [key, raw] of Object.entries(input as Record<string, unknown>)) {
+    if (!(key in DEFAULT_SETTINGS)) return { ok: false }
+    if (typeof raw !== 'string') return { ok: false }
+    const value = raw.trim()
+    if (value.length > MAX_SETTING_LENGTH) return { ok: false }
+    if (key === 'backend' && !/^(auto|[a-z0-9_-]{1,32})$/.test(value || 'auto')) return { ok: false }
+    if (key === 'language' && !/^(auto|[A-Za-z0-9_-]{1,24})$/.test(value || 'auto')) return { ok: false }
+    if (key === 'model' && value.length > 128) return { ok: false }
+    ;(patch as Record<string, string>)[key] = value
+  }
+  return { ok: true, patch }
+}

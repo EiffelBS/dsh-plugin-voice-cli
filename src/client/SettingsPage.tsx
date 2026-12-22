@@ -1,0 +1,612 @@
+/** Bundle configuration page: audio.cpp path, model choice, language, backend, downloads. */
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+import {
+  SETTINGS_KEYS,
+  type BackendView,
+  type ConfigSaveRequest,
+  type ManagerUnavailableReason,
+  type ModelView,
+  type SettingsKey,
+  type VoiceCliSettings,
+  type VoiceCliStatus,
+} from '../protocol.ts'
+import { cancelDownload, failureCode, fetchStatus, saveSettings, startDownload } from './api.ts'
+import { CLIENT_CSS } from './styles.ts'
+import type { Translate } from './VoiceButton.tsx'
+
+export interface SettingsPageProps {
+  t?: Translate
+  view?: string
+  /** Active DSH locale id, used for native language names. */
+  getLocaleId?: () => string
+}
+
+type Notice = { tone: 'ok' | 'info' | 'error'; key: string; model?: string }
+
+function fallbackTranslate(key: string): string {
+  return key
+}
+
+function normalizeSettings(settings: VoiceCliSettings): VoiceCliSettings {
+  return {
+    cliPath: settings.cliPath.trim(),
+    modelsRoot: settings.modelsRoot.trim(),
+    model: settings.model.trim(),
+    backend: settings.backend.trim() || 'auto',
+    language: settings.language.trim() || 'auto',
+    pythonPath: settings.pythonPath.trim(),
+    modelManagerPath: settings.modelManagerPath.trim(),
+  }
+}
+
+function initialDraft(status: VoiceCliStatus): VoiceCliSettings {
+  if (status.settings.model !== '' && status.models.length > 0 && status.modelId === '') {
+    return { ...status.settings, model: '' }
+  }
+  return status.settings
+}
+
+function managerUnavailableKey(reason: ManagerUnavailableReason | undefined): string {
+  switch (reason) {
+    case 'python-missing':
+      return 'settings.downloadUnavailablePython'
+    case 'no-catalog':
+      return 'settings.downloadUnavailableCatalog'
+    default:
+      return 'settings.downloadUnavailableScript'
+  }
+}
+
+function backendLabel(backend: BackendView): string {
+  return backend.deviceName === '' ? backend.label : `${backend.label} (${backend.deviceName})`
+}
+
+function languageLabel(code: string, localeId: string): string {
+  const normalized = code.replace(/_/g, '-')
+  try {
+    const names = new Intl.DisplayNames([localeId], { type: 'language', fallback: 'code' })
+    const raw = names.of(normalized)
+    if (raw !== undefined && raw !== '' && raw.toLowerCase() !== normalized.toLowerCase()) {
+      const capitalized = raw.charAt(0).toLocaleUpperCase(localeId) + raw.slice(1)
+      return `${capitalized} (${code})`
+    }
+  } catch {
+    // Unknown or non-BCP-47 labels stay readable as their original code.
+  }
+  return code.toUpperCase()
+}
+
+interface ModelGroup {
+  family: string
+  familyName: string
+  models: ModelView[]
+}
+
+/** Render the plugin's own settings card in the Plugins page bundle detail view. */
+export function SettingsPage(props: SettingsPageProps): ReactNode {
+  const t: Translate = typeof props.t === 'function' ? props.t : fallbackTranslate
+  const view = props.view ?? 'page'
+  const [status, setStatus] = useState<VoiceCliStatus | null>(null)
+  const [draft, setDraft] = useState<VoiceCliSettings | null>(null)
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [saving, setSaving] = useState(false)
+  const [saveNotice, setSaveNotice] = useState<Notice | null>(null)
+  const [downloadId, setDownloadId] = useState('')
+  const [downloadBusy, setDownloadBusy] = useState(false)
+  const [downloadNotice, setDownloadNotice] = useState<Notice | null>(null)
+  const previousDownloadState = useRef<string>('idle')
+  const baseId = useId()
+  const localeId = ((): string => {
+    try {
+      const value = props.getLocaleId?.()
+      return typeof value === 'string' && value !== '' ? value : 'en'
+    } catch {
+      return 'en'
+    }
+  })()
+
+  const refresh = useCallback(async (force: boolean, preserveDraft: boolean, signal?: AbortSignal): Promise<VoiceCliStatus | undefined> => {
+    try {
+      const next = await fetchStatus(force, signal)
+      setStatus(next)
+      setLoadState('ready')
+      setDraft(previous => (preserveDraft && previous !== null ? previous : initialDraft(next)))
+      setDownloadId(previous => (next.downloads.some(option => option.id === previous) ? previous : (next.downloads[0]?.id ?? '')))
+      return next
+    } catch (error) {
+      if (typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError') return undefined
+      if (!preserveDraft) setLoadState('error')
+      return undefined
+    }
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void refresh(true, false, controller.signal)
+    return () => { controller.abort() }
+  }, [refresh])
+
+  const downloadState = status?.download.state ?? 'idle'
+
+  useEffect(() => {
+    if (downloadState !== 'running') return
+    const timer = window.setInterval(() => { void refresh(true, true) }, 900)
+    return () => { window.clearInterval(timer) }
+  }, [downloadState, refresh])
+
+  useEffect(() => {
+    const current = status?.download.state ?? 'idle'
+    const previous = previousDownloadState.current
+    previousDownloadState.current = current
+    if (previous !== 'running') return
+    if (current === 'done') {
+      const finished = status?.download
+      const packageId = finished?.packageId ?? ''
+      const modelLabel = finished?.label ?? packageId
+      if (packageId !== '') {
+        setDraft(previousDraft => (previousDraft === null ? previousDraft : { ...previousDraft, model: packageId }))
+      }
+      setDownloadNotice({ tone: 'ok', key: 'settings.downloadDone', model: modelLabel })
+    } else if (current === 'failed') {
+      setDownloadNotice({ tone: 'error', key: 'settings.downloadFailed' })
+    } else if (current === 'cancelled') {
+      setDownloadNotice({ tone: 'info', key: 'settings.downloadCancelled' })
+    }
+  }, [status?.download.state])
+
+  const normalizedDraft = useMemo(() => (draft === null ? null : normalizeSettings(draft)), [draft])
+  const dirty = normalizedDraft !== null && status !== null
+    && SETTINGS_KEYS.some(key => normalizedDraft[key] !== status.settings[key])
+
+  const draftModel = useMemo((): ModelView | undefined => {
+    if (status === null || draft === null) return undefined
+    if (draft.model !== '') return status.models.find(model => model.id === draft.model)
+    return status.autoModel ? status.models.find(model => model.id === status.modelId) : undefined
+  }, [status, draft])
+
+  const availableLanguages = useMemo(() => {
+    if (draftModel === undefined || !draftModel.acceptsLanguage) return []
+    return draftModel.languages
+  }, [draftModel])
+
+  const languageOptions = useMemo(() => {
+    const options = availableLanguages.map(code => ({ code, label: languageLabel(code, localeId) }))
+    options.sort((a, b) => a.label.localeCompare(b.label, localeId))
+    return options
+  }, [availableLanguages, localeId])
+
+  const modelGroups = useMemo((): ModelGroup[] => {
+    if (status === null) return []
+    const groups = new Map<string, ModelGroup>()
+    for (const model of status.models) {
+      let group = groups.get(model.family)
+      if (group === undefined) {
+        group = { family: model.family, familyName: model.familyName, models: [] }
+        groups.set(model.family, group)
+      }
+      group.models.push(model)
+    }
+    return [...groups.values()]
+  }, [status])
+
+  const loadAgain = useCallback((): void => {
+    setLoadState('loading')
+    void refresh(true, false)
+  }, [refresh])
+
+  const updateField = useCallback((key: SettingsKey, value: string): void => {
+    setSaveNotice(null)
+    setDraft(previous => {
+      if (previous === null) return previous
+      const next = { ...previous, [key]: value }
+      if (key === 'model') {
+        const nextModel = value === ''
+          ? (status?.autoModel ? status.models.find(model => model.id === status.modelId) : undefined)
+          : status?.models.find(model => model.id === value)
+        const languages = nextModel?.acceptsLanguage ? nextModel.languages : []
+        if (next.language !== 'auto' && !languages.includes(next.language)) next.language = 'auto'
+      }
+      return next
+    })
+  }, [status])
+
+  const submit = useCallback(async (): Promise<void> => {
+    if (draft === null || status === null || saving) return
+    const normalized = normalizeSettings(draft)
+    setDraft(normalized)
+    const patch: ConfigSaveRequest = {}
+    for (const key of SETTINGS_KEYS) {
+      if (normalized[key] !== status.settings[key]) patch[key] = normalized[key]
+    }
+    if (Object.keys(patch).length === 0) return
+    setSaving(true)
+    setSaveNotice(null)
+    try {
+      await saveSettings(patch)
+      setSaveNotice({ tone: 'ok', key: 'settings.saved' })
+      await refresh(true, false)
+    } catch (error) {
+      const code = failureCode(error)
+      setSaveNotice({
+        tone: 'error',
+        key: code === 'download-busy' ? 'settings.downloadBusySave' : 'settings.saveFailed',
+      })
+    } finally {
+      setSaving(false)
+    }
+  }, [draft, refresh, saving, status])
+
+  const handleSubmit = useCallback((event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault()
+    void submit()
+  }, [submit])
+
+  const beginDownload = useCallback(async (): Promise<void> => {
+    if (downloadId === '' || downloadBusy || status === null) return
+    setDownloadBusy(true)
+    setDownloadNotice(null)
+    try {
+      await startDownload(downloadId)
+      await refresh(true, true)
+    } catch (error) {
+      const code = failureCode(error)
+      let key = 'settings.downloadFailed'
+      if (code === 'download-busy') key = 'settings.downloadAlreadyRunning'
+      else if (code === 'download-unavailable' || code === 'catalog-missing' || code === 'config-unavailable') {
+        key = managerUnavailableKey(status.manager.reason)
+      }
+      setDownloadNotice({ tone: 'error', key })
+    } finally {
+      setDownloadBusy(false)
+    }
+  }, [downloadBusy, downloadId, refresh, status])
+
+  const stopDownload = useCallback(async (): Promise<void> => {
+    if (downloadBusy) return
+    setDownloadBusy(true)
+    try {
+      await cancelDownload()
+      await refresh(true, true)
+    } catch {
+      setDownloadNotice({ tone: 'error', key: 'settings.downloadFailed' })
+    } finally {
+      setDownloadBusy(false)
+    }
+  }, [downloadBusy, refresh])
+
+  if (view !== 'page') return null
+
+  const style = <style>{CLIENT_CSS}</style>
+
+  if (loadState === 'loading' && status === null) {
+    return (
+      <>
+        {style}
+        <section className="vc-settings" aria-label={t('settings.heading')}>
+          <div className="vc-settingsLoading" role="status">
+            <span className="vc-spinner" aria-hidden="true" />
+            <span>{t('settings.loading')}</span>
+          </div>
+        </section>
+      </>
+    )
+  }
+
+  if (status === null || draft === null) {
+    return (
+      <>
+        {style}
+        <section className="vc-settings" aria-label={t('settings.heading')}>
+          <p className="vc-errorText" role="alert">{t('settings.loadError')}</p>
+          <div className="vc-settingsFooter">
+            <button type="button" className="vc-secondary" onClick={loadAgain}>{t('settings.retry')}</button>
+          </div>
+        </section>
+      </>
+    )
+  }
+
+  const canEdit = status.editable
+  const lockedForEdit = !canEdit || saving
+  const running = downloadState === 'running'
+  const managerReady = status.manager.state === 'ready'
+  const acceptsLanguage = draftModel?.acceptsLanguage === true
+  const languageValue = !acceptsLanguage || draft.language === 'auto' || draft.language === '' || availableLanguages.includes(draft.language)
+    ? (draft.language || 'auto')
+    : 'auto'
+  const backendValue = draft.backend === 'auto' || status.backends.some(backend => backend.id === draft.backend)
+    ? draft.backend
+    : 'auto'
+  const modelValue = status.models.some(model => model.id === draft.model) ? draft.model : ''
+  const currentModel = status.modelId === '' ? '' : (status.models.find(model => model.id === status.modelId)?.label ?? status.modelId)
+  const explicitModelMissing = status.settings.model !== '' && status.models.length > 0 && status.modelId === ''
+  const selectedDownload = status.downloads.find(option => option.id === downloadId)
+  const downloadingLabel = status.download.label ?? selectedDownload?.label ?? ''
+  const percent = status.download.percent
+  const progressLabel = percent !== undefined ? `${percent} %` : undefined
+  const canDownload = canEdit && managerReady && !running && !downloadBusy && downloadId !== ''
+
+  return (
+    <>
+      {style}
+      <section className="vc-settings" aria-label={t('settings.heading')}>
+        <div className="vc-settingsHead">
+          <h3 className="vc-settingsTitle">{t('settings.heading')}</h3>
+          <p className="vc-settingsIntro">{t('settings.intro')}</p>
+        </div>
+
+        <div className="vc-banner" data-tone={status.ready ? 'ok' : undefined} role="status">
+          <span className="vc-bannerDot" aria-hidden="true" />
+          <span className="vc-bannerText">{t(status.ready ? 'settings.ready' : 'settings.notReady')}</span>
+        </div>
+
+        <form className="vc-form" onSubmit={handleSubmit} noValidate>
+          <div className="vc-field">
+            <label className="vc-fieldLabel" htmlFor={`${baseId}-cli`}>{t('settings.cliLabel')}</label>
+            <div className="vc-fieldControl">
+              <input
+                id={`${baseId}-cli`}
+                className="vc-input"
+                type="text"
+                value={draft.cliPath}
+                placeholder={t('settings.cliPlaceholder')}
+                onChange={(event) => updateField('cliPath', event.target.value)}
+                disabled={lockedForEdit}
+                spellCheck={false}
+                autoComplete="off"
+              />
+              {status.cli.state === 'ready'
+                ? <p className="vc-help">{t('settings.cliFound', { version: status.cli.version ?? '' })}</p>
+                : status.cli.state === 'missing'
+                  ? <p className="vc-errorText">{t('settings.cliMissing')}</p>
+                  : status.cli.state === 'error'
+                    ? <p className="vc-errorText">{t('settings.cliError')}</p>
+                    : <p className="vc-errorText">{t('settings.cliNotConfigured')}</p>}
+              {status.cli.state !== 'ready' && status.cli.state !== 'not-configured' && <p className="vc-help">{t('settings.cliHelp')}</p>}
+            </div>
+          </div>
+
+          <div className="vc-field">
+            <label className="vc-fieldLabel" htmlFor={`${baseId}-models-root`}>{t('settings.modelsRootLabel')}</label>
+            <div className="vc-fieldControl">
+              <input
+                id={`${baseId}-models-root`}
+                className="vc-input"
+                type="text"
+                value={draft.modelsRoot}
+                placeholder={t('settings.modelsRootPlaceholder')}
+                onChange={(event) => updateField('modelsRoot', event.target.value)}
+                disabled={lockedForEdit}
+                spellCheck={false}
+                autoComplete="off"
+              />
+              {status.catalog.state === 'missing' && status.cli.state === 'ready' && (
+                <p className="vc-errorText">{t('settings.catalogMissing')}</p>
+              )}
+              <p className="vc-help">{t('settings.modelsRootHelp')}</p>
+            </div>
+          </div>
+
+          <div className="vc-field">
+            <label className="vc-fieldLabel" htmlFor={`${baseId}-model`}>{t('settings.modelLabel')}</label>
+            <div className="vc-fieldControl">
+              <select
+                id={`${baseId}-model`}
+                className="vc-select"
+                value={modelValue}
+                onChange={(event) => updateField('model', event.target.value)}
+                disabled={lockedForEdit}
+              >
+                <option value="">{t('settings.modelAuto')}</option>
+                {modelGroups.map(group => (
+                  <optgroup key={group.family} label={group.familyName}>
+                    {group.models.map(model => (
+                      <option key={model.id} value={model.id}>{model.label}</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              {explicitModelMissing && <p className="vc-errorText">{t('settings.modelExplicitMissing')}</p>}
+              {status.models.length === 0 && <p className="vc-errorText">{t('settings.modelNone')}</p>}
+              {status.autoModel && currentModel !== '' && (
+                <p className="vc-help">{t('settings.modelAutoCurrent', { model: currentModel })}</p>
+              )}
+              <p className="vc-help">{t('settings.modelHelp')}</p>
+            </div>
+          </div>
+
+          <div className="vc-field">
+            <label className="vc-fieldLabel" htmlFor={`${baseId}-language`}>{t('settings.languageLabel')}</label>
+            <div className="vc-fieldControl">
+              <select
+                id={`${baseId}-language`}
+                className="vc-select"
+                value={languageValue}
+                onChange={(event) => updateField('language', event.target.value)}
+                disabled={lockedForEdit || !acceptsLanguage}
+              >
+                <option value="auto">{t('settings.languageAuto')}</option>
+                {languageOptions.map(option => (
+                  <option key={option.code} value={option.code}>{option.label}</option>
+                ))}
+              </select>
+              {draftModel !== undefined && !draftModel.acceptsLanguage
+                ? <p className="vc-help">{t('settings.languageAutomaticOnly')}</p>
+                : <p className="vc-help">{t('settings.languageHelp')}</p>}
+            </div>
+          </div>
+
+          <div className="vc-field">
+            <label className="vc-fieldLabel" htmlFor={`${baseId}-backend`}>{t('settings.backendLabel')}</label>
+            <div className="vc-fieldControl">
+              <select
+                id={`${baseId}-backend`}
+                className="vc-select"
+                value={backendValue}
+                onChange={(event) => updateField('backend', event.target.value)}
+                disabled={lockedForEdit}
+              >
+                <option value="auto">{t('settings.backendAuto')}</option>
+                {status.backends.map(backend => (
+                  <option key={backend.id} value={backend.id}>{backendLabel(backend)}</option>
+                ))}
+              </select>
+              {status.setupIssue === 'backend' && <p className="vc-errorText">{t('settings.backendUnavailable')}</p>}
+              {backendValue === 'auto' && status.activeBackend !== null && (
+                <p className="vc-help">{t('settings.backendAutoCurrent', { backend: backendLabel(status.activeBackend) })}</p>
+              )}
+              <p className="vc-help">{t('settings.backendHelp')}</p>
+            </div>
+          </div>
+
+          <details className="vc-advanced">
+            <summary>{t('settings.advanced')}</summary>
+            <div className="vc-advancedBody">
+              <div className="vc-field">
+                <label className="vc-fieldLabel" htmlFor={`${baseId}-python`}>{t('settings.pythonLabel')}</label>
+                <div className="vc-fieldControl">
+                  <input
+                    id={`${baseId}-python`}
+                    className="vc-input"
+                    type="text"
+                    value={draft.pythonPath}
+                    placeholder={t('settings.pythonPlaceholder')}
+                    onChange={(event) => updateField('pythonPath', event.target.value)}
+                    disabled={lockedForEdit}
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                  <p className="vc-help">{t('settings.pythonHelp')}</p>
+                </div>
+              </div>
+              <div className="vc-field">
+                <label className="vc-fieldLabel" htmlFor={`${baseId}-manager`}>{t('settings.managerLabel')}</label>
+                <div className="vc-fieldControl">
+                  <input
+                    id={`${baseId}-manager`}
+                    className="vc-input"
+                    type="text"
+                    value={draft.modelManagerPath}
+                    placeholder={t('settings.managerPlaceholder')}
+                    onChange={(event) => updateField('modelManagerPath', event.target.value)}
+                    disabled={lockedForEdit}
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                  <p className="vc-help">{t('settings.managerHelp')}</p>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <div className="vc-settingsFooter">
+            <button
+              type="submit"
+              className="vc-primary"
+              disabled={!canEdit || saving || !dirty || running}
+            >
+              {t(saving ? 'settings.saving' : 'settings.save')}
+            </button>
+            {saveNotice !== null && (
+              <p
+                className={saveNotice.tone === 'ok' ? 'vc-successText' : 'vc-errorText'}
+                role={saveNotice.tone === 'ok' ? 'status' : 'alert'}
+              >
+                {t(saveNotice.key)}
+              </p>
+            )}
+            {!canEdit && <p className="vc-help">{t('settings.readOnly')}</p>}
+            {running && <p className="vc-help">{t('settings.downloadBusySave')}</p>}
+          </div>
+        </form>
+
+        <div className="vc-download">
+          <h4 className="vc-subTitle">{t('settings.downloadHeading')}</h4>
+          <p className="vc-downloadIntro">{t('settings.downloadIntro')}</p>
+
+          {status.downloads.length > 0 && (
+            <div className="vc-downloadRow">
+              <select
+                className="vc-select"
+                aria-label={t('settings.downloadLabel')}
+                value={downloadId}
+                onChange={(event) => setDownloadId(event.target.value)}
+                disabled={running || downloadBusy || !canEdit}
+              >
+                {status.downloads.map(option => (
+                  <option key={option.id} value={option.id}>{option.label}</option>
+                ))}
+              </select>
+              {running ? (
+                <button
+                  type="button"
+                  className="vc-secondary"
+                  onClick={() => { void stopDownload() }}
+                  disabled={downloadBusy || !canEdit}
+                >
+                  {t('settings.downloadCancel')}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="vc-primary"
+                  onClick={() => { void beginDownload() }}
+                  disabled={!canDownload}
+                >
+                  {t('settings.downloadButton')}
+                </button>
+              )}
+            </div>
+          )}
+
+          {running && (
+            <div className="vc-downloadStatus">
+              <p className="vc-help" role="status">
+                {downloadingLabel !== ''
+                  ? t('settings.downloading', { model: downloadingLabel })
+                  : t('settings.downloadingUnknown')}
+              </p>
+              <div
+                className="vc-progress"
+                role="progressbar"
+                aria-label={t('settings.downloadLabel')}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={percent}
+                aria-valuetext={progressLabel}
+              >
+                <div
+                  className="vc-progressBar"
+                  data-indeterminate={percent === undefined ? 'true' : undefined}
+                  style={percent === undefined ? undefined : { width: `${percent}%` }}
+                />
+              </div>
+              {progressLabel !== undefined && <p className="vc-help">{progressLabel}</p>}
+            </div>
+          )}
+
+          {!running && !managerReady && (
+            <p className="vc-help">{t(managerUnavailableKey(status.manager.reason))}</p>
+          )}
+          {!running && managerReady && status.downloads.length === 0 && (
+            <p className="vc-help">{t('settings.downloadNone')}</p>
+          )}
+
+          {downloadNotice !== null && (
+            <p
+              className={downloadNotice.tone === 'error'
+                ? 'vc-errorText'
+                : downloadNotice.tone === 'ok'
+                  ? 'vc-successText'
+                  : 'vc-help'}
+              role={downloadNotice.tone === 'error' ? 'alert' : 'status'}
+            >
+              {t(downloadNotice.key, downloadNotice.model === undefined ? undefined : { model: downloadNotice.model })}
+            </p>
+          )}
+        </div>
+      </section>
+    </>
+  )
+}

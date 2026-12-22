@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Voice CLI",
+    "detail": "docs/DETAIL.md",
+    "description": "Dictate into the chat draft with your microphone and a local audio.cpp model. Adds a microphone button to the composer and a settings page for the audio.cpp program, installed speech models, and model downloads. Audio stays on this computer, and transcripts are inserted into the draft for review instead of being sent automatically."
+  }
+}

@@ -1,0 +1,11 @@
+/** Small inline icons for the composer button and settings controls. */
+import type { ReactNode } from 'react';
+export declare function MicrophoneIcon({ size }: {
+    size?: number;
+}): ReactNode;
+export declare function StopIcon({ size }: {
+    size?: number;
+}): ReactNode;
+export declare function CloseIcon({ size }: {
+    size?: number;
+}): ReactNode;

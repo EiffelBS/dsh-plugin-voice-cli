@@ -1,0 +1,19 @@
+/** Same-origin browser client for the /api/voice-cli Host routes. */
+import { type ConfigSaveRequest, type VoiceCliStatus } from '../protocol.ts';
+export declare class ApiFailure extends Error {
+    readonly code: string;
+    readonly status: number;
+    constructor(code: string, status?: number, message?: string);
+}
+/** Read the full preflight/settings status. */
+export declare function fetchStatus(refresh?: boolean, signal?: AbortSignal): Promise<VoiceCliStatus>;
+/** Persist changed fields through the Host's config editor. */
+export declare function saveSettings(patch: ConfigSaveRequest): Promise<void>;
+/** Send one 16 kHz mono PCM16 WAV recording and return the transcript. */
+export declare function transcribeWav(audio: Blob, signal: AbortSignal): Promise<string>;
+/** Ask the Host to start downloading one package from its computed catalog. */
+export declare function startDownload(packageId: string): Promise<void>;
+/** Ask the Host to stop the active model download. */
+export declare function cancelDownload(): Promise<boolean>;
+/** Extract a stable failure code from unknown errors thrown by API helpers. */
+export declare function failureCode(error: unknown): string;
