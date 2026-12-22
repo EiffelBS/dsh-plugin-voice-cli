@@ -3,6 +3,7 @@ import {
   API_PREFIX,
   isApiError,
   type ConfigSaveRequest,
+  type PickerListing,
   type VoiceCliStatus,
 } from '../protocol.ts'
 
@@ -69,16 +70,18 @@ export async function saveSettings(patch: ConfigSaveRequest): Promise<void> {
   if (!response.ok || payload?.ok !== true) throw failureOf(response, payload)
 }
 
-/** Resolve the audio.cpp program inside a folder chosen with the directory picker. */
-export async function locateCli(folder: string): Promise<string | undefined> {
-  const response = await fetchOrThrow(`${API_PREFIX}/locate-cli`, {
+/** List one folder level for the in-app audio.cpp program chooser. */
+export async function listPickerFiles(path: string): Promise<PickerListing> {
+  const response = await fetchOrThrow(`${API_PREFIX}/picker/files`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ folder }),
+    body: JSON.stringify({ path }),
   })
   const payload = await payloadOf(response)
-  if (!response.ok || payload?.ok !== true) throw failureOf(response, payload)
-  return typeof payload.path === 'string' && payload.path !== '' ? payload.path : undefined
+  if (!response.ok || payload?.ok !== true || typeof payload.path !== 'string' || !Array.isArray(payload.entries)) {
+    throw failureOf(response, payload)
+  }
+  return payload as unknown as PickerListing
 }
 
 /** Send one 16 kHz mono PCM16 WAV recording and return the transcript. */

@@ -29,14 +29,6 @@ export declare function parseVersionOutput(text: string): {
     backends?: string[];
 };
 export declare function parseDevices(stdout: string): CliDevice[];
-/**
- * Find an installed audio.cpp CLI when the operator picks its folder. The
- * release layout keeps the executable at the archive root; Homebrew and
- * package layouts may keep it in a bin child.
- * @param folder - absolute folder chosen by the operator.
- * @returns absolute executable path, or undefined when the folder has none.
- */
-export declare function findAudioCppCli(folder: string): string | undefined;
 /** Probe the configured CLI for its version and available inference devices. */
 export declare function probeCli(cliPath: string): Promise<CliProbe>;
 export interface ActiveBackendResolution {

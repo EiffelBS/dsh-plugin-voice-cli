@@ -1,5 +1,5 @@
 /** Same-origin browser client for the /api/voice-cli Host routes. */
-import { type ConfigSaveRequest, type VoiceCliStatus } from '../protocol.ts';
+import { type ConfigSaveRequest, type PickerListing, type VoiceCliStatus } from '../protocol.ts';
 export declare class ApiFailure extends Error {
     readonly code: string;
     readonly status: number;
@@ -9,8 +9,8 @@ export declare class ApiFailure extends Error {
 export declare function fetchStatus(refresh?: boolean, signal?: AbortSignal): Promise<VoiceCliStatus>;
 /** Persist changed fields through the Host's config editor. */
 export declare function saveSettings(patch: ConfigSaveRequest): Promise<void>;
-/** Resolve the audio.cpp program inside a folder chosen with the directory picker. */
-export declare function locateCli(folder: string): Promise<string | undefined>;
+/** List one folder level for the in-app audio.cpp program chooser. */
+export declare function listPickerFiles(path: string): Promise<PickerListing>;
 /** Send one 16 kHz mono PCM16 WAV recording and return the transcript. */
 export declare function transcribeWav(audio: Blob, signal: AbortSignal): Promise<string>;
 /** Ask the Host to start downloading one package from its computed catalog. */

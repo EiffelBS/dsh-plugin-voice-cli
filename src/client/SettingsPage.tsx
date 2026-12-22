@@ -11,9 +11,10 @@ import {
   type VoiceCliSettings,
   type VoiceCliStatus,
 } from '../protocol.ts'
-import { cancelDownload, failureCode, fetchStatus, locateCli, saveSettings, startDownload } from './api.ts'
-import { FolderIcon, PasteIcon } from './icons.tsx'
+import { cancelDownload, failureCode, fetchStatus, saveSettings, startDownload } from './api.ts'
+import { FileIcon, FolderIcon, PasteIcon } from './icons.tsx'
 import { AUDIO_CPP_LATEST_RELEASE_URL } from './links.ts'
+import { ProgramPicker } from './ProgramPicker.tsx'
 import { CLIENT_CSS } from './styles.ts'
 import type { Translate } from './VoiceButton.tsx'
 
@@ -129,8 +130,8 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const [saveNotice, setSaveNotice] = useState<Notice | null>(null)
   const [shortcutOpenFailed, setShortcutOpenFailed] = useState(false)
   const [pathNotice, setPathNotice] = useState<PathNotice | null>(null)
-  const [browseTarget, setBrowseTarget] = useState<PathField | null>(null)
-  const [browseBusy, setBrowseBusy] = useState(false)
+  const [programPickerOpen, setProgramPickerOpen] = useState(false)
+  const [browseTarget, setBrowseTarget] = useState<'modelsRoot' | null>(null)
   const [downloadId, setDownloadId] = useState('')
   const [downloadBusy, setDownloadBusy] = useState(false)
   const [downloadNotice, setDownloadNotice] = useState<Notice | null>(null)
@@ -399,44 +400,25 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
     updateField(field, value)
   }
 
-  const chooseFolder = (field: PathField): void => {
-    if (!canEdit || !canBrowse || browseBusy) return
+  const chooseModelsFolder = (): void => {
+    if (!canEdit || !canBrowse) return
     setPathNotice(null)
-    setBrowseTarget(field)
+    setBrowseTarget('modelsRoot')
   }
 
   const handlePicked = (path: string): void => {
-    const target = browseTarget
-    if (target === null) return
+    if (browseTarget === null) return
     setBrowseTarget(null)
-    if (target === 'modelsRoot') {
-      updateField('modelsRoot', path)
-      return
-    }
-    setBrowseBusy(true)
-    void locateCli(path).then((found) => {
-      if (found !== undefined) {
-        setPathNotice(null)
-        updateField('cliPath', found)
-      } else {
-        setPathNotice({ field: 'cliPath', key: 'settings.cliFolderNone' })
-      }
-    }).catch(() => {
-      setPathNotice({ field: 'cliPath', key: 'settings.cliFolderFailed' })
-    }).finally(() => {
-      setBrowseBusy(false)
-    })
+    updateField('modelsRoot', path)
   }
 
   const handleBrowseCancel = (): void => {
-    if (!browseBusy) setBrowseTarget(null)
+    setBrowseTarget(null)
   }
 
   const handleBrowseError = (): void => {
-    const target = browseTarget
     setBrowseTarget(null)
-    setBrowseBusy(false)
-    if (target !== null) setPathNotice({ field: target, key: 'settings.browseCliFailed' })
+    setPathNotice({ field: 'modelsRoot', key: 'settings.browseCliFailed' })
   }
 
   return (
@@ -508,17 +490,15 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                 >
                   <PasteIcon size={15} />
                 </button>
-                {canBrowse && (
-                  <button
-                    type="button"
-                    className="vc-secondary vc-browseButton"
-                    onClick={() => chooseFolder('cliPath')}
-                    disabled={lockedForEdit || browseBusy}
-                  >
-                    <FolderIcon size={15} />
-                    {t('settings.browseFolder')}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="vc-secondary vc-browseButton"
+                  onClick={() => { setPathNotice(null); setProgramPickerOpen(true) }}
+                  disabled={lockedForEdit}
+                >
+                  <FileIcon size={15} />
+                  {t('settings.chooseProgram')}
+                </button>
               </div>
               {pathNotice?.field === 'cliPath' && <p className="vc-errorText" role="alert">{t(pathNotice.key)}</p>}
               {status.cli.state === 'ready'
@@ -561,8 +541,8 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                   <button
                     type="button"
                     className="vc-secondary vc-browseButton"
-                    onClick={() => chooseFolder('modelsRoot')}
-                    disabled={lockedForEdit || browseBusy}
+                    onClick={chooseModelsFolder}
+                    disabled={lockedForEdit}
                   >
                     <FolderIcon size={15} />
                     {t('settings.browseFolder')}
@@ -796,13 +776,25 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
           )}
         </div>
       </section>
-      {canBrowse && browseTarget !== null && props.renderFactorySlot?.('directory.browser', {
+      {canBrowse && browseTarget === 'modelsRoot' && props.renderFactorySlot?.('directory.browser', {
         open: true,
-        busy: browseBusy,
+        busy: false,
         onPicked: handlePicked,
         onCancel: handleBrowseCancel,
         onError: handleBrowseError,
       }, { fallback: null })}
+      {programPickerOpen && (
+        <ProgramPicker
+          t={t}
+          initialPath={draft.cliPath}
+          onPick={(path) => {
+            setPathNotice(null)
+            updateField('cliPath', path)
+            setProgramPickerOpen(false)
+          }}
+          onClose={() => setProgramPickerOpen(false)}
+        />
+      )}
     </>
   )
 }

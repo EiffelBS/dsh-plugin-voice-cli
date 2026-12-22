@@ -9,8 +9,8 @@ import {
   type VoiceCliErrorCode,
 } from '../protocol.ts'
 import { parseSettingsPatch } from './config.ts'
-import { findAudioCppCli } from './cli.ts'
 import { VoiceCliError } from './errors.ts'
+import { listPickerDirectory } from './files.ts'
 import { isTrustedLocalRequest } from './guard.ts'
 import { BodyTooLargeError, readJsonBody, readRequestBody, writeApiError, writeJson } from './http.ts'
 import type { VoiceCliService } from './service.ts'
@@ -120,7 +120,7 @@ export function makeVoiceCliRoutes(service: VoiceCliService, saveSettings: SaveS
       }
     }),
 
-    route('/locate-cli', async (req, res) => {
+    route('/picker/files', async (req, res) => {
       if (!guard(req, res)) return
       if (req.method !== 'POST') return methodNotAllowed(res, 'POST')
       let input: unknown
@@ -131,10 +131,16 @@ export function makeVoiceCliRoutes(service: VoiceCliService, saveSettings: SaveS
         return writeApiError(res, 400, 'invalid-request')
       }
       if (typeof input !== 'object' || input === null || Array.isArray(input)) return writeApiError(res, 400, 'invalid-request')
-      const rawFolder = (input as { folder?: unknown }).folder
-      const folder = typeof rawFolder === 'string' ? rawFolder.trim() : ''
-      if (folder === '' || folder.length > MAX_PATH_LENGTH || !isAbsolute(folder)) return writeApiError(res, 400, 'invalid-request')
-      writeJson(res, 200, { ok: true, path: findAudioCppCli(folder) ?? null })
+      const rawPath = (input as { path?: unknown }).path
+      const requested = rawPath === undefined ? '' : typeof rawPath === 'string' ? rawPath.trim() : null
+      if (requested === null || requested.length > MAX_PATH_LENGTH || (requested !== '' && !isAbsolute(requested))) {
+        return writeApiError(res, 400, 'invalid-request')
+      }
+      try {
+        writeJson(res, 200, { ok: true, ...listPickerDirectory(requested) })
+      } catch {
+        writeApiError(res, 400, 'invalid-request')
+      }
     }),
 
     route('/transcribe', async (req, res) => {

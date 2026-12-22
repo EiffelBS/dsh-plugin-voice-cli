@@ -99,6 +99,26 @@ export interface VoiceCliStatus {
     ready: boolean;
     setupIssue: SetupIssue;
 }
+/** One navigable drive/root shown by the program picker. */
+export interface PickerRoot {
+    name: string;
+    path: string;
+}
+/** One folder or executable in the program picker. */
+export interface PickerEntry {
+    name: string;
+    path: string;
+    kind: 'directory' | 'file';
+}
+/** One folder level returned for the in-app audio.cpp program chooser. */
+export interface PickerListing {
+    path: string;
+    parent: string | null;
+    home: string;
+    roots: PickerRoot[];
+    entries: PickerEntry[];
+    truncated: boolean;
+}
 export type ConfigSaveRequest = Partial<Record<SettingsKey, string>>;
 export type ConfigSaveResponse = {
     ok: true;

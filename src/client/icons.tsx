@@ -53,3 +53,12 @@ export function PasteIcon({ size = 15 }: { size?: number }): ReactNode {
     </svg>
   )
 }
+
+export function FileIcon({ size = 15 }: { size?: number }): ReactNode {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6.5 3.5h7l4 4v13h-11v-17Z" />
+      <path d="M13.5 3.5v4h4" />
+    </svg>
+  )
+}

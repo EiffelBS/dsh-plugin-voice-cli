@@ -65,6 +65,29 @@ export const CLIENT_CSS = `
 .vc-iconButton:disabled { opacity: .5; cursor: default; }
 .vc-browseButton { display: inline-flex; align-items: center; gap: 5px; flex: none; min-height: 32px; }
 .vc-iconButton:focus-visible, .vc-browseButton:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.vc-arrowGlyph { font-size: 16px; line-height: 1; font-weight: 600; }
+.vc-pickerOverlay { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0, 0, 0, .42); }
+.vc-pickerDialog { display: flex; flex-direction: column; width: min(620px, 100%); max-height: min(620px, calc(100vh - 48px)); min-height: 0; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 14px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); box-shadow: 0 18px 52px rgba(0, 0, 0, .32); font-family: inherit; font-size: 13px; line-height: 1.45; }
+.vc-pickerDialog:focus { outline: none; }
+.vc-pickerHeader { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 8px; }
+.vc-pickerTitle { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; }
+.vc-pickerPathRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 16px 10px; }
+.vc-pickerPathRow .vc-input { flex: 1 1 220px; width: auto; min-width: 0; }
+.vc-pickerDrive { flex: 0 1 94px; width: auto; min-width: 84px; }
+.vc-pickerScroll { flex: 1 1 auto; min-height: 130px; overflow: auto; margin: 0 16px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-1); }
+.vc-fileList { list-style: none; display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 4px; }
+.vc-fileList li { margin: 0; padding: 0; }
+.vc-fileRow { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px; border: 0; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; text-align: left; cursor: pointer; }
+.vc-fileRow:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.vc-fileRow:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+.vc-fileRow:disabled { opacity: .55; cursor: default; }
+.vc-fileRow[data-kind="file"] svg { color: var(--dsw-alias-link); }
+.vc-fileRow[data-kind="file"][aria-pressed="true"] { background: var(--dsw-alias-interactive-bg-hover); box-shadow: inset 0 0 0 1px var(--dsw-alias-brand-primary); }
+.vc-fileName { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.vc-pickerEmpty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 130px; margin: 0; padding: 16px; box-sizing: border-box; text-align: center; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.vc-pickerNotice { margin: 8px 16px 0; }
+.vc-pickerFooter { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 12px 16px 14px; }
+.vc-pickerFooter .vc-secondary, .vc-pickerFooter .vc-primary { min-height: 32px; }
 .vc-input::placeholder { color: var(--dsw-alias-label-tertiary); opacity: 1; }
 .vc-input:hover:not(:disabled), .vc-select:hover:not(:disabled) { border-color: var(--dsw-alias-border-l2); }
 .vc-input:focus-visible, .vc-select:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; border-color: var(--dsw-alias-brand-primary); }
@@ -95,6 +118,8 @@ export const CLIENT_CSS = `
   .vc-field { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
   .vc-fieldLabel { padding-top: 0; }
   .vc-feedbackActions { margin-left: 0; }
+  .vc-pickerOverlay { padding: 12px; }
+  .vc-pickerDialog { max-height: calc(100vh - 24px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .vc-dot, .vc-spinner, .vc-progressBar[data-indeterminate="true"] { animation: none; }

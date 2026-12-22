@@ -18,3 +18,6 @@ export declare function FolderIcon({ size }: {
 export declare function PasteIcon({ size }: {
     size?: number;
 }): ReactNode;
+export declare function FileIcon({ size }: {
+    size?: number;
+}): ReactNode;

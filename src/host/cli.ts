@@ -5,7 +5,7 @@
 import { spawn } from 'node:child_process'
 import { accessSync, constants as fsConstants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join } from 'node:path'
 import { MAX_RECORDING_SECONDS } from '../protocol.ts'
 import { VoiceCliError } from './errors.ts'
 
@@ -116,31 +116,6 @@ export function parseDevices(stdout: string): CliDevice[] {
     })
   }
   return devices
-}
-
-/**
- * Find an installed audio.cpp CLI when the operator picks its folder. The
- * release layout keeps the executable at the archive root; Homebrew and
- * package layouts may keep it in a bin child.
- * @param folder - absolute folder chosen by the operator.
- * @returns absolute executable path, or undefined when the folder has none.
- */
-export function findAudioCppCli(folder: string): string | undefined {
-  const base = resolve(folder)
-  const names = process.platform === 'win32'
-    ? ['audiocpp_cli.exe', 'audiocpp_cli']
-    : ['audiocpp_cli', 'audiocpp_cli.exe']
-  for (const directory of [base, join(base, 'bin')]) {
-    for (const name of names) {
-      const candidate = join(directory, name)
-      try {
-        if (statSync(candidate).isFile()) return candidate
-      } catch {
-        // Try the remaining candidate names and layouts.
-      }
-    }
-  }
-  return undefined
 }
 
 /** Probe the configured CLI for its version and available inference devices. */

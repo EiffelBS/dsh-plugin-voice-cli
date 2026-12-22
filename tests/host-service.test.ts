@@ -1,19 +1,19 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { VoiceCliError } from '../src/host/errors.ts'
 import {
   captureCommand,
-  findAudioCppCli,
   parseDevices,
   parseVersionOutput,
   resolveBackend,
   type CliProbe,
   type TranscribeRequest,
 } from '../src/host/cli.ts'
+import { listPickerDirectory } from '../src/host/files.ts'
 import { VoiceCliService } from '../src/host/service.ts'
 import { makeVoiceCliRoutes } from '../src/host/routes.ts'
 import type { VoiceCliSettings, VoiceCliStatus } from '../src/protocol.ts'
@@ -308,21 +308,37 @@ describe('VoiceCliService model downloads', () => {
   })
 })
 
-describe('audio.cpp folder discovery', () => {
-  it('finds the CLI at the release root or in a bin child folder', () => {
+describe('audio.cpp program picker listing', () => {
+  it('lists folders and executable programs, prioritizing audiocpp_cli', () => {
     const executable = process.platform === 'win32' ? 'audiocpp_cli.exe' : 'audiocpp_cli'
     const root = tempDir()
+    mkdirSync(join(root, 'bin'))
+    mkdirSync(join(root, '.hidden'))
+    writeFileSync(join(root, 'notes.txt'), 'notes')
     writeFileSync(join(root, executable), 'cli')
-    expect(findAudioCppCli(root)).toBe(join(root, executable))
+    if (process.platform === 'win32') {
+      writeFileSync(join(root, 'audiocpp_server.exe'), 'server')
+    } else {
+      chmodSync(join(root, executable), 0o755)
+      writeFileSync(join(root, 'other-tool'), 'tool')
+      chmodSync(join(root, 'other-tool'), 0o755)
+    }
+    const listing = listPickerDirectory(root)
+    expect(listing.path).toBe(resolve(root))
+    expect(listing.parent).toBe(dirname(resolve(root)))
+    expect(listing.entries.find(entry => entry.kind === 'directory')?.name).toBe('bin')
+    expect(listing.entries.find(entry => entry.kind === 'file')?.path).toBe(join(resolve(root), executable))
+    expect(listing.entries.some(entry => entry.name === 'notes.txt' || entry.name === '.hidden')).toBe(false)
+    expect(listing.truncated).toBe(false)
+  })
 
-    const empty = tempDir()
-    expect(findAudioCppCli(empty)).toBeUndefined()
-
-    const install = tempDir()
-    const bin = join(install, 'bin')
-    mkdirSync(bin)
-    writeFileSync(join(bin, executable), 'cli')
-    expect(findAudioCppCli(install)).toBe(join(bin, executable))
+  it('opens the parent of a program path and falls back to home for a missing folder', () => {
+    const root = tempDir()
+    const executable = process.platform === 'win32' ? 'audiocpp_cli.exe' : 'audiocpp_cli'
+    writeFileSync(join(root, executable), 'cli')
+    expect(listPickerDirectory(join(root, executable)).path).toBe(resolve(root))
+    expect(listPickerDirectory(join(root, 'missing-folder')).path).toBe(resolve(homedir()))
+    expect(() => listPickerDirectory('relative/folder')).toThrow()
   })
 })
 
@@ -401,25 +417,29 @@ describe('Voice CLI HTTP routes', () => {
     }
   })
 
-  it('resolves an audio.cpp program from an operator-selected folder', async () => {
+  it('lists folders and programs for the audio.cpp program picker', async () => {
     const api = await startServer(fakeService())
     try {
       const executable = process.platform === 'win32' ? 'audiocpp_cli.exe' : 'audiocpp_cli'
       const install = tempDir()
+      mkdirSync(join(install, 'bin'))
       writeFileSync(join(install, executable), 'cli')
-      const locate = async (folder: unknown): Promise<Response> => await fetch(`${api.base}/api/voice-cli/locate-cli`, {
+      const list = async (path: unknown): Promise<Response> => await fetch(`${api.base}/api/voice-cli/picker/files`, {
         method: 'POST',
         headers: { origin: api.base, 'content-type': 'application/json' },
-        body: JSON.stringify({ folder }),
+        body: JSON.stringify({ path }),
       })
-      const found = await locate(install)
-      expect(found.status).toBe(200)
-      expect(await found.json()).toEqual({ ok: true, path: join(install, executable) })
-      const absent = await locate(tempDir())
-      expect(absent.status).toBe(200)
-      expect(await absent.json()).toEqual({ ok: true, path: null })
-      expect((await locate('relative/dir')).status).toBe(400)
-      expect((await locate(42)).status).toBe(400)
+      const response = await list(install)
+      expect(response.status).toBe(200)
+      const body = await response.json() as { ok: boolean; path: string; entries: { name: string; kind: string }[] }
+      expect(body.ok).toBe(true)
+      expect(body.path).toBe(resolve(install))
+      expect(body.entries.some(entry => entry.name === 'bin' && entry.kind === 'directory')).toBe(true)
+      expect(body.entries.some(entry => entry.name === executable && entry.kind === 'file')).toBe(true)
+      expect((await list('relative/dir')).status).toBe(400)
+      expect((await list(42)).status).toBe(400)
+      const anonymous = await fetch(`${api.base}/api/voice-cli/picker/files`, { method: 'POST', body: '{}' })
+      expect(anonymous.status).toBe(403)
     } finally {
       await api.close()
     }
