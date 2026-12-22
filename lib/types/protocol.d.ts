@@ -119,6 +119,15 @@ export interface PickerListing {
     entries: PickerEntry[];
     truncated: boolean;
 }
+/** Result of asking the Host to open its native file dialog for the program. */
+export type NativeProgramPick = {
+    outcome: 'picked';
+    path: string;
+} | {
+    outcome: 'cancelled';
+} | {
+    outcome: 'unavailable';
+};
 export type ConfigSaveRequest = Partial<Record<SettingsKey, string>>;
 export type ConfigSaveResponse = {
     ok: true;

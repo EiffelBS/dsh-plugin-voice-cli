@@ -39,7 +39,7 @@ brew install audio-cpp
 - **Model discovery and selection.** Lists installed, single-file GGUF speech-recognition models from audio.cpp's own `model_specs`, grouped by family, with an automatic choice that prefers small fast multilingual models.
 - **Optional in-app model downloads.** When Python 3 and audio.cpp's `tools/model_manager_v2.py` are present, the settings page can start a model download and show its progress. Downloads use audio.cpp's catalog and package manager, not a copy maintained here.
 - **Setup help inside the plugin.** The plugin's description gives a short version of this guide, and its settings card has a **Before you dictate: install audio.cpp** section with direct links for Windows, macOS, and Linux.
-- **Pick paths instead of copying them.** Both fields have a **Paste path** icon. **Choose program…** opens a file chooser that lists folders and executable files; selecting the audio.cpp executable (`audiocpp_cli.exe` on Windows, `audiocpp_cli` on macOS and Linux) fills in its path. **Browse folder…** on the models field opens DSH's adaptive directory picker (the native folder dialog on a local desktop, or the in-app browser on remote hosts).
+- **Pick paths instead of copying them.** Both fields have a **Paste path** icon. **Choose program…** opens the operating system's native file dialog on a local desktop; selecting the audio.cpp executable (`audiocpp_cli.exe` on Windows, `audiocpp_cli` on macOS and Linux) fills in its path. On remote or headless hosts where the system dialog cannot open, it falls back to an in-app file chooser. **Browse folder…** on the models field opens DSH's adaptive directory picker (the native folder dialog on a local desktop, or the in-app browser on remote hosts).
 - **Every DSH interface language.** English, French, German, Spanish, Portuguese, Russian, Japanese, and Simplified Chinese, following the active DSH language. The installation notice, plugin description, settings, error messages, and shortcut labels are localized.
 
 ## Requirements
@@ -81,7 +81,7 @@ dsh plugin --profile web remove dsh-plugin-voice-cli
 
 1. Install audio.cpp from the [latest release](#install-audiocpp-first) and unpack the complete archive.
 2. Open **Plugins** in the sidebar and select **Voice CLI**.
-3. Under **Voice dictation**, set **audio.cpp program** to the full path of `audiocpp_cli` (for example `C:\tools\audio.cpp\audiocpp_cli.exe`). Click **Choose program…** and select the executable file in the extracted audio.cpp folder, or click the **Paste path** icon to paste a copied path.
+3. Under **Voice dictation**, set **audio.cpp program** to the full path of `audiocpp_cli` (for example `C:\tools\audio.cpp\audiocpp_cli.exe`). Click **Choose program…** and select the executable file in the extracted audio.cpp folder in the system dialog, or click the **Paste path** icon to paste a copied path.
 4. Set **Models folder** to the folder containing your installed models. Use its **Browse folder…** button or **Paste path** icon instead of typing if you prefer. If you leave it empty, the plugin uses the `models` folder beside the executable. A shared model store elsewhere is fine — point the field at its `models` folder.
 5. Keep **Speech model** on **Automatic**, or pick an installed model. **Automatic** prefers Parakeet-TDT, Qwen3-ASR, CrisperWhisper and other small multilingual models when they are installed.
 6. Keep **Compute backend** on **Automatic** to use the fastest device the CLI reports (for example CUDA), or pick a specific backend.
@@ -133,7 +133,7 @@ To change them, open **Plugins → Voice CLI** and select **Open keyboard shortc
 
 ## Configuration reference
 
-**Choose program…** is a dedicated file chooser for the executable: it lists subfolders and executable program files, starts from the folder of the configured program when available, and supports drive selection on Windows plus an editable folder path. **Paste path** reads the clipboard from a click and falls back to a localized keyboard-paste hint if the browser denies clipboard access. Path selections stay in the form until you click **Save settings**.
+**Choose program…** first asks the local Host to open the operating system's native file dialog (Windows `OpenFileDialog`, macOS `choose file`, Linux `zenity` or `kdialog`), starting in the configured program's folder or the user's home folder. It is unavailable on SSH/headless sessions; in that case, or if the native helper cannot start, the plugin opens its in-app fallback chooser, which lists subfolders and executable files with drive selection and an editable folder path. **Paste path** reads the clipboard from a click and falls back to a localized keyboard-paste hint if the browser denies clipboard access. Path selections stay in the form until you click **Save settings**.
 
 | Field | Default | Meaning |
 |---|---|---|

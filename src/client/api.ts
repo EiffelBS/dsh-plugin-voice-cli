@@ -3,6 +3,7 @@ import {
   API_PREFIX,
   isApiError,
   type ConfigSaveRequest,
+  type NativeProgramPick,
   type PickerListing,
   type VoiceCliStatus,
 } from '../protocol.ts'
@@ -82,6 +83,22 @@ export async function listPickerFiles(path: string): Promise<PickerListing> {
     throw failureOf(response, payload)
   }
   return payload as unknown as PickerListing
+}
+
+/** Ask the local Host to open the operating system's native executable picker. */
+export async function pickProgramFile(initialPath: string, title: string): Promise<NativeProgramPick> {
+  const response = await fetchOrThrow(`${API_PREFIX}/picker/native`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ initialPath, title }),
+  })
+  const payload = await payloadOf(response)
+  if (!response.ok || payload?.ok !== true) throw failureOf(response, payload)
+  if (payload.outcome === 'picked' && typeof payload.path === 'string' && payload.path !== '') {
+    return { outcome: 'picked', path: payload.path }
+  }
+  if (payload.outcome === 'cancelled' || payload.outcome === 'unavailable') return { outcome: payload.outcome }
+  throw failureOf(response, payload)
 }
 
 /** Send one 16 kHz mono PCM16 WAV recording and return the transcript. */

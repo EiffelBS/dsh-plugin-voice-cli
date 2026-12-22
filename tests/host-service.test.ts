@@ -14,6 +14,7 @@ import {
   type TranscribeRequest,
 } from '../src/host/cli.ts'
 import { listPickerDirectory } from '../src/host/files.ts'
+import { pickNativeProgramFile } from '../src/host/native-file-picker.ts'
 import { VoiceCliService } from '../src/host/service.ts'
 import { makeVoiceCliRoutes } from '../src/host/routes.ts'
 import type { VoiceCliSettings, VoiceCliStatus } from '../src/protocol.ts'
@@ -342,6 +343,20 @@ describe('audio.cpp program picker listing', () => {
   })
 })
 
+describe('native program file dialog availability', () => {
+  it('reports unavailable in remote sessions without opening a dialog', async () => {
+    const previous = process.env.SSH_CONNECTION
+    process.env.SSH_CONNECTION = '127.0.0.1 50000 127.0.0.1 22'
+    try {
+      expect(await pickNativeProgramFile({ initialPath: 'E:/tools/audio/audiocpp_cli.exe', title: 'Choisir le programme audio.cpp' }))
+        .toEqual({ outcome: 'unavailable' })
+    } finally {
+      if (previous === undefined) delete process.env.SSH_CONNECTION
+      else process.env.SSH_CONNECTION = previous
+    }
+  })
+})
+
 describe('Voice CLI HTTP routes', () => {
   function statusFixture(): VoiceCliStatus {
     return {
@@ -441,6 +456,29 @@ describe('Voice CLI HTTP routes', () => {
       const anonymous = await fetch(`${api.base}/api/voice-cli/picker/files`, { method: 'POST', body: '{}' })
       expect(anonymous.status).toBe(403)
     } finally {
+      await api.close()
+    }
+  })
+
+  it('reports an unavailable native dialog for picker requests in remote sessions', async () => {
+    const api = await startServer(fakeService())
+    const previous = process.env.SSH_CONNECTION
+    process.env.SSH_CONNECTION = '127.0.0.1 50000 127.0.0.1 22'
+    try {
+      const native = async (body: unknown): Promise<Response> => await fetch(`${api.base}/api/voice-cli/picker/native`, {
+        method: 'POST',
+        headers: { origin: api.base, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const unavailable = await native({ initialPath: 'E:/tools/audio/audiocpp_cli.exe', title: 'Choisir le programme audio.cpp' })
+      expect(unavailable.status).toBe(200)
+      expect(await unavailable.json()).toEqual({ ok: true, outcome: 'unavailable' })
+      expect((await native({ title: 42 })).status).toBe(400)
+      expect((await native({ title: 'x'.repeat(201) })).status).toBe(400)
+      expect((await native({ initialPath: 'x'.repeat(10000) })).status).toBe(413)
+    } finally {
+      if (previous === undefined) delete process.env.SSH_CONNECTION
+      else process.env.SSH_CONNECTION = previous
       await api.close()
     }
   })

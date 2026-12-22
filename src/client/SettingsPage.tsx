@@ -11,7 +11,7 @@ import {
   type VoiceCliSettings,
   type VoiceCliStatus,
 } from '../protocol.ts'
-import { cancelDownload, failureCode, fetchStatus, saveSettings, startDownload } from './api.ts'
+import { cancelDownload, failureCode, fetchStatus, pickProgramFile, saveSettings, startDownload } from './api.ts'
 import { FileIcon, FolderIcon, PasteIcon } from './icons.tsx'
 import { AUDIO_CPP_LATEST_RELEASE_URL } from './links.ts'
 import { ProgramPicker } from './ProgramPicker.tsx'
@@ -131,6 +131,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const [shortcutOpenFailed, setShortcutOpenFailed] = useState(false)
   const [pathNotice, setPathNotice] = useState<PathNotice | null>(null)
   const [programPickerOpen, setProgramPickerOpen] = useState(false)
+  const [programPickerBusy, setProgramPickerBusy] = useState(false)
   const [browseTarget, setBrowseTarget] = useState<'modelsRoot' | null>(null)
   const [downloadId, setDownloadId] = useState('')
   const [downloadBusy, setDownloadBusy] = useState(false)
@@ -406,6 +407,24 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
     setBrowseTarget('modelsRoot')
   }
 
+  const chooseProgram = (): void => {
+    if (!canEdit || programPickerBusy || draft === null) return
+    setPathNotice(null)
+    setProgramPickerBusy(true)
+    void pickProgramFile(draft.cliPath, t('filePicker.title')).then((result) => {
+      if (result.outcome === 'picked') {
+        updateField('cliPath', result.path)
+        setProgramPickerOpen(false)
+      } else if (result.outcome === 'unavailable') {
+        setProgramPickerOpen(true)
+      }
+    }).catch(() => {
+      setProgramPickerOpen(true)
+    }).finally(() => {
+      setProgramPickerBusy(false)
+    })
+  }
+
   const handlePicked = (path: string): void => {
     if (browseTarget === null) return
     setBrowseTarget(null)
@@ -493,8 +512,9 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                 <button
                   type="button"
                   className="vc-secondary vc-browseButton"
-                  onClick={() => { setPathNotice(null); setProgramPickerOpen(true) }}
-                  disabled={lockedForEdit}
+                  onClick={chooseProgram}
+                  disabled={lockedForEdit || programPickerBusy}
+                  aria-busy={programPickerBusy}
                 >
                   <FileIcon size={15} />
                   {t('settings.chooseProgram')}

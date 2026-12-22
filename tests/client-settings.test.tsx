@@ -10,6 +10,7 @@ const apiMocks = vi.hoisted(() => ({
   startDownload: vi.fn(),
   cancelDownload: vi.fn(),
   listPickerFiles: vi.fn(),
+  pickProgramFile: vi.fn(),
 }))
 
 vi.mock('../src/client/api.ts', async (importOriginal) => {
@@ -21,6 +22,7 @@ vi.mock('../src/client/api.ts', async (importOriginal) => {
     startDownload: apiMocks.startDownload,
     cancelDownload: apiMocks.cancelDownload,
     listPickerFiles: apiMocks.listPickerFiles,
+    pickProgramFile: apiMocks.pickProgramFile,
   }
 })
 
@@ -104,6 +106,7 @@ beforeEach(() => {
   apiMocks.startDownload.mockReset().mockResolvedValue(undefined)
   apiMocks.cancelDownload.mockReset().mockResolvedValue(true)
   apiMocks.listPickerFiles.mockReset()
+  apiMocks.pickProgramFile.mockReset().mockResolvedValue({ outcome: 'unavailable' })
 })
 
 afterEach(() => {
@@ -206,6 +209,30 @@ describe('SettingsPage', () => {
     fireEvent.click(choose)
     await waitFor(() => expect(screen.queryByRole('dialog', { name: en['filePicker.title'] })).toBeNull())
     expect((screen.getByLabelText(en['settings.cliLabel']) as HTMLInputElement).value).toBe('E:/tools/audio/bin/audiocpp_cli.exe')
+  })
+
+  it('uses the native system file dialog first and fills the picked executable', async () => {
+    apiMocks.pickProgramFile.mockResolvedValueOnce({ outcome: 'picked', path: 'E:/native/audiocpp_cli.exe' })
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    fireEvent.click(screen.getByRole('button', { name: en['settings.chooseProgram'] }))
+    expect(apiMocks.pickProgramFile).toHaveBeenCalledWith('E:/tools/audio/audiocpp_cli.exe', en['filePicker.title'])
+    await waitFor(() => expect((screen.getByLabelText(en['settings.cliLabel']) as HTMLInputElement).value).toBe('E:/native/audiocpp_cli.exe'))
+    expect(screen.queryByRole('dialog', { name: en['filePicker.title'] })).toBeNull()
+    expect(apiMocks.listPickerFiles).not.toHaveBeenCalled()
+  })
+
+  it('leaves the field unchanged when the native file dialog is cancelled', async () => {
+    apiMocks.pickProgramFile.mockResolvedValueOnce({ outcome: 'cancelled' })
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    const choose = screen.getByRole('button', { name: en['settings.chooseProgram'] }) as HTMLButtonElement
+    fireEvent.click(choose)
+    expect(apiMocks.pickProgramFile).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(choose.disabled).toBe(false))
+    expect((screen.getByLabelText(en['settings.cliLabel']) as HTMLInputElement).value).toBe('E:/tools/audio/audiocpp_cli.exe')
+    expect(screen.queryByRole('dialog', { name: en['filePicker.title'] })).toBeNull()
+    expect(apiMocks.listPickerFiles).not.toHaveBeenCalled()
   })
 
   it('shows a localized load error in the program chooser and retries', async () => {

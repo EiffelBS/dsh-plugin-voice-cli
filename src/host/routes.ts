@@ -13,6 +13,7 @@ import { VoiceCliError } from './errors.ts'
 import { listPickerDirectory } from './files.ts'
 import { isTrustedLocalRequest } from './guard.ts'
 import { BodyTooLargeError, readJsonBody, readRequestBody, writeApiError, writeJson } from './http.ts'
+import { pickNativeProgramFile } from './native-file-picker.ts'
 import type { VoiceCliService } from './service.ts'
 
 /** Minimal route shape accepted by the DSH WebServer register() call. */
@@ -141,6 +142,28 @@ export function makeVoiceCliRoutes(service: VoiceCliService, saveSettings: SaveS
       } catch {
         writeApiError(res, 400, 'invalid-request')
       }
+    }),
+
+    route('/picker/native', async (req, res) => {
+      if (!guard(req, res)) return
+      if (req.method !== 'POST') return methodNotAllowed(res, 'POST')
+      let input: unknown
+      try {
+        input = await readJsonBody(req, 4096)
+      } catch (error) {
+        if (error instanceof BodyTooLargeError) return writeApiError(res, 413, 'request-too-large')
+        return writeApiError(res, 400, 'invalid-request')
+      }
+      if (typeof input !== 'object' || input === null || Array.isArray(input)) return writeApiError(res, 400, 'invalid-request')
+      const rawInitial = (input as { initialPath?: unknown }).initialPath
+      const rawTitle = (input as { title?: unknown }).title
+      const initialPath = rawInitial === undefined ? '' : typeof rawInitial === 'string' ? rawInitial.trim() : null
+      const title = rawTitle === undefined ? '' : typeof rawTitle === 'string' ? rawTitle.trim() : null
+      if (initialPath === null || title === null || initialPath.length > MAX_PATH_LENGTH || title.length > 200) {
+        return writeApiError(res, 400, 'invalid-request')
+      }
+      const result = await pickNativeProgramFile({ initialPath, title })
+      writeJson(res, 200, { ok: true, ...result })
     }),
 
     route('/transcribe', async (req, res) => {
