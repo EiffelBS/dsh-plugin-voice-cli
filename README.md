@@ -6,6 +6,29 @@ The plugin adds a microphone button to the chat composer. Record a sentence, sto
 
 ![Voice CLI adds a microphone button to the composer and a settings card to the Plugins page](docs/preview.svg)
 
+## Install audio.cpp first
+
+Voice CLI is the bridge between DSH and [audio.cpp](https://github.com/0xShug0/audio.cpp); it does **not** include audio.cpp, `audiocpp_cli`, the model catalog, or any speech model. Install audio.cpp before setting up the plugin.
+
+**[Download the latest audio.cpp release](https://github.com/0xShug0/audio.cpp/releases/latest)** and choose the official archive for your platform. At the time of writing the latest release is [v0.9.9](https://github.com/0xShug0/audio.cpp/releases/tag/v0.9.9); the direct links below open its packages:
+
+| Platform | Recommended package for v0.9.9 | Direct download |
+|---|---|---|
+| Windows x64 | CPU portable build; NVIDIA CUDA, Vulkan, and experimental ROCm builds are on the same release page | [audio-v0.9.9-bin-windows-x64-cpu-portable.zip](https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-bin-windows-x64-cpu-portable.zip) |
+| macOS (Apple silicon) | Metal build | [audio-v0.9.9-bin-macos-arm64-metal.tar.gz](https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-bin-macos-arm64-metal.tar.gz) |
+| macOS (Intel) | CPU build | [audio-v0.9.9-bin-macos-x64-cpu.tar.gz](https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-bin-macos-x64-cpu.tar.gz) |
+| Linux x64 (Ubuntu) | CPU portable build; Vulkan builds are on the same release page | [audio-v0.9.9-bin-ubuntu-x64-cpu-portable.tar.gz](https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-bin-ubuntu-x64-cpu-portable.tar.gz) |
+
+Those direct links are pinned to v0.9.9. When upstream publishes a newer release, use the **latest release** link above and pick the equivalent archive (`windows-x64`, `macos-arm64` or `macos-x64`, `ubuntu-x64`) from its Assets list. Windows CUDA packages need the matching `cudart` archive from the same release extracted beside the binaries. On macOS, upstream also provides a Homebrew tap:
+
+```sh
+brew tap 0xShug0/audio-cpp
+brew trust 0xShug0/audio-cpp
+brew install audio-cpp
+```
+
+**Unpack the whole archive.** The release contains `audiocpp_cli.exe` on Windows (or `audiocpp_cli` on macOS and Linux), the `model_specs` catalog, and the `tools` folder with `model_manager_v2.py`. The plugin expects `model_specs` beside the program and uses `tools/model_manager_v2.py` for optional in-app downloads, so keep those folders in place. Voice CLI was tested with audio.cpp 0.9.7; v0.9.9 is the current upstream release at the time of writing.
+
 ## Features
 
 - **Push-to-talk dictation in the composer.** Click the microphone, speak, click Stop. The transcript lands at the cursor position when you started recording.
@@ -15,12 +38,13 @@ The plugin adds a microphone button to the chat composer. Record a sentence, sto
 - **Local recognition through audio.cpp.** Uses the `audiocpp_cli` executable you already have and the speech-recognition models installed in your models folder. No cloud transcription provider is involved.
 - **Model discovery and selection.** Lists installed, single-file GGUF speech-recognition models from audio.cpp's own `model_specs`, grouped by family, with an automatic choice that prefers small fast multilingual models.
 - **Optional in-app model downloads.** When Python 3 and audio.cpp's `tools/model_manager_v2.py` are present, the settings page can start a model download and show its progress. Downloads use audio.cpp's catalog and package manager, not a copy maintained here.
-- **Bilingual interface.** English and French UI, following the active DSH language.
+- **Setup help inside the plugin.** The plugin's description gives a short version of this guide, and its settings card has a **Before you dictate: install audio.cpp** section with direct links for Windows, macOS, and Linux.
+- **Every DSH interface language.** English, French, German, Spanish, Portuguese, Russian, Japanese, and Simplified Chinese, following the active DSH language. The installation notice, plugin description, settings, error messages, and shortcut labels are localized.
 
 ## Requirements
 
 - DeepSeek Harness with the Web GUI. Developed and tested against DSH `0.3.0-rc.4`.
-- An audio.cpp release with `audiocpp_cli` (tested with audio.cpp `0.9.7`) and the matching `model_specs` folder.
+- An installed audio.cpp release with `audiocpp_cli` (tested with audio.cpp `0.9.7`; see [Install audio.cpp first](#install-audiocpp-first)), its `model_specs` folder, and its `tools` folder for downloads.
 - At least one installed audio.cpp speech-recognition model that is packaged as a single GGUF file. Packages that need several files or safetensors shards are not listed as compatible.
 - For in-app downloads only: Python 3 and `tools/model_manager_v2.py`, both included in audio.cpp's full releases.
 
@@ -54,13 +78,14 @@ dsh plugin --profile web remove dsh-plugin-voice-cli
 
 ## Setup
 
-1. Open **Plugins** in the sidebar and select **Voice CLI**.
-2. Under **Voice dictation**, set **audio.cpp program** to the full path of `audiocpp_cli` (for example `C:\tools\audio.cpp\audiocpp_cli.exe`).
-3. Set **Models folder** to the folder containing your installed models. If you leave it empty, the plugin uses the `models` folder beside the executable. A shared model store elsewhere is fine — point the field at its `models` folder.
-4. Keep **Speech model** on **Automatic**, or pick an installed model. **Automatic** prefers Parakeet-TDT, Qwen3-ASR, CrisperWhisper and other small multilingual models when they are installed.
-5. Keep **Compute backend** on **Automatic** to use the fastest device the CLI reports (for example CUDA), or pick a specific backend.
-6. Choose a **Language** if the selected model accepts a language hint; otherwise the model detects it automatically.
-7. Click **Save settings**. The status line changes to **Ready to dictate from the chat composer**, and the CLI version is shown beside the path field.
+1. Install audio.cpp from the [latest release](#install-audiocpp-first) and unpack the complete archive.
+2. Open **Plugins** in the sidebar and select **Voice CLI**.
+3. Under **Voice dictation**, set **audio.cpp program** to the full path of `audiocpp_cli` (for example `C:\tools\audio.cpp\audiocpp_cli.exe`).
+4. Set **Models folder** to the folder containing your installed models. If you leave it empty, the plugin uses the `models` folder beside the executable. A shared model store elsewhere is fine — point the field at its `models` folder.
+5. Keep **Speech model** on **Automatic**, or pick an installed model. **Automatic** prefers Parakeet-TDT, Qwen3-ASR, CrisperWhisper and other small multilingual models when they are installed.
+6. Keep **Compute backend** on **Automatic** to use the fastest device the CLI reports (for example CUDA), or pick a specific backend.
+7. Choose a **Language** if the selected model accepts a language hint; otherwise the model detects it automatically.
+8. Click **Save settings**. The status line changes to **Ready to dictate from the chat composer**, and the CLI version is shown beside the path field.
 
 If you prefer editing the profile configuration directly, the same settings are stored in the plugin's entry under the `voice-cli` row. Changes made through the page are saved in the active profile with DSH's configuration editor.
 

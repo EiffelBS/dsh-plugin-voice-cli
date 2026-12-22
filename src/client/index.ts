@@ -6,7 +6,7 @@
  * so the shell owns layout, theme and lifecycle.
  */
 import { PACKAGE_NAME } from '../protocol.ts'
-import { en, fr, NS } from './locales.ts'
+import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { SettingsPage } from './SettingsPage.tsx'
 import { registerVoiceShortcuts, type ShortcutsServiceLike } from './shortcuts.ts'
 import { VoiceButton } from './VoiceButton.tsx'
@@ -39,7 +39,7 @@ function activeLocale(ctx: ClientContext): string {
 
 /** Register locale dictionaries, the composer microphone button, and the settings card. */
 export function apply(ctx: ClientContext): void {
-  ctx.effect(() => ctx.locale.register(NS, { en, fr }), 'voice-cli: locale dictionaries')
+  ctx.effect(() => ctx.locale.register(NS, { en, fr, de, es, ja, pt, ru, zh }), 'voice-cli: locale dictionaries')
   const labelFor = (key: string): string => {
     try {
       const bound = ctx.locale.bind?.(NS)

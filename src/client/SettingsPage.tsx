@@ -12,6 +12,7 @@ import {
   type VoiceCliStatus,
 } from '../protocol.ts'
 import { cancelDownload, failureCode, fetchStatus, saveSettings, startDownload } from './api.ts'
+import { AUDIO_CPP_LATEST_RELEASE_URL } from './links.ts'
 import { CLIENT_CSS } from './styles.ts'
 import type { Translate } from './VoiceButton.tsx'
 
@@ -336,6 +337,26 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
           <p className="vc-settingsIntro">{t('settings.intro')}</p>
           <p className="vc-help">{t('settings.shortcutHint')}</p>
         </div>
+
+        <section className="vc-install" aria-label={t('install.title')}>
+          <h4 className="vc-installTitle">{t('install.title')}</h4>
+          <p className="vc-installBody">{t('install.body')}</p>
+          <div className="vc-installLinks">
+            <a className="vc-platformLink" href={AUDIO_CPP_LATEST_RELEASE_URL} target="_blank" rel="noopener noreferrer">
+              {t('install.windows')}
+              <span aria-hidden="true">↗</span>
+            </a>
+            <a className="vc-platformLink" href={AUDIO_CPP_LATEST_RELEASE_URL} target="_blank" rel="noopener noreferrer">
+              {t('install.macos')}
+              <span aria-hidden="true">↗</span>
+            </a>
+            <a className="vc-platformLink" href={AUDIO_CPP_LATEST_RELEASE_URL} target="_blank" rel="noopener noreferrer">
+              {t('install.linux')}
+              <span aria-hidden="true">↗</span>
+            </a>
+          </div>
+          <p className="vc-help">{t('install.hint')}</p>
+        </section>
 
         <div className="vc-banner" data-tone={status.ready ? 'ok' : undefined} role="status">
           <span className="vc-bannerDot" aria-hidden="true" />

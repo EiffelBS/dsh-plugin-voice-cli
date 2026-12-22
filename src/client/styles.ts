@@ -37,6 +37,13 @@ export const CLIENT_CSS = `
 .vc-settingsHead { display: flex; flex-direction: column; gap: 4px; }
 .vc-settingsTitle { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--dsw-alias-label-primary); }
 .vc-settingsIntro { margin: 0; max-width: 68ch; color: var(--dsw-alias-label-secondary); }
+.vc-install { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 0.5px solid var(--dsw-alias-border-l1); border-left: 3px solid var(--dsw-alias-state-business-primary); border-radius: 10px; background: var(--dsw-alias-bg-layer-2); }
+.vc-installTitle { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--dsw-alias-label-primary); }
+.vc-installBody { margin: 0; max-width: 72ch; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary); }
+.vc-installLinks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.vc-platformLink { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-link); font-size: 12px; font-weight: 500; line-height: 1.35; text-decoration: none; transition: background-color .15s ease; }
+.vc-platformLink:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.vc-platformLink:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
 .vc-banner { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 10px; background: var(--dsw-alias-bg-layer-2); font-size: 12px; line-height: 1.45; color: var(--dsw-alias-label-secondary); }
 .vc-bannerDot { width: 8px; height: 8px; margin-top: 4px; flex: none; border-radius: 50%; background: var(--dsw-alias-state-warn-primary); }
 .vc-banner[data-tone="ok"] .vc-bannerDot { background: var(--dsw-alias-state-success-primary); }
@@ -82,5 +89,6 @@ export const CLIENT_CSS = `
   .vc-dot, .vc-spinner, .vc-progressBar[data-indeterminate="true"] { animation: none; }
   .vc-progressBar { transition: none; }
   .vc-trigger, .vc-round, .vc-primary, .vc-secondary, .vc-ghost { transition: none; }
+  .vc-platformLink { transition: none; }
 }
 `

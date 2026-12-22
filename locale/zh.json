@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Voice CLI",
+    "detail": "docs/DETAIL.zh.md",
+    "description": "基于 audio.cpp 的 DSH 聊天草稿本地语音听写。audio.cpp 不随插件提供：请先前往 https://github.com/0xShug0/audio.cpp/releases/latest 下载并安装适用于 Windows、macOS 或 Linux 的版本。然后打开“插件 → Voice CLI”，选择 audiocpp_cli 和模型文件夹，并点击聊天输入框中的麦克风。停止录音后，转写内容会插入草稿供你检查；只有点击“发送”才会真正发送，音频始终留在你的电脑上。你可以用快捷键开始或停止听写，并撤销上一次转写。仅支持单文件 GGUF 语音模型。"
+  }
+}

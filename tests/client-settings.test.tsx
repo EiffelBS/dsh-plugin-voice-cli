@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelView, VoiceCliStatus } from '../src/protocol.ts'
 import { en } from '../src/client/locales.ts'
@@ -91,6 +91,26 @@ afterEach(() => {
 })
 
 describe('SettingsPage', () => {
+  it('shows the audio.cpp installation guide with latest-release links for every platform', async () => {
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    const guide = screen.getByRole('region', { name: en['install.title'] })
+    expect(within(guide).getByText(en['install.title'])).toBeTruthy()
+    expect(within(guide).getByText(en['install.body'])).toBeTruthy()
+    expect(within(guide).getByText(en['install.hint'])).toBeTruthy()
+    const links = within(guide).getAllByRole('link') as HTMLAnchorElement[]
+    expect(links.map(link => link.textContent?.replace('↗', '').trim())).toEqual([
+      en['install.windows'],
+      en['install.macos'],
+      en['install.linux'],
+    ])
+    for (const link of links) {
+      expect(link.href).toBe('https://github.com/0xShug0/audio.cpp/releases/latest')
+      expect(link.target).toBe('_blank')
+      expect(link.rel).toBe('noopener noreferrer')
+    }
+  })
+
   it('renders the configured values, automatic model, backend, and no-language note', async () => {
     renderPage()
     const cli = await screen.findByLabelText(en['settings.cliLabel']) as HTMLInputElement

@@ -16,6 +16,12 @@ export declare const en: {
     readonly undoDone: "Last transcription undone.";
     readonly undoFailed: "Could not undo the last transcription.";
     readonly undoUnavailable: "There is no transcription to undo.";
+    readonly 'install.title': "Before you dictate: install audio.cpp";
+    readonly 'install.body': "Voice CLI uses audio.cpp for local speech recognition. audio.cpp and its speech models are not included: download the latest official release, unpack the whole archive, and keep its folders beside the program.";
+    readonly 'install.windows': "Download for Windows";
+    readonly 'install.macos': "Download for macOS";
+    readonly 'install.linux': "Download for Linux";
+    readonly 'install.hint': "Choose the archive for your system: Windows x64, macOS Apple silicon or Intel, or Linux x64. CUDA builds also need their matching runtime archive.";
     readonly setupChecking: "Checking voice setup…";
     readonly setupNeeded: "Voice dictation needs a quick setup. Choose the audio.cpp program and an installed speech model in the plugin settings.";
     readonly setupManual: "Open the Plugins page and choose Voice CLI to finish setup.";
@@ -103,3 +109,9 @@ export declare const en: {
 };
 export type VoiceCliKey = keyof typeof en;
 export declare const fr: Record<VoiceCliKey, string>;
+export { de } from './translations/de.ts';
+export { es } from './translations/es.ts';
+export { ja } from './translations/ja.ts';
+export { pt } from './translations/pt.ts';
+export { ru } from './translations/ru.ts';
+export { zh } from './translations/zh.ts';

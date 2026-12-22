@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Voice CLI",
+    "detail": "docs/DETAIL.pt.md",
+    "description": "Ditado local por microfone para o rascunho do chat do DSH, com audio.cpp. O audio.cpp não está incluído: instale-o primeiro para Windows, macOS ou Linux em https://github.com/0xShug0/audio.cpp/releases/latest. Depois abra Plugins → Voice CLI, selecione o audiocpp_cli e sua pasta de modelos e clique no microfone da caixa de mensagem. Pare a gravação para inserir a transcrição no rascunho e revisá-la; nada é enviado até você clicar em Enviar, e o áudio permanece no seu computador. Atalhos iniciam ou param o ditado e desfazem a última transcrição. Somente modelos de fala GGUF de arquivo único são compatíveis."
+  }
+}

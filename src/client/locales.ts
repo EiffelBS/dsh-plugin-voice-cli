@@ -18,6 +18,12 @@ export const en = {
   undoDone: 'Last transcription undone.',
   undoFailed: 'Could not undo the last transcription.',
   undoUnavailable: 'There is no transcription to undo.',
+  'install.title': 'Before you dictate: install audio.cpp',
+  'install.body': 'Voice CLI uses audio.cpp for local speech recognition. audio.cpp and its speech models are not included: download the latest official release, unpack the whole archive, and keep its folders beside the program.',
+  'install.windows': 'Download for Windows',
+  'install.macos': 'Download for macOS',
+  'install.linux': 'Download for Linux',
+  'install.hint': 'Choose the archive for your system: Windows x64, macOS Apple silicon or Intel, or Linux x64. CUDA builds also need their matching runtime archive.',
   setupChecking: 'Checking voice setup…',
   setupNeeded: 'Voice dictation needs a quick setup. Choose the audio.cpp program and an installed speech model in the plugin settings.',
   setupManual: 'Open the Plugins page and choose Voice CLI to finish setup.',
@@ -123,6 +129,12 @@ export const fr: Record<VoiceCliKey, string> = {
   undoDone: 'Dernière transcription annulée.',
   undoFailed: 'Impossible d’annuler la dernière transcription.',
   undoUnavailable: 'Aucune transcription à annuler.',
+  'install.title': 'Avant de dicter : installez audio.cpp',
+  'install.body': 'Voice CLI utilise audio.cpp pour reconnaître la parole localement. audio.cpp et ses modèles vocaux ne sont pas inclus : téléchargez la dernière version officielle, décompressez toute l’archive et conservez ses dossiers à côté du programme.',
+  'install.windows': 'Télécharger pour Windows',
+  'install.macos': 'Télécharger pour macOS',
+  'install.linux': 'Télécharger pour Linux',
+  'install.hint': 'Choisissez l’archive adaptée à votre système : Windows x64, macOS Apple silicon ou Intel, ou Linux x64. Les versions CUDA nécessitent aussi l’archive d’exécution (cudart) correspondante.',
   setupChecking: 'Vérification de la configuration vocale…',
   setupNeeded: 'La dictée vocale doit être configurée. Choisissez le programme audio.cpp et un modèle vocal installé dans les réglages du plugin.',
   setupManual: 'Ouvrez la page Plugins et choisissez Voice CLI pour terminer la configuration.',
@@ -209,3 +221,10 @@ export const fr: Record<VoiceCliKey, string> = {
   'shortcut.dictate': 'Voice CLI : démarrer ou arrêter la dictée',
   'shortcut.undo': 'Voice CLI : annuler la dernière transcription',
 }
+
+export { de } from './translations/de.ts'
+export { es } from './translations/es.ts'
+export { ja } from './translations/ja.ts'
+export { pt } from './translations/pt.ts'
+export { ru } from './translations/ru.ts'
+export { zh } from './translations/zh.ts'

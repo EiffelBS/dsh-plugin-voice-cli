@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Voice CLI",
+    "detail": "docs/DETAIL.ja.md",
+    "description": "DSH のチャット入力欄で使えるローカル音声入力。audio.cpp を利用します。audio.cpp は同梱されていません。先に Windows、macOS、Linux 向けの最新版を https://github.com/0xShug0/audio.cpp/releases/latest からインストールしてください。次に「プラグイン → Voice CLI」を開き、audiocpp_cli とモデルフォルダーを選択して、チャット入力欄のマイクをクリックします。録音を停止すると認識結果が下書きに挿入されるので、確認してから送信してください。音声はこのコンピューター内で処理されます。ショートカットで音声入力の開始／停止と最後の文字起こしの取り消しができます。単一ファイルの GGUF 音声モデルのみ対応しています。"
+  }
+}
