@@ -32,11 +32,20 @@ export interface Catalog {
     downloads: ModelView[];
 }
 /**
- * Find the model_specs directory for an audio.cpp installation.
- * The release keeps it beside the executable; a shared model store sometimes
- * keeps a sibling copy one level above the models folder.
+ * Find the model_specs directory from the folder beside the program.
+ * A portable release keeps it there; a Homebrew install keeps it in the
+ * keg's `libexec` folder, reached through the `opt` link, the Cellar, or
+ * the exec wrapper target (see install-layout.ts). A shared model store
+ * sometimes keeps a sibling copy one level above the models folder.
  */
 export declare function findSpecsDir(cliDir: string, modelsRoot: string): string | undefined;
+/**
+ * Find the model_specs directory for a configured program path, following
+ * symlinks and Homebrew exec wrappers to the real installation folder
+ * before falling back to the legacy beside-the-program and model-store
+ * locations.
+ */
+export declare function findSpecsDirForCli(cliPath: string, modelsRoot: string): string | undefined;
 /** Parse one family spec into compatible packages. Exported for unit tests. */
 export declare function parseSpec(raw: unknown): SpecFamily | undefined;
 /** Read all specs in a directory, ignoring malformed entries. */

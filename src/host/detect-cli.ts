@@ -49,6 +49,7 @@ export function commonCliDirs(homeDir: string): string[] {
   return [
     '/opt/homebrew/bin',
     '/usr/local/bin',
+    '/home/linuxbrew/.linuxbrew/bin',
     posix.join(homeDir, '.local', 'bin'),
   ]
 }

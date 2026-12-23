@@ -10,6 +10,7 @@ import { statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import type { DownloadView, ManagerView } from '../protocol.ts'
 import { captureCommand } from './cli.ts'
+import { installFileCandidates } from './install-layout.ts'
 
 export interface PythonResolution {
   python: string
@@ -47,10 +48,19 @@ export async function resolvePython(requested: string): Promise<PythonResolution
   return undefined
 }
 
-/** Absolute manager script path for the current settings. */
+/**
+ * Absolute manager script path for the current settings. Without an
+ * explicit setting, the first `tools/model_manager_v2.py` found under any
+ * install root wins (portable folder, Homebrew `libexec`, or keg); when
+ * none exists yet, the legacy beside-the-program path is returned so the
+ * probe can report the manager as missing.
+ */
 export function resolveManagerScript(settingsManagerPath: string, cliPath: string): string {
   if (settingsManagerPath !== '') return resolve(settingsManagerPath)
   if (cliPath === '') return ''
+  for (const candidate of installFileCandidates(cliPath, [['tools', 'model_manager_v2.py']])) {
+    if (isFile(candidate)) return resolve(candidate)
+  }
   return resolve(join(dirname(resolve(cliPath)), 'tools', 'model_manager_v2.py'))
 }
 
@@ -63,14 +73,25 @@ function isFile(path: string): boolean {
 }
 
 /**
+ * Ordered native-manager candidates for one program path: beside the
+ * program first, then in `tools/`, then in a `bin/` folder under any
+ * install root (the Homebrew keg layout), following symlinks and exec
+ * wrappers. Exported for tests; existence is not checked here.
+ */
+export function nativeManagerCandidates(cliPath: string, platform: string = process.platform): string[] {
+  if (cliPath === '') return []
+  const name = nativeManagerFileName(platform)
+  return installFileCandidates(cliPath, [[name], ['tools', name], ['bin', name]], { platform: platform as NodeJS.Platform })
+}
+
+/**
  * Locate the native `audiocpp_model_manager` beside the CLI first, then in
- * the release's `tools/` folder. Returns undefined when neither exists.
+ * the release's `tools/` folder, then under any other install root (for
+ * example a Homebrew keg's `libexec/bin`). Returns undefined when no
+ * candidate exists.
  */
 export function resolveNativeManager(cliPath: string, platform: string = process.platform): string | undefined {
-  if (cliPath === '') return undefined
-  const cliDir = dirname(resolve(cliPath))
-  const name = nativeManagerFileName(platform)
-  for (const candidate of [join(cliDir, name), join(cliDir, 'tools', name)]) {
+  for (const candidate of nativeManagerCandidates(cliPath, platform)) {
     if (isFile(candidate)) return resolve(candidate)
   }
   return undefined

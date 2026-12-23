@@ -30,6 +30,7 @@ import {
   type TranscribeRequest,
 } from './cli.ts'
 import { detectCli, type DetectedCli } from './detect-cli.ts'
+import { defaultModelsRootForCli } from './install-layout.ts'
 import {
   DownloadManager,
   probeManager,
@@ -65,7 +66,7 @@ export interface VoiceCliServiceOptions {
 function effectiveModelsRoot(settings: VoiceCliSettings): string {
   if (settings.modelsRoot !== '') return resolve(settings.modelsRoot)
   if (settings.cliPath === '') return ''
-  return join(dirname(resolve(settings.cliPath)), 'models')
+  return defaultModelsRootForCli(settings.cliPath)
 }
 
 function managerInfoToView(manager: ManagerInfo): ManagerView {

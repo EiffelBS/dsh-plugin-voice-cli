@@ -29,6 +29,8 @@ brew install audio-cpp
 
 **Unpack the whole archive.** The release contains `audiocpp_cli.exe` on Windows (or `audiocpp_cli` on macOS and Linux), the `model_specs` catalog, and the `tools` folder with `model_manager_v2.py`. The plugin expects `model_specs` beside the program and uses the native `audiocpp_model_manager` program for optional in-app downloads when the release ships it beside the CLI (or in `tools/`), falling back to `tools/model_manager_v2.py` otherwise, so keep those folders in place. Note that the v0.9.9 Windows and Linux archives checked at the time of writing do not include the native program yet, so those installs use the Python manager. Voice CLI was tested with audio.cpp 0.9.7; v0.9.9 is the current upstream release at the time of writing.
 
+**Homebrew installs are resolved inside the keg.** `brew install audio-cpp` does not keep `model_specs` and `tools` beside the `audiocpp_cli` command in `<prefix>/bin`: the real programs live in the keg's `libexec/bin`, the catalog and manager in that same `libexec` folder, and `<prefix>/bin/audiocpp_cli` is a small wrapper that launches them. The plugin follows the wrapper, the `<prefix>/opt/audio-cpp` link, and the installed kegs under `<prefix>/Cellar/audio-cpp/`, so keep the program path pointing at `<prefix>/bin/audiocpp_cli` — that path survives `brew upgrade`, while a path copied from inside the Cellar names one versioned keg. With no models folder configured, a Homebrew install uses `<prefix>/var/audio-cpp/models`, the folder the formula points its own tools at, so downloaded models also survive upgrades. Portable archives are unaffected: their own folder is always checked first.
+
 ## Features
 
 - **Push-to-talk dictation in the composer.** Click the microphone, speak, click Stop. The transcript lands at the cursor position when you started recording.
@@ -40,13 +42,14 @@ brew install audio-cpp
 - **Optional in-app model downloads.** When audio.cpp's native model manager is present beside the program, the settings page can start a model download and show its progress — no Python needed. Installations without the native manager keep working through Python 3 and `tools/model_manager_v2.py`. Downloads use audio.cpp's catalog and package manager, not a copy maintained here.
 - **Setup help inside the plugin.** The plugin's description gives a short version of this guide, and its settings card has a **Before you dictate: install audio.cpp** section with direct links for Windows, macOS, and Linux.
 - **Pick paths instead of copying them.** Both fields have a **Paste path** icon. **Choose program…** opens the operating system's native file dialog on a local desktop; selecting the audio.cpp executable (`audiocpp_cli.exe` on Windows, `audiocpp_cli` on macOS and Linux) fills in its path. On remote or headless hosts where the system dialog cannot open, it falls back to an in-app file chooser. **Browse folder…** on the models field opens DSH's adaptive directory picker (the native folder dialog on a local desktop, or the in-app browser on remote hosts).
-- **Automatic program detection.** While the program field is empty, the Host looks for `audiocpp_cli` in its own `PATH` first, then in the usual install folders (`/opt/homebrew/bin`, `/usr/local/bin`, and `~/.local/bin` on macOS and Linux). The first candidate that answers `--version` as audio.cpp fills the field — editable as usual, applied when you save. **Detect automatically** repeats the search on demand. Windows releases are portable archives that can be unpacked anywhere, so on Windows the search uses `PATH` only. Detection reflects the running Host's environment: on Windows the Host service's `PATH` can differ from your terminal's.
+- **Automatic program detection.** While the program field is empty, the Host looks for `audiocpp_cli` in its own `PATH` first, then in the usual install folders (`/opt/homebrew/bin`, `/usr/local/bin`, `/home/linuxbrew/.linuxbrew/bin`, and `~/.local/bin` on macOS and Linux). The first candidate that answers `--version` as audio.cpp fills the field — editable as usual, applied when you save. **Detect automatically** repeats the search on demand. Windows releases are portable archives that can be unpacked anywhere, so on Windows the search uses `PATH` only. Detection reflects the running Host's environment: on Windows the Host service's `PATH` can differ from your terminal's. On a Homebrew install the detected `<prefix>/bin/audiocpp_cli` is kept as the saved path; the plugin resolves the catalog, the model manager, and the default models folder inside the keg from there.
 - **Every DSH interface language.** English, French, German, Spanish, Portuguese, Russian, Japanese, and Simplified Chinese, following the active DSH language. The installation notice, plugin description, settings, error messages, and shortcut labels are localized.
 
 ## Requirements
 
 - DeepSeek Harness with the Web GUI. Developed and tested against DSH `0.3.0-rc.4`.
 - An installed audio.cpp release with `audiocpp_cli` (tested with audio.cpp `0.9.7`; see [Install audio.cpp first](#install-audiocpp-first)), its `model_specs` folder, and its `tools` folder for downloads.
+- Typecheck, tests, and build run on Windows, macOS, and Linux in CI for every release; the manual on-machine smoke checklist for macOS and Linux (native dialogs, dictation, downloads) is documented in [docs/platform-validation.md](docs/platform-validation.md) and is still to be ticked on real machines.
 - At least one installed audio.cpp speech-recognition model that is packaged as a single GGUF file. Packages that need several files or safetensors shards are not listed as compatible.
 - For in-app downloads only: an audio.cpp release that ships the native `audiocpp_model_manager` program needs nothing else. Releases without it (including the v0.9.9 Windows and Linux archives) need Python 3 and `tools/model_manager_v2.py`, both included in audio.cpp's full releases.
 
@@ -163,6 +166,8 @@ Settings are volatile: saving them applies immediately without restarting the Ho
 
 The plugin reads `model_specs/*.json` from the audio.cpp release beside the CLI, or from a `model_specs` folder next to the models folder. A package is offered when its family is an ASR family and it declares exactly one `.gguf` file.
 
+On a Homebrew install there is no `model_specs` beside the command in `<prefix>/bin`; the plugin resolves the keg's `libexec/model_specs` through the exec wrapper, the `<prefix>/opt/audio-cpp` link, or the installed kegs, in that order, and uses the same chain to find `audiocpp_model_manager` and `tools/model_manager_v2.py`. If none of those locations holds a catalog, the settings page reports the catalog as missing and the downloads section explains which prerequisite is absent.
+
 Installed checkpoints are detected by their expected file path inside the models folder, so the list always reflects the folder on disk. Example: `Qwen3-ASR-0.6B-GGUF/qwen3-asr-0.6b-q8_0.gguf`.
 
 In-app downloads call audio.cpp's own manager:
@@ -199,6 +204,7 @@ If in-app downloads are unavailable, the settings page explains which prerequisi
 | `No audio.cpp program was found` | The path must point to an existing `audiocpp_cli` executable, not its folder. |
 | `Detect automatically` finds nothing | Detection uses the running Host's `PATH`, which can differ from your terminal's (especially for the Windows Host service). Add the audio.cpp folder to the Host's `PATH` and restart DSH, or set the full path with **Choose program…** instead. |
 | `The audio.cpp model catalog was not found` | Keep the `model_specs` folder from the audio.cpp release beside the CLI, or put a copy next to the models folder. |
+| `The audio.cpp model catalog was not found` (Homebrew) | Point the program at `<prefix>/bin/audiocpp_cli` (for example `/opt/homebrew/bin/audiocpp_cli`) rather than at a file inside the Cellar, then check that `brew list audio-cpp` shows the install: the plugin resolves `libexec/model_specs` inside the current keg from that path. |
 | No compatible speech model is listed | Install or download an ASR model packaged as a single GGUF file in the configured models folder. |
 | Microphone access failed | Allow microphone permission for DSH in the browser or operating system. Use `localhost`, `127.0.0.1`, or HTTPS. |
 | Transcription fails or times out | Try another backend (**Automatic** or **CPU**), check free memory, or inspect the DSH Host log. Very large models take longer to load. |
@@ -218,6 +224,8 @@ pnpm run build
 - `src/client/` is the browser half: the composer microphone activity, settings page, WAV capture/resampling, and locale dictionaries.
 - `src/host/` holds Node-only modules. `lib/` is committed because installations from Git or a local link do not run a build step.
 - Tests use Vitest. Host tests cover config parsing, catalog resolution, WAV validation, the service, and HTTP routes; client tests cover the composer state machine, undo availability, shortcut routing, and settings interactions in jsdom. They do not require audio.cpp or model weights.
+
+CI runs the same typecheck, tests, and build on Windows, macOS, and Linux for every push and pull request, and a release tag only publishes when all three pass (`.github/workflows/ci.yml`, reused as the release gate). The runners have no desktop or microphone, so the native dialogs and a real dictation on macOS and Linux still need the manual smoke checklist in [docs/platform-validation.md](docs/platform-validation.md); until it is ticked on real machines, those paths are covered by the automated tests (including the dialog-command and Homebrew layout tests) plus the risks listed there.
 
 Before reporting a change, verify it on a dedicated DSH instance with its own `DSH_HOME` and a free port — never on a running personal instance. A real end-to-end check uses a fake microphone WAV and audio.cpp with an installed model.
 

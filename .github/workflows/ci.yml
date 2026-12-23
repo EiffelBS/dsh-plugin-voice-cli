@@ -1,0 +1,58 @@
+name: ci
+
+# Typecheck, tests, and build on all three desktop operating systems.
+# The plugin is developed on Windows, but its host code also runs the
+# macOS and Linux branches (native file dialogs, Homebrew and Cellar
+# layouts, executable-bit handling in test fixtures). Those divergences
+# are cheap to catch here and expensive to catch after a release, so a
+# tag may only publish when this matrix is green (see release.yml, whose
+# publish job needs this workflow through `workflow_call`).
+#
+# What the runners cannot prove: no runner has a desktop, a microphone,
+# or a display for the native dialogs. Those paths stay covered by the
+# command-construction unit tests plus the manual smoke checklist in
+# docs/platform-validation.md.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# A newer push on the same ref makes an older run pointless. Tags are
+# rare and short, so cancelling their in-flight matrix is still right:
+# the release gate re-runs the whole matrix before publishing.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # One OS failing must not hide the results of the other two.
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm test
+      - run: pnpm run build

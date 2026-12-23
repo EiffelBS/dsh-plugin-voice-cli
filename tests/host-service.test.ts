@@ -156,6 +156,7 @@ describe('audio.cpp CLI detection', () => {
       '/opt/homebrew/bin/audiocpp_cli',
       '/usr/bin/audiocpp_cli',
       '/usr/local/bin/audiocpp_cli',
+      '/home/linuxbrew/.linuxbrew/bin/audiocpp_cli',
       '/Users/tester/.local/bin/audiocpp_cli',
     ])
   })

@@ -15,11 +15,26 @@ export interface ManagerResolution {
 export declare function nativeManagerFileName(platform?: string): string;
 /** Resolve a Python 3 executable, trying the configured path or common command names. */
 export declare function resolvePython(requested: string): Promise<PythonResolution | undefined>;
-/** Absolute manager script path for the current settings. */
+/**
+ * Absolute manager script path for the current settings. Without an
+ * explicit setting, the first `tools/model_manager_v2.py` found under any
+ * install root wins (portable folder, Homebrew `libexec`, or keg); when
+ * none exists yet, the legacy beside-the-program path is returned so the
+ * probe can report the manager as missing.
+ */
 export declare function resolveManagerScript(settingsManagerPath: string, cliPath: string): string;
 /**
+ * Ordered native-manager candidates for one program path: beside the
+ * program first, then in `tools/`, then in a `bin/` folder under any
+ * install root (the Homebrew keg layout), following symlinks and exec
+ * wrappers. Exported for tests; existence is not checked here.
+ */
+export declare function nativeManagerCandidates(cliPath: string, platform?: string): string[];
+/**
  * Locate the native `audiocpp_model_manager` beside the CLI first, then in
- * the release's `tools/` folder. Returns undefined when neither exists.
+ * the release's `tools/` folder, then under any other install root (for
+ * example a Homebrew keg's `libexec/bin`). Returns undefined when no
+ * candidate exists.
  */
 export declare function resolveNativeManager(cliPath: string, platform?: string): string | undefined;
 /**

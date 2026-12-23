@@ -8,7 +8,7 @@ import type { NativeProgramPick } from '../protocol.ts'
 const PICKER_TIMEOUT_MS = 30 * 60 * 1000
 const DEFAULT_TITLE = 'Choose the audio.cpp program'
 
-interface PickerCommandResult {
+export interface PickerCommandResult {
   code: number | null
   stdout: string
   stderr: string
@@ -138,7 +138,19 @@ async function pickOnWindows(title: string, start: { directory: string; fileName
   return result.code === 2 ? { outcome: 'cancelled' } : { outcome: 'unavailable' }
 }
 
-async function pickOnMac(title: string, start: { directory: string }): Promise<NativeProgramPick> {
+/** One picker invocation: program, argument array, and extra environment. */
+export interface PickerCommand {
+  command: string
+  args: string[]
+  env: Record<string, string>
+}
+
+/**
+ * macOS `osascript` invocation. The title and start folder travel as argv
+ * after `--` and are read back as `item 1/2 of argv`, so a localized title
+ * or a path with quotes can never break out of the AppleScript text.
+ */
+export function buildMacPickerCommand(title: string, startDir: string): PickerCommand {
   const script = [
     'on run argv',
     '  set promptText to item 1 of argv',
@@ -151,7 +163,11 @@ async function pickOnMac(title: string, start: { directory: string }): Promise<N
     '  return POSIX path of chosen',
     'end run',
   ].join('\n')
-  const result = await runPickerCommand('osascript', ['-e', script, '--', title, start.directory], {})
+  return { command: 'osascript', args: ['-e', script, '--', title, startDir], env: {} }
+}
+
+/** Map an `osascript` result to a pick: exit 0 picks, -128/user-cancel cancels. */
+export function interpretMacPickerResult(result: PickerCommandResult): NativeProgramPick {
   if (result.spawnError || result.code === null) return { outcome: 'unavailable' }
   if (result.code === 0) {
     const picked = result.stdout.trim()
@@ -160,27 +176,50 @@ async function pickOnMac(title: string, start: { directory: string }): Promise<N
   return /user cancel|-128/i.test(result.stderr) ? { outcome: 'cancelled' } : { outcome: 'unavailable' }
 }
 
-async function pickOnLinux(title: string, start: { directory: string }): Promise<NativeProgramPick> {
-  const startPath = start.directory.endsWith('/') ? start.directory : `${start.directory}/`
-  const zenity = await runPickerCommand('zenity', [
-    '--file-selection',
-    `--title=${title}`,
-    `--filename=${startPath}`,
-  ], {})
-  if (!zenity.spawnError) {
-    if (zenity.code === 0) {
-      const picked = zenity.stdout.trim()
-      return picked !== '' ? { outcome: 'picked', path: picked } : { outcome: 'unavailable' }
-    }
-    return zenity.code === 1 ? { outcome: 'cancelled' } : { outcome: 'unavailable' }
+async function pickOnMac(title: string, start: { directory: string }): Promise<NativeProgramPick> {
+  const invocation = buildMacPickerCommand(title, start.directory)
+  const result = await runPickerCommand(invocation.command, invocation.args, invocation.env)
+  return interpretMacPickerResult(result)
+}
+
+/** `zenity` invocation; `--filename` ends with a slash so it opens as a folder. */
+export function buildZenityPickerCommand(title: string, startDir: string): PickerCommand {
+  const startPath = startDir.endsWith('/') ? startDir : `${startDir}/`
+  return {
+    command: 'zenity',
+    args: [
+      '--file-selection',
+      `--title=${title}`,
+      `--filename=${startPath}`,
+    ],
+    env: {},
   }
-  const kdialog = await runPickerCommand('kdialog', ['--getopenfilename', start.directory, '--title', title], {})
-  if (kdialog.spawnError || kdialog.code === null) return { outcome: 'unavailable' }
-  if (kdialog.code === 0) {
-    const picked = kdialog.stdout.trim()
+}
+
+/** `kdialog` fallback invocation, used only when `zenity` cannot start at all. */
+export function buildKdialogPickerCommand(title: string, startDir: string): PickerCommand {
+  return { command: 'kdialog', args: ['--getopenfilename', startDir, '--title', title], env: {} }
+}
+
+/** zenity and kdialog both report a chosen file on stdout with exit 0, and 1 on cancel. */
+export function interpretPosixPickerResult(result: PickerCommandResult): NativeProgramPick {
+  if (result.spawnError || result.code === null) return { outcome: 'unavailable' }
+  if (result.code === 0) {
+    const picked = result.stdout.trim()
     return picked !== '' ? { outcome: 'picked', path: picked } : { outcome: 'unavailable' }
   }
-  return kdialog.code === 1 ? { outcome: 'cancelled' } : { outcome: 'unavailable' }
+  return result.code === 1 ? { outcome: 'cancelled' } : { outcome: 'unavailable' }
+}
+
+async function pickOnLinux(title: string, start: { directory: string }): Promise<NativeProgramPick> {
+  const zenityInvocation = buildZenityPickerCommand(title, start.directory)
+  const zenity = await runPickerCommand(zenityInvocation.command, zenityInvocation.args, zenityInvocation.env)
+  if (!zenity.spawnError) {
+    return interpretPosixPickerResult(zenity)
+  }
+  const kdialogInvocation = buildKdialogPickerCommand(title, start.directory)
+  const kdialog = await runPickerCommand(kdialogInvocation.command, kdialogInvocation.args, kdialogInvocation.env)
+  return interpretPosixPickerResult(kdialog)
 }
 
 /**

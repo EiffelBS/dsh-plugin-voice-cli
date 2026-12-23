@@ -38,11 +38,22 @@ permissions:
   id-token: write
 
 jobs:
+  verify:
+    # The full three-OS matrix (ci.yml) must pass before anything is
+    # published: a tag that only builds on the release runner is not a
+    # release. On a manual dispatch this also re-checks the tree, even
+    # though publish itself is skipped there — notes are derived text,
+    # so publishing them from a red tree would be noise.
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   publish:
     # NEVER on a manual dispatch: a published version cannot be republished, so
     # the only outcome would be a failed run. The dispatch exists to rewrite
     # release notes, which is the part that is derived text.
     if: github.event_name == 'push'
+    needs: verify
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

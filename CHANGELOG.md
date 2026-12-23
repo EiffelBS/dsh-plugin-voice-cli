@@ -7,6 +7,18 @@ Installation and setup guidance lives in [`README.md`](README.md).
 
 ### Added
 
+- **Three-operating-system CI and Homebrew install support.** Typecheck,
+  tests, and build now run on Windows, macOS, and Linux for every push,
+  pull request, and release tag, and a tag only publishes when all three
+  pass. Homebrew installs are resolved inside the keg: the plugin follows
+  the `<prefix>/bin/audiocpp_cli` wrapper, the `<prefix>/opt/audio-cpp`
+  link, and the installed Cellar kegs to find `model_specs`, the model
+  managers, and the default models folder at
+  `<prefix>/var/audio-cpp/models`, so `brew upgrade` keeps working with
+  the same saved program path. Portable archives are unchanged. The
+  manual macOS/Linux smoke checklist (native dialogs, dictation,
+  downloads) is documented in `docs/platform-validation.md` and remains
+  to be ticked on real machines.
 - **Model downloads without Python, when audio.cpp ships its native manager.**
   `audiocpp_model_manager` is audio.cpp's package manager written in C++. When
   a release ships it beside the program (or in `tools/`), the settings page
