@@ -108,6 +108,12 @@ export declare const en: {
     readonly 'settings.maxDuration2Minutes': "2 minutes";
     readonly 'settings.maxDuration5Minutes': "5 minutes";
     readonly 'settings.maxDuration10Minutes': "10 minutes";
+    readonly 'settings.persistentServerLabel': "Keep the speech model ready";
+    readonly 'settings.persistentServerOn': "On";
+    readonly 'settings.persistentServerOff': "Off";
+    readonly 'settings.persistentServerHelp': "Keeps the speech model loaded between dictations, so the next dictation starts almost immediately. It also keeps more memory busy while DeepSeek Harness is open. If anything goes wrong, dictation automatically goes back to the standard way.";
+    readonly 'settings.persistentServerReady': "The speech model is ready. Your next dictation will start almost immediately.";
+    readonly 'settings.persistentServerFailed': "The speech model could not be kept ready right now. Dictation uses the standard way instead.";
     readonly 'settings.pythonLabel': "Python for downloads";
     readonly 'settings.pythonPlaceholder': "python";
     readonly 'settings.pythonHelp': "Optional Python 3 program used only for downloading models, when the native model manager is not present.";
@@ -181,6 +187,12 @@ export declare const en: {
     readonly 'settings.diagnosticModelAuto': "Model in use: {model} (chosen automatically)";
     readonly 'settings.diagnosticModelNamed': "Model in use: {model}";
     readonly 'settings.diagnosticModelsFolder': "Models folder: {value}";
+    readonly 'settings.diagnosticServer': "Speech model kept ready between dictations: {value}";
+    readonly 'settings.diagnosticServerOff': "off";
+    readonly 'settings.diagnosticServerReady': "on and ready";
+    readonly 'settings.diagnosticServerStopped': "on, starting on the next dictation";
+    readonly 'settings.diagnosticServerStarting': "on, starting now";
+    readonly 'settings.diagnosticServerFailed': "on but unavailable right now (standard dictation is used instead)";
     readonly 'settings.diagnosticManagerReady': "Model manager: ready";
     readonly 'settings.diagnosticManagerNativeReady': "Model manager: ready (native program at {path})";
     readonly 'settings.diagnosticManagerPythonReady': "Model manager: ready (Python script at {path}; Python: {python}, version {version})";

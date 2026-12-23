@@ -6,7 +6,8 @@
  * detected, the model catalog coverage, the resolved manager and Python
  * probes, and the models folder actually in use. No new probe runs and
  * nothing about recordings or transcriptions is ever included: only plugin
- * state and its prerequisites, in the user's language, so the person sharing
+ * state (including the persistent-server mode and its current state) and
+ * its prerequisites, in the user's language, so the person sharing
  * the report can read the preview and check the paths before pasting it.
  */
 import { PLUGIN_VERSION, type BackendView, type VoiceCliStatus } from '../protocol.ts'
@@ -112,6 +113,14 @@ export function buildDiagnosticReport(status: VoiceCliStatus, t: Translate): str
   } else {
     lines.push(t('settings.diagnosticModelsFolder', { value: status.modelsRootResolved }))
   }
+  const serverKey = {
+    off: 'settings.diagnosticServerOff',
+    stopped: 'settings.diagnosticServerStopped',
+    starting: 'settings.diagnosticServerStarting',
+    ready: 'settings.diagnosticServerReady',
+    failed: 'settings.diagnosticServerFailed',
+  }[status.server.state]
+  lines.push(t('settings.diagnosticServer', { value: t(serverKey) }))
   lines.push(managerLine(status, t))
   lines.push(t('settings.diagnosticSetupIssue', { value: setupIssueText(status, t) }))
   return lines.join('\n')

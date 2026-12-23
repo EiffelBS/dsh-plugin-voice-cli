@@ -9,6 +9,7 @@ import {
   MAX_UPLOAD_BYTES,
   RECORDING_DURATION_OPTIONS,
   normalizeMaxDurationSeconds,
+  normalizePersistentServer,
 } from '../src/protocol.ts'
 import {
   chooseAutomaticModel,
@@ -140,6 +141,7 @@ describe('configuration', () => {
       pythonPath: '',
       modelManagerPath: '',
       maxDurationSeconds: '120',
+      persistentServer: 'off',
     })
     state.cliPath = 'C:/second/audiocpp_cli.exe'
     state.language = 'auto'
@@ -158,6 +160,21 @@ describe('configuration', () => {
     expect(readSettings({ maxDurationSeconds: '42' }).maxDurationSeconds).toBe('120')
     expect(parseSettingsPatch({ maxDurationSeconds: '300' })).toEqual({ ok: true, patch: { maxDurationSeconds: '300' } })
     expect(parseSettingsPatch({ maxDurationSeconds: '240' }).ok).toBe(false)
+  })
+
+  it('keeps the persistent server off unless explicitly enabled', () => {
+    expect(normalizePersistentServer('on')).toBe('on')
+    expect(normalizePersistentServer(' on ')).toBe('on')
+    expect(normalizePersistentServer('off')).toBe('off')
+    expect(normalizePersistentServer('yes')).toBe('off')
+    expect(normalizePersistentServer(undefined)).toBe('off')
+    expect(readSettings({ persistentServer: 'on' }).persistentServer).toBe('on')
+    expect(readSettings({ persistentServer: 'banana' }).persistentServer).toBe('off')
+    expect(readSettings({}).persistentServer).toBe('off')
+    expect(parseSettingsPatch({ persistentServer: 'on' })).toEqual({ ok: true, patch: { persistentServer: 'on' } })
+    expect(parseSettingsPatch({ persistentServer: 'off' })).toEqual({ ok: true, patch: { persistentServer: 'off' } })
+    expect(parseSettingsPatch({ persistentServer: 'yes' }).ok).toBe(false)
+    expect(parseSettingsPatch({ persistentServer: '' }).ok).toBe(false)
   })
 
   it('accepts and normalizes known settings patches', () => {

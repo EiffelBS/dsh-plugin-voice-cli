@@ -35,6 +35,7 @@ export const SETTINGS_KEYS = [
   'pythonPath',
   'modelManagerPath',
   'maxDurationSeconds',
+  'persistentServer',
 ] as const
 
 export type SettingsKey = (typeof SETTINGS_KEYS)[number]
@@ -50,6 +51,12 @@ export interface VoiceCliSettings {
   modelManagerPath: string
   /** Maximum recording length in seconds, stored as one of '120', '300', '600'. */
   maxDurationSeconds: string
+  /**
+   * Optional persistent audio.cpp server mode, stored as 'off' (default) or
+   * 'on'. When 'on', dictation reuses a warm audiocpp_server child holding
+   * the selected model, and any server failure falls back to one-shot.
+   */
+  persistentServer: string
 }
 
 /**
@@ -66,6 +73,20 @@ export function normalizeMaxDurationSeconds(value: unknown): RecordingDurationSe
   return (RECORDING_DURATION_OPTIONS as readonly number[]).includes(seconds)
     ? seconds as RecordingDurationSeconds
     : DEFAULT_RECORDING_SECONDS
+}
+
+/** Canonical values accepted for the persistent-server setting. */
+export const PERSISTENT_SERVER_OPTIONS = ['off', 'on'] as const
+export type PersistentServerMode = (typeof PERSISTENT_SERVER_OPTIONS)[number]
+
+/**
+ * Resolve a stored persistent-server setting. Only the exact opt-in value
+ * 'on' enables the mode; anything else (including a missing value) keeps
+ * the historical one-shot behaviour, so an unknown stored string can never
+ * start a persistent child process by surprise.
+ */
+export function normalizePersistentServer(value: unknown): PersistentServerMode {
+  return typeof value === 'string' && value.trim() === 'on' ? 'on' : 'off'
 }
 
 export type VoiceCliErrorCode =
@@ -185,12 +206,24 @@ export interface DownloadView {
 
 export type SetupIssue = 'none' | 'cli' | 'catalog' | 'model' | 'backend'
 
+/**
+ * Snapshot of the optional persistent audio.cpp server. 'off' mirrors the
+ * setting; the other states describe the child the Host holds right now
+ * ('stopped' = enabled but not started yet, 'failed' = cooling down after a
+ * failure and using one-shot transcription meanwhile).
+ */
+export interface ServerView {
+  state: 'off' | 'stopped' | 'starting' | 'ready' | 'failed'
+}
+
 export interface VoiceCliStatus {
   /** Plugin version (see PLUGIN_VERSION); named first in the copyable diagnostic. */
   pluginVersion: string
   settings: VoiceCliSettings
   editable: boolean
   maxDurationSeconds: number
+  /** Persistent-server snapshot (see ServerView); never starts the server by itself. */
+  server: ServerView
   cli: CliView
   catalog: CatalogView
   /**

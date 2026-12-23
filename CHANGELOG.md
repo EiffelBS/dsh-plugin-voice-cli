@@ -7,6 +7,16 @@ Installation and setup guidance lives in [`README.md`](README.md).
 
 ### Added
 
+- **Optional persistent audio.cpp server mode.** Settings (**Advanced**) can
+  keep `audiocpp_server` warm with the selected model instead of launching
+  `audiocpp_cli` for every dictation. Measured on audio.cpp 0.9.7
+  (CrisperWhisper Q4_K, CUDA, 7.4 s clip): about 240 ms per dictation once
+  warm, versus about 1450 ms one-shot, with identical text. It is off by
+  default; any server failure (startup, readiness, request) falls back to
+  the one-shot CLI, a 60-second cooldown avoids retrying a broken server on
+  every dictation, and saving settings, downloads, model removal, or plugin
+  unload stop the warm server. Reproduce the measurement with
+  `scripts/audio-server-spike.mjs` (environment-configured, not shipped).
 - **Copyable diagnostic for bug reports.** Settings gains a **Copy diagnostic** button under the status
   banner. It copies a plain-text block built from the status already shown on the page — plugin
   version, audio.cpp path and detected version, available and active backends, catalog presence,

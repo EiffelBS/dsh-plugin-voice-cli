@@ -3,6 +3,7 @@ import { type Catalog } from './catalog.ts';
 import { type CliProbe, type TranscribeRequest } from './cli.ts';
 import { type DetectedCli } from './detect-cli.ts';
 import { type DownloadStartResult, type ManagerProbeInfo, type ManagerResolution } from './download.ts';
+import { type AudioServerDeps } from './server.ts';
 type ManagerInfo = ManagerProbeInfo;
 export interface VoiceCliServiceOptions {
     getSettings: () => VoiceCliSettings;
@@ -14,6 +15,8 @@ export interface VoiceCliServiceOptions {
     readCatalog?: (cliPath: string, modelsRoot: string) => Catalog;
     probeManager?: (requestedPython: string, resolution: ManagerResolution | undefined, specsDir: string | undefined) => Promise<ManagerInfo>;
     transcribe?: (request: TranscribeRequest) => Promise<string>;
+    /** Test seams for the persistent audio.cpp server transport. */
+    audioServerDeps?: AudioServerDeps;
     /** Free-space probe for the models volume; production uses statfs. */
     freeSpaceBytes?: (modelsRoot: string) => number | null;
     downloadTimeoutMs?: number;
@@ -23,6 +26,7 @@ export declare class VoiceCliService {
     private readonly options;
     private readonly lifetime;
     private readonly downloadManager;
+    private readonly audioServer;
     private probeCache;
     private catalogCache;
     private managerCache;
@@ -45,7 +49,12 @@ export declare class VoiceCliService {
     /** Build the complete status document for the settings page and mic preflight. */
     status(force?: boolean): Promise<VoiceCliStatus>;
     private invalidateCaches;
-    /** Drop probe caches after a volatile configuration write. */
+    /**
+     * Drop probe caches after a volatile configuration write, and stop any
+     * warm persistent server: a saved change may alter the program, model,
+     * backend, or the mode itself, and the next dictation must start the
+     * exact configuration then in effect.
+     */
     refresh(): void;
     /** Validate and transcribe one WAV recording. Only one dictation runs at a time. */
     transcribe(audio: Uint8Array, signal?: AbortSignal): Promise<string>;

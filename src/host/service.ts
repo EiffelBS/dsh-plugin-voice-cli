@@ -1,6 +1,7 @@
 /**
  * Host-side orchestration for Voice CLI: settings probes, model status,
- * one-shot dictation, and optional model downloads.
+ * dictation (one-shot by default, optional warm audio.cpp server with
+ * one-shot fallback), and optional model downloads.
  */
 import { dirname, join, resolve } from 'node:path'
 import type {
@@ -10,11 +11,12 @@ import type {
   DownloadView,
   ManagerView,
   ModelView,
+  ServerView,
   SetupIssue,
   VoiceCliSettings,
   VoiceCliStatus,
 } from '../protocol.ts'
-import { PLUGIN_VERSION, normalizeMaxDurationSeconds } from '../protocol.ts'
+import { PLUGIN_VERSION, normalizeMaxDurationSeconds, normalizePersistentServer } from '../protocol.ts'
 import {
   chooseAutomaticModel,
   deleteInstalledPackageFiles,
@@ -44,6 +46,7 @@ import {
   type ManagerResolution,
 } from './download.ts'
 import { VoiceCliError } from './errors.ts'
+import { AudioServerError, PersistentAudioServer, type AudioServerDeps } from './server.ts'
 import { validateWav } from './wav.ts'
 
 const PROBE_TTL_MS = 15_000
@@ -62,6 +65,8 @@ export interface VoiceCliServiceOptions {
   readCatalog?: (cliPath: string, modelsRoot: string) => Catalog
   probeManager?: (requestedPython: string, resolution: ManagerResolution | undefined, specsDir: string | undefined) => Promise<ManagerInfo>
   transcribe?: (request: TranscribeRequest) => Promise<string>
+  /** Test seams for the persistent audio.cpp server transport. */
+  audioServerDeps?: AudioServerDeps
   /** Free-space probe for the models volume; production uses statfs. */
   freeSpaceBytes?: (modelsRoot: string) => number | null
   downloadTimeoutMs?: number
@@ -90,6 +95,7 @@ export class VoiceCliService {
   private readonly options: VoiceCliServiceOptions
   private readonly lifetime = new AbortController()
   private readonly downloadManager: DownloadManager
+  private readonly audioServer: PersistentAudioServer
   private probeCache: { key: string; value: CliProbe; at: number } | undefined
   private catalogCache: { key: string; value: Catalog } | undefined
   private managerCache: { key: string; value: ManagerInfo; at: number } | undefined
@@ -99,6 +105,7 @@ export class VoiceCliService {
 
   constructor(options: VoiceCliServiceOptions) {
     this.options = options
+    this.audioServer = new PersistentAudioServer(options.audioServerDeps)
     this.downloadManager = new DownloadManager({
       timeoutMs: options.downloadTimeoutMs,
       onSettled: (outcome) => {
@@ -267,11 +274,15 @@ export class VoiceCliService {
     const models: ModelView[] = catalog.models.map(viewOf)
     const downloads: ModelView[] = catalog.downloads
     const download: DownloadView = this.downloadManager.status()
+    const server: ServerView = normalizePersistentServer(settings.persistentServer) === 'on'
+      ? { state: this.audioServer.state() }
+      : { state: 'off' }
     return {
       pluginVersion: PLUGIN_VERSION,
       settings,
       editable: this.options.isEditable?.() ?? false,
       maxDurationSeconds: normalizeMaxDurationSeconds(settings.maxDurationSeconds),
+      server,
       cli,
       ...(detected === undefined ? {} : { detectedCli: detected }),
       catalog: { state: catalog.specsDir === undefined ? 'missing' : 'ready' },
@@ -298,9 +309,15 @@ export class VoiceCliService {
     this.detectionCache = undefined
   }
 
-  /** Drop probe caches after a volatile configuration write. */
+  /**
+   * Drop probe caches after a volatile configuration write, and stop any
+   * warm persistent server: a saved change may alter the program, model,
+   * backend, or the mode itself, and the next dictation must start the
+   * exact configuration then in effect.
+   */
   refresh(): void {
     this.invalidateCaches()
+    void this.audioServer.stop().catch(() => { /* stopping is best-effort on unload races */ })
   }
 
   /** Validate and transcribe one WAV recording. Only one dictation runs at a time. */
@@ -332,7 +349,7 @@ export class VoiceCliService {
         ? this.lifetime.signal
         : AbortSignal.any([signal, this.lifetime.signal])
       const run = this.options.transcribe ?? transcribeWithCli
-      return await run({
+      const request: TranscribeRequest = {
         cliPath: settings.cliPath,
         modelPath: selected.active.path,
         family: selected.active.family,
@@ -342,7 +359,25 @@ export class VoiceCliService {
         signal: combinedSignal,
         timeoutMs: transcriptionTimeoutMs(validated.durationSeconds),
         tempBase: this.options.tempBase,
-      })
+      }
+      // Optional persistent server: reuse the warm audiocpp_server child,
+      // and fall back to the one-shot CLI on any server failure. A caller
+      // cancellation is not a failure and never falls back.
+      if (normalizePersistentServer(settings.persistentServer) === 'on') {
+        try {
+          return await this.audioServer.transcribe(request)
+        } catch (error) {
+          if (error instanceof VoiceCliError) throw error
+          if (combinedSignal.aborted) throw new VoiceCliError('cancelled')
+          const detail = error instanceof AudioServerError
+            ? error.technical
+            : error instanceof Error
+              ? error.message
+              : String(error)
+          console.warn(`[dsh-plugin-voice-cli] persistent server failed; falling back to one-shot transcription: ${detail.slice(-2000)}`)
+        }
+      }
+      return await run(request)
     } catch (error) {
       if (error instanceof VoiceCliError) {
         if (error.technical !== undefined) {
@@ -390,6 +425,9 @@ export class VoiceCliService {
       }
     }
     const cliDir = settings.cliPath === '' ? '' : dirname(resolve(settings.cliPath))
+    // Installing model files must not race a warm server that may hold the
+    // same checkpoint open; the next dictation starts a fresh server.
+    this.audioServer.stopNow()
     const result = this.downloadManager.start({
       kind: manager.kind as ManagerKind,
       python: manager.python,
@@ -431,6 +469,9 @@ export class VoiceCliService {
     if (settings.model === modelId) {
       throw new VoiceCliError('model-active', 'the selected model cannot be removed')
     }
+    // A warm server may hold the removed checkpoint open; stop it first so
+    // the delete below is not refused by the operating system.
+    this.audioServer.stopNow()
     const modelsRoot = effectiveModelsRoot(settings)
     if (modelsRoot === '') throw new VoiceCliError('model-missing')
     let freed: number
@@ -453,6 +494,7 @@ export class VoiceCliService {
   /** Stop background work when the Host plugin unloads. */
   dispose(): void {
     this.lifetime.abort()
+    this.audioServer.dispose()
     this.downloadManager.dispose()
     this.invalidateCaches()
   }

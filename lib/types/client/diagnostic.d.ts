@@ -6,7 +6,8 @@
  * detected, the model catalog coverage, the resolved manager and Python
  * probes, and the models folder actually in use. No new probe runs and
  * nothing about recordings or transcriptions is ever included: only plugin
- * state and its prerequisites, in the user's language, so the person sharing
+ * state (including the persistent-server mode and its current state) and
+ * its prerequisites, in the user's language, so the person sharing
  * the report can read the preview and check the paths before pasting it.
  */
 import { type VoiceCliStatus } from '../protocol.ts';

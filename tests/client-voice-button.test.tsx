@@ -61,9 +61,10 @@ const t: Translate = (key, params) => {
 function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
   return {
     pluginVersion: '0.1.1',
-    settings: { cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: 'C:/models', model: '', backend: 'auto', language: 'fr', pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120' },
+    settings: { cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: 'C:/models', model: '', backend: 'auto', language: 'fr', pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off' },
     editable: true,
     maxDurationSeconds: 120,
+    server: { state: 'off' },
     cli: { state: 'ready', version: '0.9.7', backends: ['cpu', 'cuda'] },
     catalog: { state: 'ready' },
     modelId: 'model_q8',

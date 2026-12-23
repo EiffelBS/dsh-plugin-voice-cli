@@ -23,7 +23,7 @@ export declare const MAX_UPLOAD_BYTES: number;
 export declare const AUDIO_SAMPLE_RATE = 16000;
 /** Longest configuration value accepted by the Host. */
 export declare const MAX_PATH_LENGTH = 2048;
-export declare const SETTINGS_KEYS: readonly ["cliPath", "modelsRoot", "model", "backend", "language", "pythonPath", "modelManagerPath", "maxDurationSeconds"];
+export declare const SETTINGS_KEYS: readonly ["cliPath", "modelsRoot", "model", "backend", "language", "pythonPath", "modelManagerPath", "maxDurationSeconds", "persistentServer"];
 export type SettingsKey = (typeof SETTINGS_KEYS)[number];
 /** Persisted plugin configuration with every field resolved to a string. */
 export interface VoiceCliSettings {
@@ -36,6 +36,12 @@ export interface VoiceCliSettings {
     modelManagerPath: string;
     /** Maximum recording length in seconds, stored as one of '120', '300', '600'. */
     maxDurationSeconds: string;
+    /**
+     * Optional persistent audio.cpp server mode, stored as 'off' (default) or
+     * 'on'. When 'on', dictation reuses a warm audiocpp_server child holding
+     * the selected model, and any server failure falls back to one-shot.
+     */
+    persistentServer: string;
 }
 /**
  * Resolve a stored setting (number or numeric string) to one of the offered
@@ -43,6 +49,16 @@ export interface VoiceCliSettings {
  * to the two-minute default, so a hand-edited config cannot wedge dictation.
  */
 export declare function normalizeMaxDurationSeconds(value: unknown): RecordingDurationSeconds;
+/** Canonical values accepted for the persistent-server setting. */
+export declare const PERSISTENT_SERVER_OPTIONS: readonly ["off", "on"];
+export type PersistentServerMode = (typeof PERSISTENT_SERVER_OPTIONS)[number];
+/**
+ * Resolve a stored persistent-server setting. Only the exact opt-in value
+ * 'on' enables the mode; anything else (including a missing value) keeps
+ * the historical one-shot behaviour, so an unknown stored string can never
+ * start a persistent child process by surprise.
+ */
+export declare function normalizePersistentServer(value: unknown): PersistentServerMode;
 export type VoiceCliErrorCode = 'not-configured' | 'cli-missing' | 'cli-failed' | 'catalog-missing' | 'model-missing' | 'backend-unavailable' | 'invalid-audio' | 'audio-too-long' | 'empty' | 'busy' | 'timeout' | 'cancelled' | 'download-unavailable' | 'download-busy' | 'insufficient-disk-space' | 'model-active' | 'unknown-package' | 'invalid-request' | 'request-too-large' | 'forbidden' | 'method-not-allowed' | 'config-unavailable' | 'config-save-failed' | 'internal';
 export interface ApiError {
     ok: false;
@@ -122,12 +138,23 @@ export interface DownloadView {
     error?: 'download-failed' | 'timeout' | 'cancelled' | 'unknown-package' | 'busy' | 'unavailable' | 'spawn-failed';
 }
 export type SetupIssue = 'none' | 'cli' | 'catalog' | 'model' | 'backend';
+/**
+ * Snapshot of the optional persistent audio.cpp server. 'off' mirrors the
+ * setting; the other states describe the child the Host holds right now
+ * ('stopped' = enabled but not started yet, 'failed' = cooling down after a
+ * failure and using one-shot transcription meanwhile).
+ */
+export interface ServerView {
+    state: 'off' | 'stopped' | 'starting' | 'ready' | 'failed';
+}
 export interface VoiceCliStatus {
     /** Plugin version (see PLUGIN_VERSION); named first in the copyable diagnostic. */
     pluginVersion: string;
     settings: VoiceCliSettings;
     editable: boolean;
     maxDurationSeconds: number;
+    /** Persistent-server snapshot (see ServerView); never starts the server by itself. */
+    server: ServerView;
     cli: CliView;
     catalog: CatalogView;
     /**

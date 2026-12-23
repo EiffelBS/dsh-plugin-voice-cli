@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import type { ChildProcess } from 'node:child_process'
 import type { AddressInfo } from 'node:net'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -19,6 +20,7 @@ import { listPickerDirectory } from '../src/host/files.ts'
 import { pickNativeProgramFile } from '../src/host/native-file-picker.ts'
 import { VoiceCliService } from '../src/host/service.ts'
 import { makeVoiceCliRoutes } from '../src/host/routes.ts'
+import { serverExecutableName, type AudioServerDeps } from '../src/host/server.ts'
 import { MAX_UPLOAD_BYTES, PLUGIN_VERSION, type VoiceCliSettings, type VoiceCliStatus } from '../src/protocol.ts'
 import { encodeWav } from '../src/client/recorder.ts'
 
@@ -99,6 +101,7 @@ function baseSettings(fixture: ReturnType<typeof makeFixture>): VoiceCliSettings
     pythonPath: 'python',
     modelManagerPath: '',
     maxDurationSeconds: '120',
+    persistentServer: 'off',
   }
 }
 
@@ -217,7 +220,7 @@ describe('audio.cpp CLI detection', () => {
 })
 
 describe('VoiceCliService status and transcription', () => {
-  function setup(overrides: { settings?: Partial<VoiceCliSettings>; probe?: CliProbe; transcribe?: (request: TranscribeRequest) => Promise<string>; detect?: () => Promise<DetectedCli | undefined> } = {}) {
+  function setup(overrides: { settings?: Partial<VoiceCliSettings>; probe?: CliProbe; transcribe?: (request: TranscribeRequest) => Promise<string>; detect?: () => Promise<DetectedCli | undefined>; serverDeps?: AudioServerDeps } = {}) {
     const fixture = makeFixture()
     const settings = { ...baseSettings(fixture), ...overrides.settings }
     const calls: TranscribeRequest[] = []
@@ -233,6 +236,7 @@ describe('VoiceCliService status and transcription', () => {
       detectCli: overrides.detect,
       probeManager: async () => ({ state: 'unavailable', reason: 'manager-missing' }),
       transcribe: spy,
+      audioServerDeps: overrides.serverDeps,
     })
     return { fixture, settings, calls, spy, service }
   }
@@ -384,6 +388,147 @@ describe('VoiceCliService status and transcription', () => {
     expect(warn).toHaveBeenCalled()
     failing.service.dispose()
     await expect(failing.service.transcribe(wav())).rejects.toMatchObject({ code: 'cancelled' })
+  })
+})
+
+describe('VoiceCliService persistent server mode', () => {
+  function makeService(fx: ReturnType<typeof makeFixture>, deps: AudioServerDeps): {
+    service: VoiceCliService
+    spy: ReturnType<typeof vi.fn<(request: TranscribeRequest) => Promise<string>>>
+    calls: TranscribeRequest[]
+  } {
+    const settings: VoiceCliSettings = { ...baseSettings(fx), persistentServer: 'on' }
+    const calls: TranscribeRequest[] = []
+    const spy = vi.fn(async (request: TranscribeRequest) => {
+      calls.push(request)
+      return 'Bonjour le monde'
+    })
+    const service = new VoiceCliService({
+      getSettings: () => settings,
+      isEditable: () => true,
+      probeCli: async () => readyProbe,
+      probeManager: async () => ({ state: 'unavailable', reason: 'manager-missing' }),
+      transcribe: spy,
+      audioServerDeps: deps,
+    })
+    return { service, spy, calls }
+  }
+
+  class FakeServerChild {
+    exitCode: number | null = null
+    signalCode: NodeJS.Signals | null = null
+    stdout = null
+    stderr = null
+    readonly killSignals: string[] = []
+    private readonly listeners = new Map<string, Array<(...args: never[]) => void>>()
+
+    on(event: string, listener: (...args: never[]) => void): this {
+      const list = this.listeners.get(event) ?? []
+      list.push(listener)
+      this.listeners.set(event, list)
+      return this
+    }
+
+    once(event: string, listener: (...args: never[]) => void): this {
+      return this.on(event, listener)
+    }
+
+    kill(signal?: NodeJS.Signals): boolean {
+      this.killSignals.push(String(signal ?? 'SIGTERM'))
+      if (this.exitCode === null && this.signalCode === null) {
+        this.signalCode = 'SIGTERM'
+        queueMicrotask(() => {
+          this.exitCode = 0
+          for (const listener of this.listeners.get('close') ?? []) {
+            (listener as (code: number | null, signal: NodeJS.Signals | null) => void)(this.exitCode, this.signalCode)
+          }
+        })
+      }
+      return true
+    }
+  }
+
+  function serverDeps(fixture: ReturnType<typeof makeFixture>, overrides: Partial<AudioServerDeps> = {}): { deps: AudioServerDeps; children: FakeServerChild[]; probes: { count: number } } {
+    writeFileSync(join(fixture.root, 'release', serverExecutableName()), 'server')
+    const children: FakeServerChild[] = []
+    const probes = { count: 0 }
+    const modelPath = join(fixture.modelsRoot, 'Qwen3-ASR-0.6B-GGUF', 'qwen3-asr-0.6b-q8_0.gguf')
+    const response = (body: unknown): Response => ({
+      ok: true,
+      status: 200,
+      text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
+    } as unknown as Response)
+    const deps: AudioServerDeps = {
+      spawnProcess: () => {
+        const child = new FakeServerChild()
+        children.push(child)
+        return child as unknown as ChildProcess
+      },
+      fetchFn: (async (url: string | URL) => {
+        const href = String(url)
+        if (href.endsWith('/health')) return response('ok')
+        if (href.endsWith('/v1/models')) return response({ data: [{ id: 'voice-cli', path: modelPath, loaded: true }] })
+        if (href.endsWith('/v1/audio/transcriptions')) return response({ text: 'Via le serveur' })
+        throw new Error(`unexpected fetch ${href}`)
+      }) as typeof fetch,
+      findFreePort: async () => 18_181,
+      probeVersion: async () => {
+        probes.count += 1
+        return '0.9.7'
+      },
+      ...overrides,
+    }
+    return { deps, children, probes }
+  }
+
+  it('uses the warm server when enabled, reports it ready, and stops it on refresh', async () => {
+    const fx = makeFixture()
+    const fake = serverDeps(fx)
+    const { service, spy } = makeService(fx, fake.deps)
+    expect((await service.status(true)).server).toEqual({ state: 'stopped' })
+    expect(await service.transcribe(wav())).toBe('Via le serveur')
+    expect(spy).not.toHaveBeenCalled()
+    expect(fake.children).toHaveLength(1)
+    expect((await service.status(true)).server).toEqual({ state: 'ready' })
+
+    service.refresh()
+    await waitFor(() => fake.children[0]!.killSignals.length > 0)
+    expect((await service.status(true)).server).toEqual({ state: 'stopped' })
+    service.dispose()
+  })
+
+  it('falls back to one-shot when the server cannot start, without retrying every dictation', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const fx = makeFixture()
+    const fake = serverDeps(fx, {
+      probeVersion: async () => undefined,
+      spawnProcess: () => { throw new Error('must not spawn') },
+    })
+    const { service, calls } = makeService(fx, fake.deps)
+    expect(await service.transcribe(wav())).toBe('Bonjour le monde')
+    expect(calls).toHaveLength(1)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('falling back to one-shot'))
+    expect((await service.status(true)).server).toEqual({ state: 'failed' })
+
+    // Still inside the failure cooldown: straight to one-shot, no new probe.
+    expect(await service.transcribe(wav())).toBe('Bonjour le monde')
+    expect(calls).toHaveLength(2)
+    service.dispose()
+  })
+
+  it('never falls back after a caller cancellation, and dispose kills the warm child', async () => {
+    const fx = makeFixture()
+    const fake = serverDeps(fx)
+    const { service, spy } = makeService(fx, fake.deps)
+    const cancelled = new AbortController()
+    cancelled.abort()
+    await expect(service.transcribe(wav(), cancelled.signal)).rejects.toMatchObject({ code: 'cancelled' })
+    expect(spy).not.toHaveBeenCalled()
+    expect(fake.children).toHaveLength(0)
+
+    expect(await service.transcribe(wav())).toBe('Via le serveur')
+    service.dispose()
+    expect(fake.children[0]!.killSignals).toContain('SIGTERM')
   })
 })
 
@@ -687,6 +832,7 @@ describe('Voice CLI HTTP routes', () => {
       settings: baseSettings(makeFixture()),
       editable: true,
       maxDurationSeconds: 120,
+      server: { state: 'off' },
       cli: { state: 'ready', version: '0.9.7', backends: ['cpu'] },
       catalog: { state: 'ready' },
       modelId: 'model_q8',

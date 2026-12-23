@@ -61,10 +61,11 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     pluginVersion: '0.1.1',
     settings: {
       cliPath: 'E:/tools/audio/audiocpp_cli.exe', modelsRoot: 'E:/models', model: '', backend: 'auto', language: 'fr',
-      pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120',
+      pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off',
     },
     editable: true,
     maxDurationSeconds: 120,
+    server: { state: 'off' },
     cli: { state: 'ready', version: '0.9.7', backends: ['cpu', 'cuda'] },
     catalog: { state: 'ready' },
     modelId: parakeet.id,
@@ -395,6 +396,37 @@ describe('SettingsPage', () => {
     fireEvent.click(save)
     await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ maxDurationSeconds: '600' }))
     await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
+  })
+
+  it('saves the advanced keep-model-ready choice, off by default', async () => {
+    const saved = status({
+      settings: { ...status().settings, persistentServer: 'on' },
+      server: { state: 'stopped' },
+    })
+    apiMocks.fetchStatus.mockReset().mockResolvedValueOnce(status()).mockResolvedValueOnce(saved)
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    const select = screen.getByLabelText(en['settings.persistentServerLabel']) as HTMLSelectElement
+    expect(select.value).toBe('off')
+    expect([...select.options].map(option => option.value)).toEqual(['off', 'on'])
+    expect(screen.getByText(en['settings.persistentServerHelp'])).toBeTruthy()
+    fireEvent.change(select, { target: { value: 'on' } })
+    const save = screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    fireEvent.click(save)
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ persistentServer: 'on' }))
+    await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
+  })
+
+  it('says the speech model is ready while the warm server state is ready', async () => {
+    apiMocks.fetchStatus.mockReset().mockResolvedValue(status({
+      settings: { ...status().settings, persistentServer: 'on' },
+      server: { state: 'ready' },
+    }))
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    expect(screen.getByLabelText(en['settings.persistentServerLabel'])).toBeTruthy()
+    expect(screen.getByText(en['settings.persistentServerReady'])).toBeTruthy()
   })
 
   it('explains blocked saves and maps save failures to readable feedback', async () => {
