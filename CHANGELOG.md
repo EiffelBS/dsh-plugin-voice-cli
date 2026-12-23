@@ -7,6 +7,14 @@ Installation and setup guidance lives in [`README.md`](README.md).
 
 ### Added
 
+- **Replace a selection by dictating, and a recent-transcriptions history.**
+  When text is selected in the draft, dictating replaces the selection in
+  one undoable edit, exactly like a normal insertion (other insertion
+  behaviour is unchanged, including when the editor holds reference chips).
+  Finished transcriptions are also kept in a small local history (the last
+  20, in this browser only) reachable from the history button beside the
+  microphone: copy any entry back in one click, or clear the whole history
+  after confirmation. Consecutive duplicates only refresh their date.
 - **Adjustable maximum recording length.** Dictations still stop at two
   minutes by default, but **Advanced** settings now offer five and ten
   minutes too. The composer counter shows the elapsed and remaining time,

@@ -82,8 +82,16 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
 
 const hosts: HTMLElement[] = []
 
+const clipboardWrite = vi.fn(async (_text: string) => undefined)
+
 function renderButton(overrides: Partial<Parameters<typeof VoiceButton>[0]> = {}) {
-  const state = { revision: 0, text: '', undoes: 0 }
+  const state: {
+    revision: number
+    text: string
+    undoes: number
+    beforeInsert: string | null
+    hostSelection: { start: number; end: number } | null
+  } = { revision: 0, text: '', undoes: 0, beforeInsert: null, hostSelection: null }
   const host = document.createElement('div')
   const editor = document.createElement('div')
   editor.setAttribute('role', 'textbox')
@@ -96,8 +104,8 @@ function renderButton(overrides: Partial<Parameters<typeof VoiceButton>[0]> = {}
       event.preventDefault()
       state.undoes += 1
       state.revision += 1
-      state.text = ''
-      editor.textContent = ''
+      state.text = state.beforeInsert ?? ''
+      editor.textContent = state.text
     }
   })
   const mount = document.createElement('div')
@@ -105,11 +113,16 @@ function renderButton(overrides: Partial<Parameters<typeof VoiceButton>[0]> = {}
   document.body.append(host)
   hosts.push(host)
 
-  const captureInsertion = vi.fn(() => ({ draftRev: state.revision, start: state.text.length, end: state.text.length }))
+  const captureInsertion = vi.fn(() => state.hostSelection !== null
+    ? { draftRev: state.revision, start: state.hostSelection.start, end: state.hostSelection.end }
+    : { draftRev: state.revision, start: state.text.length, end: state.text.length })
   const insertText = vi.fn((text: string, span: unknown) => {
-    const incoming = span as { draftRev?: number } | null
+    const incoming = span as { draftRev?: number; start?: number; end?: number } | null
     if (incoming?.draftRev !== state.revision) return false
-    state.text += text
+    const start = incoming?.start ?? state.text.length
+    const end = incoming?.end ?? start
+    state.beforeInsert = state.text
+    state.text = state.text.slice(0, start) + text + state.text.slice(end)
     state.revision += 1
     editor.textContent = state.text
     return true
@@ -143,6 +156,20 @@ function renderButton(overrides: Partial<Parameters<typeof VoiceButton>[0]> = {}
       editor.textContent = next
       fireEvent.input(editor)
     },
+    seedDraft(next: string) {
+      state.text = next
+      editor.textContent = next
+    },
+    selectDraftRange(start: number, end: number) {
+      const node = editor.firstChild
+      if (node === null) throw new Error('editor has no text node to select')
+      const range = document.createRange()
+      range.setStart(node, start)
+      range.setEnd(node, end)
+      const selection = window.getSelection()
+      selection?.removeAllRanges()
+      selection?.addRange(range)
+    },
   }
 }
 
@@ -163,6 +190,13 @@ beforeEach(() => {
   recorderMocks.instances.length = 0
   recorderMocks.startImpl = undefined
   recorderMocks.stopImpl = undefined
+  clipboardWrite.mockClear()
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: clipboardWrite },
+  })
+  window.localStorage.clear()
+  window.getSelection()?.removeAllRanges()
 })
 
 afterEach(() => {
@@ -402,5 +436,89 @@ describe('VoiceButton', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: en.dictate })).toBeTruthy())
     const cancelCount = recorderMocks.instances[0]?.cancel.mock.calls.length ?? 0
     expect(cancelCount).toBeGreaterThan(0)
+  })
+
+  it('replaces the captured selection span when the host reports one', async () => {
+    const button = renderButton()
+    button.seedDraft('ancien texte')
+    button.state.hostSelection = { start: 0, end: 6 }
+    await dictate(button)
+    await waitFor(() => expect(button.state.text).toBe('Bonjour le monde texte'))
+    expect(button.insertText).toHaveBeenCalledWith('Bonjour le monde', { draftRev: 0, start: 0, end: 6 })
+    expect(screen.getByRole('button', { name: en.undoLast })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: en.undoLast }))
+    await waitFor(() => expect(button.state.text).toBe('ancien texte'))
+  })
+
+  it('replaces the draft selection even when the host captures only the caret', async () => {
+    const button = renderButton()
+    button.seedDraft('ancien texte')
+    button.selectDraftRange(0, 6)
+    // Older hosts hand back the caret alone, collapsed at the selection end.
+    button.state.hostSelection = { start: 6, end: 6 }
+    await dictate(button)
+    await waitFor(() => expect(button.state.text).toBe('Bonjour le monde texte'))
+    expect(button.insertText).toHaveBeenCalledWith('Bonjour le monde', { draftRev: 0, start: 0, end: 6 })
+
+    fireEvent.click(screen.getByRole('button', { name: en.undoLast }))
+    await waitFor(() => expect(button.state.text).toBe('ancien texte'))
+  })
+
+  it('keeps a finished transcription in history, copies it in one click, and survives a remount', async () => {
+    const button = renderButton()
+    await dictate(button)
+    await waitForIdleWithTranscript(button)
+
+    fireEvent.click(screen.getByRole('button', { name: en.history }))
+    const row = await screen.findByRole('button', { name: en.historyCopy })
+    expect(row.textContent).toContain('Bonjour le monde')
+    fireEvent.click(row)
+    await waitFor(() => expect(clipboardWrite).toHaveBeenCalledWith('Bonjour le monde'))
+    await waitFor(() => expect(screen.getAllByText(en.historyCopied).length).toBeGreaterThan(0))
+
+    button.unmount()
+    renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.history }))
+    const remountedRow = await screen.findByRole('button', { name: en.historyCopy })
+    expect(remountedRow.textContent).toContain('Bonjour le monde')
+  })
+
+  it('keeps a conflicted transcript in history even when it is discarded from the draft', async () => {
+    const button = renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.dictate }))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    act(() => { button.typeInDraft('brouillon') })
+    fireEvent.click(screen.getByRole('button', { name: en.stop }))
+    await waitFor(() => expect(screen.getByText(en.conflict)).toBeTruthy())
+
+    fireEvent.click(screen.getByRole('button', { name: en.discard }))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.dictate })).toBeTruthy())
+    expect(button.state.text).toBe('brouillon')
+
+    fireEvent.click(screen.getByRole('button', { name: en.history }))
+    const keptRow = await screen.findByRole('button', { name: en.historyCopy })
+    expect(keptRow.textContent).toContain('Bonjour le monde')
+  })
+
+  it('shows the empty history state before any dictation', async () => {
+    renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.history }))
+    expect(await screen.findByText(en.historyEmpty)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: en.historyClear })).toBeNull()
+  })
+
+  it('erases the whole history only after confirmation', async () => {
+    const button = renderButton()
+    await dictate(button)
+    await waitForIdleWithTranscript(button)
+
+    fireEvent.click(screen.getByRole('button', { name: en.history }))
+    expect(await screen.findByRole('button', { name: en.historyCopy })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en.historyClear }))
+    fireEvent.click(screen.getByRole('button', { name: en.historyClearConfirm }))
+    await waitFor(() => expect(screen.getByText(en.historyEmpty)).toBeTruthy())
+    expect(window.localStorage.getItem('dsh-plugin-voice-cli:transcriptions:v1')).toBeNull()
+    expect(screen.getByText(en.historyCleared)).toBeTruthy()
   })
 })

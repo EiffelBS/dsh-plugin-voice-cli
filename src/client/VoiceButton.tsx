@@ -4,13 +4,17 @@ import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import { DEFAULT_RECORDING_SECONDS, type VoiceCliStatus } from '../protocol.ts'
 import { failureCode, fetchStatus, transcribeWav } from './api.ts'
 import {
+  copyTextToClipboard,
   dispatchEditorUndo,
+  editorSelectionRange,
   findDraftEditor,
   focusDraftEditor,
   registerVoiceControl,
   type VoiceControl,
 } from './controls.ts'
-import { CloseIcon, MicrophoneIcon, StopIcon, UndoIcon } from './icons.tsx'
+import { addToHistory, clearHistory, loadHistory, type TranscriptionHistoryEntry } from './history.ts'
+import { HistoryPanel } from './HistoryPanel.tsx'
+import { CloseIcon, HistoryIcon, MicrophoneIcon, StopIcon, UndoIcon } from './icons.tsx'
 import { RecorderError, VoiceRecorder } from './recorder.ts'
 import { CLIENT_CSS } from './styles.ts'
 
@@ -147,7 +151,12 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   const [elapsed, setElapsed] = useState(0)
   const [limitSeconds, setLimitSeconds] = useState<number>(DEFAULT_RECORDING_SECONDS)
   const [lastUndo, setLastUndo] = useState<LastUndo | null>(null)
-  const [announcement, setAnnouncement] = useState<'' | 'undoDone'>('')
+  const [announcement, setAnnouncement] = useState<string>('')
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [historyEntries, setHistoryEntries] = useState<readonly TranscriptionHistoryEntry[]>([])
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null)
+  const [confirmClear, setConfirmClear] = useState(false)
+  const [historyPos, setHistoryPos] = useState({ left: 8, bottom: 8 })
   const [, setDraftTick] = useState(0)
   const generation = useRef(0)
   const rootRef = useRef<HTMLSpanElement>(null)
@@ -160,6 +169,11 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
   const autoStopRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const maxDurationRef = useRef<number>(DEFAULT_RECORDING_SECONDS)
+  const historyBtnRef = useRef<HTMLButtonElement>(null)
+  const historyPanelRef = useRef<HTMLDivElement>(null)
+  const historyCloseRef = useRef<HTMLButtonElement>(null)
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const historyViaKeyboardRef = useRef(false)
 
   const clearTimers = useCallback((): void => {
     if (timerRef.current !== undefined) {
@@ -194,6 +208,8 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     setPending(undefined)
     setFeedback(null)
     setElapsed(0)
+    setHistoryOpen(false)
+    setConfirmClear(false)
     setPhase('idle')
   }, [cancelActive])
 
@@ -220,6 +236,25 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     const revision = (span as { draftRev?: unknown }).draftRev
     return typeof revision === 'number' && Number.isFinite(revision) ? revision : undefined
   }, [captureSpan])
+
+  /**
+   * Widen a collapsed captured caret to the draft selection it sits on, when
+   * the host handed back only the caret. A span that already covers the
+   * selection (or disagrees with the live selection) passes through as-is,
+   * so dictating over a selection replaces it in one undoable edit while
+   * every other insertion keeps the captured-caret behavior.
+   */
+  const resolveInsertionSpan = useCallback((captured: unknown, editor: HTMLElement | null): unknown => {
+    if (typeof captured !== 'object' || captured === null) return captured
+    const span = captured as { start?: unknown; end?: unknown; draftRev?: unknown }
+    if (typeof span.start !== 'number' || typeof span.end !== 'number' || typeof span.draftRev !== 'number') return captured
+    if (span.start !== span.end) return captured
+    if (editor === null) return captured
+    const selected = editorSelectionRange(editor)
+    if (selected === null) return captured
+    if (selected.end !== span.start && selected.start !== span.start) return captured
+    return { start: selected.start, end: selected.end, draftRev: span.draftRev }
+  }, [])
 
   const locateEditor = useCallback((): HTMLElement | null => {
     const known = editorRef.current
@@ -278,6 +313,9 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
         showFeedback({ key: 'empty', tone: 'error', action: 'retry' })
         return
       }
+      // Keep the transcript even if insertion is declined or conflicts: the
+      // history is the safety net for a lost draft, not a second editor.
+      setHistoryEntries(addToHistory(trimmed))
       const editor = locateEditor()
       // Explicit focus restores the composer after a toolbar click; background
       // edits alone can leave a blurred draft painted stale until the next click.
@@ -321,6 +359,8 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     setFeedback(null)
     setAnnouncement('')
     setElapsed(0)
+    setHistoryOpen(false)
+    setConfirmClear(false)
     setPhase('checking')
 
     let status: VoiceCliStatus
@@ -341,7 +381,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     setLimitSeconds(maxDurationRef.current)
     editorRef.current = findDraftEditor(rootRef.current) ?? (editorRef.current?.isConnected ? editorRef.current : null)
     try {
-      spanRef.current = inputActions.captureInsertion()
+      spanRef.current = resolveInsertionSpan(inputActions.captureInsertion(), editorRef.current)
     } catch {
       spanRef.current = undefined
     }
@@ -373,14 +413,14 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     autoStopRef.current = setTimeout(() => {
       void finishDictation(run)
     }, Math.max(1, maxDurationRef.current) * 1000)
-  }, [cancelActive, finishDictation, inputActions, locked, showFeedback])
+  }, [cancelActive, finishDictation, inputActions, locked, resolveInsertionSpan, showFeedback])
 
   const insertPending = useCallback((): void => {
     const text = pendingRef.current
     if (text === undefined) return
     try {
-      const span = inputActions.captureInsertion()
       const editor = locateEditor()
+      const span = resolveInsertionSpan(inputActions.captureInsertion(), editor)
       focusDraftEditor(editor)
       if (inputActions.insertText(text, span)) {
         const nextRevision = captureRevision()
@@ -392,7 +432,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     } catch {
       /* keep the transcript aside for another attempt */
     }
-  }, [captureRevision, inputActions, locateEditor, rememberUndo, resetToIdle])
+  }, [captureRevision, inputActions, locateEditor, rememberUndo, resetToIdle, resolveInsertionSpan])
 
   const draftRevision = liveDraftRevision ?? captureRevision()
   const canUndo = !locked && phase === 'idle' && lastUndo !== null
@@ -526,6 +566,91 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     if (!opened) setFeedback({ key: 'setupManual', tone: 'error', action: 'none' })
   }, [openSettings])
 
+  const HISTORY_PANEL_WIDTH = 340
+
+  const openHistory = useCallback((): void => {
+    setHistoryEntries(loadHistory())
+    setConfirmClear(false)
+    setCopiedIndex(null)
+    const button = historyBtnRef.current
+    if (button !== null) {
+      const rect = button.getBoundingClientRect()
+      const width = Math.min(HISTORY_PANEL_WIDTH, window.innerWidth - 16)
+      const left = Math.min(Math.max(rect.right - width, 8), Math.max(8, window.innerWidth - 8 - width))
+      const bottom = Math.max(8, window.innerHeight - rect.top + 8)
+      setHistoryPos({ left, bottom })
+    }
+    setHistoryOpen(true)
+  }, [])
+
+  const closeHistory = useCallback((): void => {
+    setHistoryOpen(false)
+    setConfirmClear(false)
+    const editor = locateEditor()
+    if (editor !== null) focusDraftEditor(editor)
+    else historyBtnRef.current?.focus()
+  }, [locateEditor])
+
+  const copyHistoryEntry = useCallback(async (entry: TranscriptionHistoryEntry, index: number): Promise<void> => {
+    if (!await copyTextToClipboard(entry.text)) return
+    setCopiedIndex(index)
+    setAnnouncement('historyCopied')
+    if (copiedTimerRef.current !== undefined) clearTimeout(copiedTimerRef.current)
+    copiedTimerRef.current = setTimeout(() => { setCopiedIndex(null) }, 1600)
+  }, [])
+
+  const confirmClearHistory = useCallback((): void => {
+    clearHistory()
+    setHistoryEntries([])
+    setConfirmClear(false)
+    setCopiedIndex(null)
+    setAnnouncement('historyCleared')
+  }, [])
+
+  // Load the stored history once; reopening re-reads it (another tab may have
+  // added or cleared entries meanwhile).
+  useEffect(() => {
+    setHistoryEntries(loadHistory())
+    return () => {
+      if (copiedTimerRef.current !== undefined) clearTimeout(copiedTimerRef.current)
+    }
+  }, [])
+
+  // Keyboard-opened panels take focus so the list is reachable at once; a
+  // mouse click leaves focus in the draft, matching the composer's rule.
+  useEffect(() => {
+    if (historyOpen && historyViaKeyboardRef.current) historyCloseRef.current?.focus()
+  }, [historyOpen])
+
+  useEffect(() => {
+    if (!historyOpen) return
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target as Node
+      if (historyPanelRef.current?.contains(target) === true) return
+      if (historyBtnRef.current?.contains(target) === true) return
+      setHistoryOpen(false)
+      setConfirmClear(false)
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        closeHistory()
+      }
+    }
+    const onResize = (): void => {
+      setHistoryOpen(false)
+      setConfirmClear(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', onResize)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('resize', onResize)
+    }
+  }, [historyOpen, closeHistory])
+
   // Keep focus in the draft when a toolbar control is pressed with the mouse;
   // keyboard activation still focuses the buttons normally.
   const keepComposerFocus = useCallback((event: ReactMouseEvent<HTMLButtonElement>): void => {
@@ -567,6 +692,39 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
           >
             <UndoIcon size={16} />
           </button>
+        )}
+        <button
+          ref={historyBtnRef}
+          type="button"
+          className="vc-trigger"
+          aria-label={t('history')}
+          title={t('history')}
+          aria-expanded={historyOpen}
+          disabled={locked}
+          onMouseDown={keepComposerFocus}
+          onClick={(event) => {
+            historyViaKeyboardRef.current = event.detail === 0
+            if (historyOpen) closeHistory()
+            else openHistory()
+          }}
+        >
+          <HistoryIcon size={16} />
+        </button>
+        {historyOpen && (
+          <HistoryPanel
+            t={t}
+            entries={historyEntries}
+            copiedIndex={copiedIndex}
+            confirmClear={confirmClear}
+            style={{ left: historyPos.left, bottom: historyPos.bottom }}
+            panelRef={historyPanelRef}
+            closeRef={historyCloseRef}
+            onCopy={(entry, index) => { void copyHistoryEntry(entry, index) }}
+            onRequestClear={() => { setConfirmClear(true) }}
+            onConfirmClear={confirmClearHistory}
+            onCancelClear={() => { setConfirmClear(false) }}
+            onClose={closeHistory}
+          />
         )}
       </span>
     )

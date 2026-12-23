@@ -17,6 +17,15 @@ export declare const en: {
     readonly undoDone: "Last transcription undone.";
     readonly undoFailed: "Could not undo the last transcription.";
     readonly undoUnavailable: "There is no transcription to undo.";
+    readonly history: "Transcription history";
+    readonly historyEmpty: "No transcriptions yet. When you finish a dictation, its text is kept here, on this device only.";
+    readonly historyLocal: "Kept only in this browser, on this device. Nothing here is sent anywhere.";
+    readonly historyClear: "Clear history";
+    readonly historyClearConfirm: "Erase everything";
+    readonly historyCleared: "History cleared.";
+    readonly historyCopied: "Copied";
+    readonly historyCopy: "Copy transcription";
+    readonly historyClose: "Close history";
     readonly 'install.title': "Before you dictate: install audio.cpp";
     readonly 'install.body': "Voice CLI uses audio.cpp for local speech recognition. audio.cpp and its speech models are not included: download the latest official release, unpack the whole archive, and keep its folders beside the program.";
     readonly 'install.windows': "Download for Windows";

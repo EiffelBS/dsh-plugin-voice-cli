@@ -72,6 +72,79 @@ export function focusDraftEditor(editor: HTMLElement | null): void {
   }
 }
 
+/**
+ * The selected range inside the draft editor, in draft coordinates, or null
+ * when there is no usable selection. Draft coordinates join paragraphs with
+ * a newline, which DOM ranges do not count, so each preceding paragraph
+ * adds one. Editors holding reference chips or other non-editable nodes are
+ * refused outright: their DOM text length does not match draft coordinates,
+ * and the caller's captured caret span stays authoritative there.
+ */
+export function editorSelectionRange(editor: HTMLElement): { start: number; end: number } | null {
+  const view = editor.ownerDocument.defaultView
+  const selection = view?.getSelection()
+  if (selection === undefined || selection === null || selection.rangeCount === 0) return null
+  const range = selection.getRangeAt(0)
+  if (range.collapsed) return null
+  if (!editor.contains(range.startContainer) || !editor.contains(range.endContainer)) return null
+  if (editor.querySelector('[contenteditable="false"]') !== null) return null
+  const start = draftOffsetOf(editor, range.startContainer, range.startOffset)
+  const end = draftOffsetOf(editor, range.endContainer, range.endOffset)
+  if (start === null || end === null || start >= end) return null
+  return { start, end }
+}
+
+function draftOffsetOf(editor: HTMLElement, container: Node, offset: number): number | null {
+  const document = editor.ownerDocument
+  const probe = document.createRange()
+  try {
+    probe.setStart(editor, 0)
+    probe.setEnd(container, offset)
+  } catch {
+    return null
+  }
+  const textLength = probe.toString().length
+  let blockIndex: number
+  if (container === editor) {
+    blockIndex = offset
+  } else {
+    let node: Node = container
+    while (node.parentNode !== null && node.parentNode !== editor) node = node.parentNode
+    if (node.parentNode !== editor) return null
+    blockIndex = [...editor.childNodes].indexOf(node as ChildNode)
+    if (blockIndex < 0) return null
+  }
+  // One newline joins each pair of paragraphs before the point.
+  return textLength + blockIndex
+}
+
+/** Copy text to the clipboard, with a textarea fallback for older engines. */
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText !== undefined) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    /* fall through to the textarea path */
+  }
+  try {
+    const area = document.createElement('textarea')
+    area.value = text
+    area.setAttribute('readonly', '')
+    area.style.position = 'fixed'
+    area.style.opacity = '0'
+    document.body.appendChild(area)
+    area.select()
+    area.setSelectionRange(0, text.length)
+    const copied = document.execCommand('copy')
+    area.remove()
+    return copied
+  } catch {
+    return false
+  }
+}
+
 function isApple(editor: HTMLElement): boolean {
   const platform = editor.ownerDocument.defaultView?.navigator.platform ?? ''
   return /mac|iphone|ipad|ipod/i.test(platform)
