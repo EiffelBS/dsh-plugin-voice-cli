@@ -439,6 +439,7 @@ describe('Voice CLI HTTP routes', () => {
       const install = tempDir()
       mkdirSync(join(install, 'bin'))
       writeFileSync(join(install, executable), 'cli')
+      if (process.platform !== 'win32') chmodSync(join(install, executable), 0o755)
       const list = async (path: unknown): Promise<Response> => await fetch(`${api.base}/api/voice-cli/picker/files`, {
         method: 'POST',
         headers: { origin: api.base, 'content-type': 'application/json' },
