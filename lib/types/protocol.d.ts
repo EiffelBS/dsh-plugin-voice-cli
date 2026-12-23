@@ -41,7 +41,7 @@ export interface VoiceCliSettings {
  * to the two-minute default, so a hand-edited config cannot wedge dictation.
  */
 export declare function normalizeMaxDurationSeconds(value: unknown): RecordingDurationSeconds;
-export type VoiceCliErrorCode = 'not-configured' | 'cli-missing' | 'cli-failed' | 'catalog-missing' | 'model-missing' | 'backend-unavailable' | 'invalid-audio' | 'audio-too-long' | 'empty' | 'busy' | 'timeout' | 'cancelled' | 'download-unavailable' | 'download-busy' | 'unknown-package' | 'invalid-request' | 'request-too-large' | 'forbidden' | 'method-not-allowed' | 'config-unavailable' | 'config-save-failed' | 'internal';
+export type VoiceCliErrorCode = 'not-configured' | 'cli-missing' | 'cli-failed' | 'catalog-missing' | 'model-missing' | 'backend-unavailable' | 'invalid-audio' | 'audio-too-long' | 'empty' | 'busy' | 'timeout' | 'cancelled' | 'download-unavailable' | 'download-busy' | 'insufficient-disk-space' | 'model-active' | 'unknown-package' | 'invalid-request' | 'request-too-large' | 'forbidden' | 'method-not-allowed' | 'config-unavailable' | 'config-save-failed' | 'internal';
 export interface ApiError {
     ok: false;
     error: {
@@ -129,6 +129,13 @@ export interface VoiceCliStatus {
     manager: ManagerView;
     downloads: ModelView[];
     download: DownloadView;
+    /**
+     * Free bytes on the volume holding the models folder, or null when it
+     * cannot be measured. Lets the settings page warn before a download that
+     * would not fit; the Host re-checks the same figure before spawning the
+     * model manager.
+     */
+    modelsRootFreeBytes: number | null;
     ready: boolean;
     setupIssue: SetupIssue;
 }
@@ -182,5 +189,9 @@ export type DownloadStartResponse = {
 export type DownloadCancelResponse = {
     ok: true;
     cancelled: boolean;
+} | ApiError;
+export type ModelRemoveResponse = {
+    ok: true;
+    freedBytes: number;
 } | ApiError;
 export declare function isApiError(value: unknown): value is ApiError;

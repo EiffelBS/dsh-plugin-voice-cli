@@ -9,6 +9,7 @@ const apiMocks = vi.hoisted(() => ({
   saveSettings: vi.fn(),
   startDownload: vi.fn(),
   cancelDownload: vi.fn(),
+  removeModel: vi.fn(),
   listPickerFiles: vi.fn(),
   pickProgramFile: vi.fn(),
   detectCli: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock('../src/client/api.ts', async (importOriginal) => {
     saveSettings: apiMocks.saveSettings,
     startDownload: apiMocks.startDownload,
     cancelDownload: apiMocks.cancelDownload,
+    removeModel: apiMocks.removeModel,
     listPickerFiles: apiMocks.listPickerFiles,
     pickProgramFile: apiMocks.pickProgramFile,
     detectCli: apiMocks.detectCli,
@@ -29,7 +31,7 @@ vi.mock('../src/client/api.ts', async (importOriginal) => {
 })
 
 import { ApiFailure } from '../src/client/api.ts'
-import { SettingsPage, type SettingsPageProps } from '../src/client/SettingsPage.tsx'
+import { SettingsPage, formatByteSize, type SettingsPageProps } from '../src/client/SettingsPage.tsx'
 import type { DirectoryPickerOwnerProps } from '../src/client/SettingsPage.tsx'
 import type { Translate } from '../src/client/VoiceButton.tsx'
 
@@ -51,7 +53,7 @@ const parakeet: ModelView = {
 }
 const beta: ModelView = {
   id: 'beta_q8', family: 'beta_asr', familyName: 'Beta ASR', label: 'Beta ASR Q8', precision: 'q8_0',
-  sizeBytes: null, languages: ['en'], acceptsLanguage: false, status: 'supported',
+  sizeBytes: 2_000_000_000, languages: ['en'], acceptsLanguage: false, status: 'supported',
 }
 
 function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
@@ -76,6 +78,7 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     manager: { state: 'ready', pythonVersion: '3.13.15' },
     downloads: [beta],
     download: { state: 'idle' },
+    modelsRootFreeBytes: 5_000_000_000,
     ready: true,
     setupIssue: 'none',
     ...overrides,
@@ -107,6 +110,7 @@ beforeEach(() => {
   apiMocks.saveSettings.mockReset().mockResolvedValue(undefined)
   apiMocks.startDownload.mockReset().mockResolvedValue(undefined)
   apiMocks.cancelDownload.mockReset().mockResolvedValue(true)
+  apiMocks.removeModel.mockReset().mockResolvedValue(1_151_272_416)
   apiMocks.listPickerFiles.mockReset()
   apiMocks.pickProgramFile.mockReset().mockResolvedValue({ outcome: 'unavailable' })
   apiMocks.detectCli.mockReset().mockResolvedValue({ outcome: 'not-found' })
@@ -485,5 +489,100 @@ describe('SettingsPage', () => {
     expect(cli.disabled).toBe(true)
     expect(screen.getByText(en['settings.readOnly'])).toBeTruthy()
     expect((screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('formats byte sizes with a unit a person can decide with', () => {
+    expect(formatByteSize(0, 'en')).toBe('0 B')
+    expect(formatByteSize(512, 'en')).toBe('512 B')
+    expect(formatByteSize(1536, 'en')).toBe('1.5 KiB')
+    expect(formatByteSize(1_151_272_416, 'en')).toBe('1.1 GiB')
+  })
+
+  it('shows installed sizes, the download size, and the free space', async () => {
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    expect(screen.getByText('1.1 GiB on this computer')).toBeTruthy()
+    expect(screen.getByText('873.3 MiB on this computer')).toBeTruthy()
+    expect(screen.getByText('This model needs about 1.9 GiB of space.')).toBeTruthy()
+    expect(screen.getByText('4.7 GiB is free where models are stored.')).toBeTruthy()
+    const downloadSelect = screen.getByLabelText(en['settings.downloadLabel']) as HTMLSelectElement
+    expect([...downloadSelect.options][0]?.textContent).toContain('1.9 GiB')
+  })
+
+  it('warns and disables the download when the announced size exceeds the free space', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({
+      downloads: [{ ...beta, sizeBytes: 6_000_000_000 }],
+      modelsRootFreeBytes: 5_000_000_000,
+    }))
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    expect(screen.getByText(
+      'Not enough space: this model needs about 5.6 GiB, but only 4.7 GiB is free where models are stored. Remove another model or free up space, then try again.',
+    )).toBeTruthy()
+    expect((screen.getByRole('button', { name: en['settings.downloadButton'] }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('explains a download the Host refused for lack of space', async () => {
+    apiMocks.startDownload.mockRejectedValueOnce(new ApiFailure('insufficient-disk-space'))
+    renderPage()
+    const downloadSelect = await screen.findByLabelText(en['settings.downloadLabel']) as HTMLSelectElement
+    expect(downloadSelect.value).toBe(beta.id)
+    fireEvent.click(screen.getByRole('button', { name: en['settings.downloadButton'] }))
+    expect(await screen.findByText(
+      'Not enough space: this model needs about 1.9 GiB, but only 4.7 GiB is free where models are stored. Remove another model or free up space, then try again.',
+    )).toBeTruthy()
+  })
+
+  it('removes an installed model after confirmation and reports the freed space', async () => {
+    apiMocks.fetchStatus.mockReset()
+      .mockResolvedValueOnce(status())
+      .mockResolvedValueOnce(status({ models: [parakeet], modelId: parakeet.id }))
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    fireEvent.click(screen.getByRole('button', { name: `${en['settings.removeModel']} : ${qwen.label}` }))
+    expect(screen.getByText(
+      'Remove Qwen3-ASR 0.6B Q8_0 GGUF? Its files will be deleted from this computer, freeing 1.1 GiB.',
+    )).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en['settings.removeConfirmButton'] }))
+    await waitFor(() => expect(apiMocks.removeModel).toHaveBeenCalledWith(qwen.id))
+    expect(await screen.findByText('Qwen3-ASR 0.6B Q8_0 GGUF removed, freeing 1.1 GiB.')).toBeTruthy()
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: `${en['settings.removeModel']} : ${qwen.label}` })).toBeNull()
+    })
+  })
+
+  it('cancels a pending model removal without calling the Host', async () => {
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    fireEvent.click(screen.getByRole('button', { name: `${en['settings.removeModel']} : ${qwen.label}` }))
+    expect(screen.getByRole('button', { name: en['settings.removeConfirmButton'] })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en.cancel }))
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: en['settings.removeConfirmButton'] })).toBeNull()
+    })
+    expect(apiMocks.removeModel).not.toHaveBeenCalled()
+  })
+
+  it('keeps the selected model from being removed until Automatic is chosen', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({
+      settings: { ...status().settings, model: qwen.id },
+      modelId: qwen.id,
+      autoModel: false,
+      languages: qwen.languages,
+    }))
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    expect(screen.getByText(en['settings.modelInUse'])).toBeTruthy()
+    expect((screen.getByRole('button', { name: `${en['settings.removeModel']} : ${qwen.label}` }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: `${en['settings.removeModel']} : ${parakeet.label}` }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('explains when the Host refuses removal of the selected model', async () => {
+    apiMocks.removeModel.mockRejectedValueOnce(new ApiFailure('model-active'))
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    fireEvent.click(screen.getByRole('button', { name: `${en['settings.removeModel']} : ${parakeet.label}` }))
+    fireEvent.click(screen.getByRole('button', { name: en['settings.removeConfirmButton'] }))
+    expect(await screen.findByText(en['settings.modelActiveCannotRemove'])).toBeTruthy()
   })
 })

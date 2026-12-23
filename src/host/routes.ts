@@ -45,6 +45,8 @@ function errorStatus(code: VoiceCliErrorCode): number {
       return 422
     case 'busy':
     case 'download-busy':
+    case 'insufficient-disk-space':
+    case 'model-active':
     case 'config-save-failed':
       return 409
     case 'cancelled':
@@ -255,6 +257,34 @@ export function makeVoiceCliRoutes(service: VoiceCliService, saveSettings: SaveS
       if (!guard(req, res)) return
       if (req.method !== 'POST') return methodNotAllowed(res, 'POST')
       writeJson(res, 200, { ok: true, cancelled: service.cancelDownload() })
+    }),
+
+    route('/model/remove', async (req, res) => {
+      if (!guard(req, res)) return
+      if (req.method !== 'POST') return methodNotAllowed(res, 'POST')
+      let input: unknown
+      try {
+        input = await readJsonBody(req, 4096)
+      } catch (error) {
+        if (error instanceof BodyTooLargeError) return writeApiError(res, 413, 'request-too-large')
+        return writeApiError(res, 400, 'invalid-request')
+      }
+      if (typeof input !== 'object' || input === null || Array.isArray(input)) return writeApiError(res, 400, 'invalid-request')
+      const modelId = (input as { modelId?: unknown }).modelId
+      if (typeof modelId !== 'string' || !/^[a-z0-9_]{1,128}$/.test(modelId)) return writeApiError(res, 400, 'invalid-request')
+      try {
+        const freedBytes = service.removeInstalledModel(modelId)
+        writeJson(res, 200, { ok: true, freedBytes })
+      } catch (error) {
+        if (error instanceof VoiceCliError) {
+          if (error.technical !== undefined) {
+            console.warn(`[dsh-plugin-voice-cli] model removal refused (${error.code}): ${error.technical}`)
+          }
+          return writeApiError(res, errorStatus(error.code), error.code)
+        }
+        console.warn('[dsh-plugin-voice-cli] model removal failed:', error)
+        writeApiError(res, 500, 'internal')
+      }
     }),
   ]
 }

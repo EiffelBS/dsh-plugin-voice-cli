@@ -12,6 +12,11 @@ export interface SettingsPageProps {
     /** Whether DSH registered its adaptive directory picker factory. */
     canBrowseDirectories?: () => boolean;
 }
+/**
+ * Human-readable byte size for model footprints and free space: the number
+ * a person decides with, shown with its unit. Binary units, one decimal.
+ */
+export declare function formatByteSize(bytes: number, localeId: string): string;
 /** Owner conversation passed to DSH's `directory.browser` Component Factory. */
 export interface DirectoryPickerOwnerProps {
     open: boolean;

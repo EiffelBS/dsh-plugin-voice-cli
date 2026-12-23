@@ -127,6 +127,17 @@ export const CLIENT_CSS = `
 .vc-advanced > summary:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; border-radius: 4px; }
 .vc-advancedBody { display: grid; gap: 12px; margin-top: 12px; }
 .vc-download { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 0.5px solid var(--dsw-alias-border-l1); }
+.vc-installed { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 0.5px solid var(--dsw-alias-border-l1); }
+.vc-modelList { list-style: none; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; }
+.vc-modelRow { display: flex; flex-direction: column; gap: 6px; padding: 9px 10px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }
+.vc-modelMain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.vc-modelLabel { flex: 1 1 160px; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.vc-modelMeta { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.vc-removeButton { color: var(--dsw-alias-state-error-primary); }
+.vc-removeButton:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.vc-removeButton:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.vc-removeConfirm { display: flex; flex-direction: column; gap: 6px; }
+.vc-removeConfirm .vc-help { color: var(--dsw-alias-label-secondary); }
 .vc-subTitle { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; color: var(--dsw-alias-label-primary); }
 .vc-downloadIntro { margin: 0; max-width: 68ch; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary); }
 .vc-downloadRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

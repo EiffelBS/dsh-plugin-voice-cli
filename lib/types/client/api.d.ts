@@ -21,5 +21,11 @@ export declare function transcribeWav(audio: Blob, signal: AbortSignal): Promise
 export declare function startDownload(packageId: string): Promise<void>;
 /** Ask the Host to stop the active model download. */
 export declare function cancelDownload(): Promise<boolean>;
+/**
+ * Ask the Host to remove one installed model's files. Only the package id
+ * travels; the Host resolves and confines the deletion itself. Returns the
+ * number of bytes freed.
+ */
+export declare function removeModel(modelId: string): Promise<number>;
 /** Extract a stable failure code from unknown errors thrown by API helpers. */
 export declare function failureCode(error: unknown): string;

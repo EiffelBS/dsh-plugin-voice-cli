@@ -74,6 +74,7 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     manager: { state: 'ready', pythonVersion: '3.13' },
     downloads: [],
     download: { state: 'idle' },
+    modelsRootFreeBytes: null,
     ready: true,
     setupIssue: 'none',
     ...overrides,

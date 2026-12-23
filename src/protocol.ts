@@ -81,6 +81,8 @@ export type VoiceCliErrorCode =
   | 'cancelled'
   | 'download-unavailable'
   | 'download-busy'
+  | 'insufficient-disk-space'
+  | 'model-active'
   | 'unknown-package'
   | 'invalid-request'
   | 'request-too-large'
@@ -189,6 +191,13 @@ export interface VoiceCliStatus {
   manager: ManagerView
   downloads: ModelView[]
   download: DownloadView
+  /**
+   * Free bytes on the volume holding the models folder, or null when it
+   * cannot be measured. Lets the settings page warn before a download that
+   * would not fit; the Host re-checks the same figure before spawning the
+   * model manager.
+   */
+  modelsRootFreeBytes: number | null
   ready: boolean
   setupIssue: SetupIssue
 }
@@ -234,6 +243,7 @@ export type ConfigSaveRequest = Partial<Record<SettingsKey, string>>
 export type ConfigSaveResponse = { ok: true } | ApiError
 export type DownloadStartResponse = { ok: true } | ApiError
 export type DownloadCancelResponse = { ok: true; cancelled: boolean } | ApiError
+export type ModelRemoveResponse = { ok: true; freedBytes: number } | ApiError
 
 export function isApiError(value: unknown): value is ApiError {
   if (typeof value !== 'object' || value === null) return false

@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -44,7 +44,7 @@ const readyProbe: CliProbe = {
   ],
 }
 
-function makeFixture(options: { withDownload?: boolean } = {}): { root: string; cliPath: string; modelsRoot: string; specsDir: string } {
+function makeFixture(options: { withDownload?: boolean; betaSizeBytes?: number } = {}): { root: string; cliPath: string; modelsRoot: string; specsDir: string } {
   const root = tempDir()
   const cliPath = join(root, 'release', 'audiocpp_cli.exe')
   const modelsRoot = join(root, 'store', 'models')
@@ -80,6 +80,7 @@ function makeFixture(options: { withDownload?: boolean } = {}): { root: string; 
       languages: ['en', 'fr'], options: { request: [] },
       packages: [{
         id: 'beta_q8', display_name: 'Beta ASR Q8', precision: 'q8_0', format: 'gguf',
+        ...(options.betaSizeBytes === undefined ? {} : { size_bytes: options.betaSizeBytes }),
         target_directory: 'beta-asr-q8', strip_prefix: 'Beta-ASR-GGUF',
         files: ['Beta-ASR-GGUF/beta-q8.gguf'], default: true,
       }],
@@ -476,6 +477,118 @@ describe('VoiceCliService model downloads', () => {
   })
 })
 
+describe('VoiceCliService disk space and model removal', () => {
+  type Fixture = ReturnType<typeof makeFixture>
+
+  function makeService(
+    fixture: Fixture,
+    settingsOverrides: Partial<VoiceCliSettings> = {},
+    seams: {
+      freeSpaceBytes?: (modelsRoot: string) => number | null
+      probeManager?: () => Promise<{ state: 'ready' | 'unavailable'; reason?: 'manager-missing'; kind?: 'python'; python?: string; scriptPath?: string; specsDir?: string; pythonVersion?: string }>
+    } = {},
+  ): VoiceCliService {
+    const settings = { ...baseSettings(fixture), ...settingsOverrides }
+    return new VoiceCliService({
+      getSettings: () => settings,
+      isEditable: () => true,
+      probeCli: async () => readyProbe,
+      probeManager: seams.probeManager ?? (async () => ({ state: 'unavailable', reason: 'manager-missing' as const })),
+      transcribe: async () => '',
+      ...(seams.freeSpaceBytes === undefined ? {} : { freeSpaceBytes: seams.freeSpaceBytes }),
+    })
+  }
+
+  const launchableManager = (fixture: Fixture) => async () => ({
+    state: 'ready' as const,
+    kind: 'python' as const,
+    python: 'python',
+    scriptPath: join(fixture.root, 'fake-manager.py'),
+    specsDir: fixture.specsDir,
+    pythonVersion: '3.13.0',
+  })
+
+  function errorCodeOf(run: () => unknown): string | undefined {
+    try {
+      run()
+      return undefined
+    } catch (error) {
+      return error instanceof VoiceCliError ? error.code : 'unexpected'
+    }
+  }
+
+  it('reports the free space of the models volume in status', async () => {
+    const fixture = makeFixture()
+    const seen: string[] = []
+    const service = makeService(fixture, {}, {
+      freeSpaceBytes: (modelsRoot) => { seen.push(modelsRoot); return 4242 },
+    })
+    const status = await service.status(true)
+    expect(status.modelsRootFreeBytes).toBe(4242)
+    expect(seen).toContain(resolve(fixture.modelsRoot))
+    service.dispose()
+  })
+
+  it('refuses a download whose announced size exceeds the free space, before starting', async () => {
+    const fixture = makeFixture({ betaSizeBytes: 1_000_000 })
+    const service = makeService(fixture, {}, {
+      freeSpaceBytes: () => 999,
+      probeManager: launchableManager(fixture),
+    })
+    await expect(service.startDownload('beta_q8')).rejects.toMatchObject({ code: 'insufficient-disk-space' })
+    expect(service.isDownloading()).toBe(false)
+    expect((await service.status(true)).download).toEqual({ state: 'idle' })
+    service.dispose()
+  })
+
+  it('lets a download through the space check when the announced size fits', async () => {
+    const fixture = makeFixture({ betaSizeBytes: 500 })
+    // The manager stays unavailable, so passing the space check surfaces as
+    // download-unavailable instead of insufficient-disk-space.
+    const service = makeService(fixture, {}, { freeSpaceBytes: () => 1000 })
+    await expect(service.startDownload('beta_q8')).rejects.toMatchObject({ code: 'download-unavailable' })
+    service.dispose()
+  })
+
+  it('never blocks a download whose size the catalog does not announce', async () => {
+    const fixture = makeFixture()
+    const service = makeService(fixture, {}, { freeSpaceBytes: () => 0 })
+    await expect(service.startDownload('beta_q8')).rejects.toMatchObject({ code: 'download-unavailable' })
+    service.dispose()
+  })
+
+  it('removes an installed model, frees its bytes, and drops it from the installed list', async () => {
+    const fixture = makeFixture()
+    const service = makeService(fixture)
+    const checkpoint = join(fixture.modelsRoot, 'Qwen3-ASR-0.6B-GGUF', 'qwen3-asr-0.6b-q8_0.gguf')
+    expect(readFileSync(checkpoint, 'utf8')).toBe('qwen weights')
+    const freed = service.removeInstalledModel('qwen3_asr_0_6b_q8_0')
+    expect(freed).toBe('qwen weights'.length)
+    expect(existsSync(checkpoint)).toBe(false)
+    const after = await service.status(true)
+    expect(after.models.map(model => model.id)).toEqual(['nolanguage_q8'])
+    service.dispose()
+  })
+
+  it('refuses to remove the explicitly selected model', () => {
+    const fixture = makeFixture()
+    const service = makeService(fixture, { model: 'qwen3_asr_0_6b_q8_0' })
+    expect(errorCodeOf(() => service.removeInstalledModel('qwen3_asr_0_6b_q8_0'))).toBe('model-active')
+    const checkpoint = join(fixture.modelsRoot, 'Qwen3-ASR-0.6B-GGUF', 'qwen3-asr-0.6b-q8_0.gguf')
+    expect(existsSync(checkpoint)).toBe(true)
+    service.dispose()
+  })
+
+  it('refuses unknown model ids without touching the models folder', () => {
+    const fixture = makeFixture()
+    const service = makeService(fixture)
+    expect(errorCodeOf(() => service.removeInstalledModel('nope_q8'))).toBe('unknown-package')
+    const checkpoint = join(fixture.modelsRoot, 'Qwen3-ASR-0.6B-GGUF', 'qwen3-asr-0.6b-q8_0.gguf')
+    expect(existsSync(checkpoint)).toBe(true)
+    service.dispose()
+  })
+})
+
 describe('audio.cpp program picker listing', () => {
   it('lists folders and executable programs, prioritizing audiocpp_cli', () => {
     const executable = process.platform === 'win32' ? 'audiocpp_cli.exe' : 'audiocpp_cli'
@@ -541,6 +654,7 @@ describe('Voice CLI HTTP routes', () => {
       manager: { state: 'unavailable', reason: 'manager-missing' },
       downloads: [],
       download: { state: 'idle' },
+      modelsRootFreeBytes: null,
       ready: true,
       setupIssue: 'none',
     }
@@ -574,6 +688,7 @@ describe('Voice CLI HTTP routes', () => {
       transcribe: vi.fn(async () => 'texte reconnu'),
       startDownload: vi.fn(async () => ({ ok: true })),
       cancelDownload: vi.fn(() => true),
+      removeInstalledModel: vi.fn(() => 4321),
       isDownloading: vi.fn(() => false),
       refresh: vi.fn(),
       dispose: vi.fn(),
@@ -748,6 +863,49 @@ describe('Voice CLI HTTP routes', () => {
       expect(await notFound.json()).toEqual({ ok: true, outcome: 'not-found' })
     } finally {
       await missing.close()
+    }
+  })
+
+  it('removes an installed model through the local route and validates the id', async () => {
+    const service = fakeService()
+    const api = await startServer(service)
+    try {
+      const remove = (body: unknown): Promise<Response> => fetch(`${api.base}/api/voice-cli/model/remove`, {
+        method: 'POST',
+        headers: { origin: api.base, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const ok = await remove({ modelId: 'qwen3_asr_0_6b_q8_0' })
+      expect(ok.status).toBe(200)
+      expect(await ok.json()).toEqual({ ok: true, freedBytes: 4321 })
+      expect((service as unknown as { removeInstalledModel: ReturnType<typeof vi.fn> }).removeInstalledModel)
+        .toHaveBeenCalledWith('qwen3_asr_0_6b_q8_0')
+      expect((await remove({ modelId: '../evil' })).status).toBe(400)
+      expect((await remove({ modelId: 42 })).status).toBe(400)
+      const wrongMethod = await fetch(`${api.base}/api/voice-cli/model/remove`, { method: 'GET', headers: { origin: api.base } })
+      expect(wrongMethod.status).toBe(405)
+      const anonymous = await fetch(`${api.base}/api/voice-cli/model/remove`, { method: 'POST', body: '{}' })
+      expect(anonymous.status).toBe(403)
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('maps a refused model removal to 409 with the stable code', async () => {
+    const service = fakeService({
+      removeInstalledModel: vi.fn(() => { throw new VoiceCliError('model-active') }),
+    })
+    const api = await startServer(service)
+    try {
+      const response = await fetch(`${api.base}/api/voice-cli/model/remove`, {
+        method: 'POST',
+        headers: { origin: api.base, 'content-type': 'application/json' },
+        body: JSON.stringify({ modelId: 'qwen3_asr_0_6b_q8_0' }),
+      })
+      expect(response.status).toBe(409)
+      expect(await response.json()).toEqual({ ok: false, error: { code: 'model-active' } })
+    } finally {
+      await api.close()
     }
   })
 

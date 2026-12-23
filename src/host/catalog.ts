@@ -6,9 +6,10 @@
  * single GGUF file. Installed packages are detected from the actual GGUF file
  * at the location described by the spec's target_directory.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, statfsSync, type Stats } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { ModelView } from '../protocol.ts'
+import { VoiceCliError } from './errors.ts'
 import { defaultModelsRootForCli, installRootsForCli, installRootsForCliDir } from './install-layout.ts'
 
 type RawSpec = {
@@ -32,6 +33,12 @@ type RawPackage = {
   files?: unknown
   strip_prefix?: unknown
   default?: unknown
+  size_bytes?: unknown
+  download_size_bytes?: unknown
+  total_size_bytes?: unknown
+  installed_size_bytes?: unknown
+  size?: unknown
+  download?: unknown
 }
 
 export interface SpecPackage {
@@ -43,6 +50,8 @@ export interface SpecPackage {
   packageFiles: string[]
   modelRelativePath: string
   isDefault: boolean
+  /** Size announced by the catalog for this package, when the spec carries one. */
+  sizeBytes: number | null
 }
 
 export interface SpecFamily {
@@ -58,6 +67,8 @@ export interface SpecFamily {
 export interface InstalledModel extends ModelView {
   /** Absolute path to the single GGUF checkpoint. */
   path: string
+  targetDirectory: string
+  packageFiles: string[]
 }
 
 export interface Catalog {
@@ -127,6 +138,31 @@ function stripInstallPrefix(file: string, prefix: string): string {
   const cleanPrefix = prefix.replace(/\\/g, '/').replace(/\/+$/, '')
   if (cleanPrefix !== '' && normalized.startsWith(cleanPrefix + '/')) return normalized.slice(cleanPrefix.length + 1)
   return normalized
+}
+
+function positiveByteCount(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : null
+}
+
+/**
+ * Size a spec announces for one package, when it carries one at all.
+ * Current audio.cpp specs rarely declare sizes, so this stays opportunistic:
+ * only a plausible positive number counts, and anything else is reported as
+ * unknown rather than guessed.
+ */
+function announcedSizeBytes(pkg: RawPackage): number | null {
+  for (const value of [pkg.size_bytes, pkg.download_size_bytes, pkg.total_size_bytes, pkg.installed_size_bytes, pkg.size]) {
+    const size = positiveByteCount(value)
+    if (size !== null) return size
+  }
+  if (typeof pkg.download === 'object' && pkg.download !== null) {
+    const download = pkg.download as Record<string, unknown>
+    for (const value of [download.size_bytes, download.download_size_bytes, download.total_size_bytes, download.size]) {
+      const size = positiveByteCount(value)
+      if (size !== null) return size
+    }
+  }
+  return null
 }
 
 function firstExistingDir(candidates: string[]): string | undefined {
@@ -213,6 +249,7 @@ export function parseSpec(raw: unknown): SpecFamily | undefined {
       packageFiles: stripped,
       modelRelativePath: ggufs[0]!,
       isDefault: pkg.default === true,
+      sizeBytes: announcedSizeBytes(pkg),
     })
   }
   const languages = stringList(spec.languages).filter(lang => lang !== 'auto')
@@ -241,6 +278,26 @@ function installedSize(path: string): number | null {
   } catch {
     return null
   }
+}
+
+/**
+ * Bytes a package occupies in the models folder: the regular files the
+ * spec declares for it that are actually present, measured with stat.
+ * Falls back to the checkpoint alone when no declared file can be sized.
+ */
+function packageInstalledSize(modelsRoot: string, pkg: SpecPackage, checkpointSize: number): number {
+  let total = 0
+  for (const rel of pkg.packageFiles) {
+    const path = resolveUnder(modelsRoot, pkg.targetDirectory, rel)
+    if (path === undefined) continue
+    try {
+      const stat = statSync(path)
+      if (stat.isFile()) total += stat.size
+    } catch {
+      // A missing companion file contributes nothing to the occupied size.
+    }
+  }
+  return total > 0 ? total : checkpointSize
 }
 
 /** Read all specs in a directory, ignoring malformed entries. */
@@ -296,7 +353,10 @@ export function readCatalog(cliPath: string, modelsRootSetting: string): Catalog
     const compatible: SpecPackage[] = []
     for (const pkg of family.packages) {
       const modelPath = modelsRoot === '' ? undefined : resolveUnder(modelsRoot, pkg.targetDirectory, pkg.modelRelativePath)
-      const size = modelPath === undefined ? null : installedSize(modelPath)
+      const checkpointSize = modelPath === undefined ? null : installedSize(modelPath)
+      const size = checkpointSize === null || modelPath === undefined
+        ? null
+        : packageInstalledSize(modelsRoot, pkg, checkpointSize)
       const view: ModelView = {
         id: pkg.id,
         family: family.family,
@@ -308,8 +368,8 @@ export function readCatalog(cliPath: string, modelsRootSetting: string): Catalog
         acceptsLanguage: family.acceptsLanguage,
         status: family.status,
       }
-      if (modelPath !== undefined && size !== null) {
-        installed.push({ ...view, path: modelPath })
+      if (modelPath !== undefined && checkpointSize !== null && size !== null) {
+        installed.push({ ...view, path: modelPath, targetDirectory: pkg.targetDirectory, packageFiles: pkg.packageFiles })
         familyInstalled = true
       } else {
         compatible.push(pkg)
@@ -325,7 +385,7 @@ export function readCatalog(cliPath: string, modelsRootSetting: string): Catalog
         familyName: family.displayName,
         label: labelFor(family, chosenDownload),
         precision: chosenDownload.precision,
-        sizeBytes: null,
+        sizeBytes: chosenDownload.sizeBytes,
         languages: family.languages,
         acceptsLanguage: family.acceptsLanguage,
         status: family.status,
@@ -383,4 +443,119 @@ export function directoryExists(path: string): boolean {
 /** True when a file path exists; exported for small probes and tests. */
 export function fileExists(path: string): boolean {
   return path !== '' && existsSync(path)
+}
+
+/** A package as the Host resolved it from the catalog, for removal. */
+export interface InstalledPackageRef {
+  id: string
+  targetDirectory: string
+  packageFiles: readonly string[]
+}
+
+function isStrictlyInside(base: string, target: string): boolean {
+  const rel = relative(base, target)
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
+}
+
+/**
+ * Free bytes on the volume holding `path`, measured with statfs. A folder
+ * that does not exist yet is measured through its nearest existing ancestor
+ * (the volume the folder will live on). Null when nothing can be measured.
+ */
+export function freeSpaceBytesForPath(path: string): number | null {
+  if (path === '') return null
+  let current = resolve(path)
+  for (;;) {
+    try {
+      const stats = statfsSync(current, { bigint: true })
+      const free = stats.bsize * stats.bfree
+      if (free < 0n) return null
+      return free > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(free)
+    } catch {
+      const parent = dirname(current)
+      if (parent === current) return null
+      current = parent
+    }
+  }
+}
+
+/**
+ * Remove one installed package's files from the models folder and return
+ * the bytes freed. Only the files the catalog declares for this package
+ * (plus the manager's per-package marker) are deleted: sibling precisions
+ * sharing the same folder keep their files, and folders are removed only
+ * once nothing else remains in them.
+ *
+ * Confinement is strict and Host-side: the package is re-resolved under
+ * the models folder, every target is validated before anything is
+ * deleted, and symlink escapes are refused. No client-supplied path ever
+ * reaches the filesystem through here.
+ */
+export function deleteInstalledPackageFiles(modelsRoot: string, pkg: InstalledPackageRef): number {
+  if (modelsRoot === '' || !isSafeRelativePath(pkg.targetDirectory)) throw new VoiceCliError('forbidden', 'refusing to remove a package outside the models folder')
+  const base = resolve(modelsRoot)
+  const packageDir = resolveUnder(base, pkg.targetDirectory)
+  if (packageDir === undefined || !isStrictlyInside(base, packageDir)) throw new VoiceCliError('forbidden', 'refusing to remove a package outside the models folder')
+  let realBase: string
+  let realPackageDir: string
+  try {
+    realBase = realpathSync(base)
+  } catch {
+    throw new VoiceCliError('model-missing', 'the models folder is missing')
+  }
+  try {
+    realPackageDir = realpathSync(packageDir)
+  } catch {
+    throw new VoiceCliError('model-missing', 'the installed package folder is missing')
+  }
+  if (!isStrictlyInside(realBase, realPackageDir)) throw new VoiceCliError('forbidden', 'refusing to remove a package outside the models folder')
+
+  const relatives = [...new Set(pkg.packageFiles)]
+  if (/^[a-z0-9_]{1,128}$/.test(pkg.id)) relatives.push(`.audiocpp-package-${pkg.id}.json`)
+  const targets: { absolute: string; size: number }[] = []
+  for (const rel of relatives) {
+    if (!isSafeRelativePath(rel)) throw new VoiceCliError('forbidden', 'refusing to remove a package outside the models folder')
+    const absolute = resolveUnder(packageDir, rel)
+    if (absolute === undefined || !isStrictlyInside(packageDir, absolute)) throw new VoiceCliError('forbidden', 'refusing to remove a package outside the models folder')
+    let info: Stats
+    try {
+      info = lstatSync(absolute)
+    } catch {
+      continue
+    }
+    if (info.isDirectory() && !info.isSymbolicLink()) throw new VoiceCliError('forbidden', 'refusing to remove a package outside the models folder')
+    let real: string
+    try {
+      real = realpathSync(absolute)
+    } catch {
+      continue
+    }
+    if (!isStrictlyInside(realBase, real)) throw new VoiceCliError('forbidden', 'refusing to remove a package outside the models folder')
+    targets.push({ absolute, size: info.isFile() ? info.size : 0 })
+  }
+
+  let freed = 0
+  for (const target of targets) {
+    rmSync(target.absolute, { force: true })
+    freed += target.size
+  }
+  // Drop folders left empty, deepest first, never the models folder itself.
+  const dirs = new Set<string>()
+  const collectUpToBase = (start: string): void => {
+    let dir = start
+    while (dir !== base && isStrictlyInside(base, dir)) {
+      dirs.add(dir)
+      dir = dirname(dir)
+    }
+  }
+  for (const target of targets) collectUpToBase(dirname(target.absolute))
+  collectUpToBase(packageDir)
+  for (const candidate of [...dirs].sort((a, b) => b.length - a.length)) {
+    try {
+      rmdirSync(candidate)
+    } catch {
+      // The folder still holds another package's files; keep it.
+    }
+  }
+  return freed
 }

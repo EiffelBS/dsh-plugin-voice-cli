@@ -50,6 +50,14 @@ Installation and setup guidance lives in [`README.md`](README.md).
   macOS and Linux) and fills the field with the first `audiocpp_cli` that
   passes its `--version` check. **Detect automatically** repeats the search
   on demand. The suggestion stays editable and is applied on save.
+- **Model sizes, disk-space check, and model removal.** The settings page now shows how much
+  space each installed model occupies, measured from its package files, and — when the catalog
+  announces it — how much a download needs beside the free space where models are stored. A
+  download whose announced size exceeds the free space is refused before the manager starts,
+  with both amounts in plain language instead of failing partway through. Installed models can
+  also be removed after confirmation: only that package's own files inside the models folder are
+  deleted (a sibling precision sharing the folder keeps its files), and the explicitly selected
+  model stays protected until the selection returns to **Automatic**.
 
 ## 0.1.1 - 2026-12-23
 

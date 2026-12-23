@@ -14,6 +14,8 @@ export interface VoiceCliServiceOptions {
     readCatalog?: (cliPath: string, modelsRoot: string) => Catalog;
     probeManager?: (requestedPython: string, resolution: ManagerResolution | undefined, specsDir: string | undefined) => Promise<ManagerInfo>;
     transcribe?: (request: TranscribeRequest) => Promise<string>;
+    /** Free-space probe for the models volume; production uses statfs. */
+    freeSpaceBytes?: (modelsRoot: string) => number | null;
     downloadTimeoutMs?: number;
     tempBase?: string;
 }
@@ -39,6 +41,7 @@ export declare class VoiceCliService {
     private managerFor;
     private backendsFromProbe;
     private resolveSelectedModel;
+    private freeSpaceFor;
     /** Build the complete status document for the settings page and mic preflight. */
     status(force?: boolean): Promise<VoiceCliStatus>;
     private invalidateCaches;
@@ -49,6 +52,15 @@ export declare class VoiceCliService {
     /** Start installing one downloadable package from the current catalog. */
     startDownload(packageId: string): Promise<DownloadStartResult>;
     cancelDownload(): boolean;
+    /**
+     * Remove one installed package's files from the models folder. The model
+     * must be installed right now (resolved Host-side from the catalog, never
+     * from a client path) and must not be the explicitly selected model:
+     * switching the selection back to Automatic first is what unblocks it.
+     * Removing the model Automatic would have picked is allowed; the next
+     * status simply picks another one or none. Returns the bytes freed.
+     */
+    removeInstalledModel(modelId: string): number;
     isDownloading(): boolean;
     /** Stop background work when the Host plugin unloads. */
     dispose(): void;

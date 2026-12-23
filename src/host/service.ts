@@ -17,6 +17,8 @@ import type {
 import { normalizeMaxDurationSeconds } from '../protocol.ts'
 import {
   chooseAutomaticModel,
+  deleteInstalledPackageFiles,
+  freeSpaceBytesForPath,
   readCatalog,
   viewOf,
   type Catalog,
@@ -60,6 +62,8 @@ export interface VoiceCliServiceOptions {
   readCatalog?: (cliPath: string, modelsRoot: string) => Catalog
   probeManager?: (requestedPython: string, resolution: ManagerResolution | undefined, specsDir: string | undefined) => Promise<ManagerInfo>
   transcribe?: (request: TranscribeRequest) => Promise<string>
+  /** Free-space probe for the models volume; production uses statfs. */
+  freeSpaceBytes?: (modelsRoot: string) => number | null
   downloadTimeoutMs?: number
   tempBase?: string
 }
@@ -191,6 +195,16 @@ export class VoiceCliService {
     return { active: chooseAutomaticModel(catalog.models), auto: true, missingExplicit: false }
   }
 
+  private freeSpaceFor(settings: VoiceCliSettings): number | null {
+    const modelsRoot = effectiveModelsRoot(settings)
+    if (modelsRoot === '') return null
+    try {
+      return (this.options.freeSpaceBytes ?? freeSpaceBytesForPath)(modelsRoot)
+    } catch {
+      return null
+    }
+  }
+
   /** Build the complete status document for the settings page and mic preflight. */
   async status(force = false): Promise<VoiceCliStatus> {
     const settings = this.options.getSettings()
@@ -255,6 +269,7 @@ export class VoiceCliService {
       manager: managerInfoToView(manager),
       downloads,
       download,
+      modelsRootFreeBytes: this.freeSpaceFor(settings),
       ready: setupIssue === 'none',
       setupIssue,
     }
@@ -346,6 +361,18 @@ export class VoiceCliService {
     }
     const modelsRoot = effectiveModelsRoot(settings)
     if (modelsRoot === '') throw new VoiceCliError('download-unavailable')
+    // Refuse before spawning the manager when the size the catalog
+    // announces for this package does not fit where models are stored.
+    if (target.sizeBytes !== null) {
+      const freeBytes = this.freeSpaceFor(settings)
+      if (freeBytes !== null && target.sizeBytes > freeBytes) {
+        throw new VoiceCliError(
+          'insufficient-disk-space',
+          'not enough free space where models are stored',
+          `package ${packageId} needs about ${target.sizeBytes} bytes, ${freeBytes} free on the models volume`,
+        )
+      }
+    }
     const cliDir = settings.cliPath === '' ? '' : dirname(resolve(settings.cliPath))
     const result = this.downloadManager.start({
       kind: manager.kind as ManagerKind,
@@ -368,6 +395,39 @@ export class VoiceCliService {
 
   cancelDownload(): boolean {
     return this.downloadManager.cancel()
+  }
+
+  /**
+   * Remove one installed package's files from the models folder. The model
+   * must be installed right now (resolved Host-side from the catalog, never
+   * from a client path) and must not be the explicitly selected model:
+   * switching the selection back to Automatic first is what unblocks it.
+   * Removing the model Automatic would have picked is allowed; the next
+   * status simply picks another one or none. Returns the bytes freed.
+   */
+  removeInstalledModel(modelId: string): number {
+    if (this.downloadManager.isRunning()) throw new VoiceCliError('download-busy')
+    if (this.dictating) throw new VoiceCliError('busy')
+    const settings = this.options.getSettings()
+    const catalog = this.catalogFor(settings.cliPath, settings.modelsRoot, false)
+    const model = catalog.models.find(option => option.id === modelId)
+    if (model === undefined) throw new VoiceCliError('unknown-package')
+    if (settings.model === modelId) {
+      throw new VoiceCliError('model-active', 'the selected model cannot be removed')
+    }
+    const modelsRoot = effectiveModelsRoot(settings)
+    if (modelsRoot === '') throw new VoiceCliError('model-missing')
+    let freed: number
+    try {
+      freed = deleteInstalledPackageFiles(modelsRoot, model)
+    } catch (error) {
+      if (error instanceof VoiceCliError) throw error
+      const detail = error instanceof Error ? error.message : String(error)
+      throw new VoiceCliError('internal', 'could not remove the installed model', detail)
+    }
+    // The installed-model scan must not keep serving the removed package.
+    this.catalogCache = undefined
+    return freed
   }
 
   isDownloading(): boolean {

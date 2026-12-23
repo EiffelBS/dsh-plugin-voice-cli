@@ -13,7 +13,7 @@ import {
   type VoiceCliSettings,
   type VoiceCliStatus,
 } from '../protocol.ts'
-import { cancelDownload, detectCli, failureCode, fetchStatus, pickProgramFile, saveSettings, startDownload } from './api.ts'
+import { cancelDownload, detectCli, failureCode, fetchStatus, pickProgramFile, removeModel, saveSettings, startDownload } from './api.ts'
 import { FileIcon, FolderIcon, PasteIcon } from './icons.tsx'
 import { AUDIO_CPP_LATEST_RELEASE_URL } from './links.ts'
 import { ProgramPicker } from './ProgramPicker.tsx'
@@ -33,10 +33,29 @@ export interface SettingsPageProps {
   canBrowseDirectories?: () => boolean
 }
 
-type Notice = { tone: 'ok' | 'info' | 'error'; key: string; model?: string }
+type Notice = { tone: 'ok' | 'info' | 'error'; key: string; model?: string; params?: Record<string, string> }
 type PathField = 'cliPath' | 'modelsRoot'
 type PathNotice = { field: PathField; key: string }
 type DetectNotice = { tone: 'ok' | 'info' | 'error'; key: string; version?: string }
+
+/**
+ * Human-readable byte size for model footprints and free space: the number
+ * a person decides with, shown with its unit. Binary units, one decimal.
+ */
+export function formatByteSize(bytes: number, localeId: string): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return ''
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'] as const
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit += 1
+  }
+  const amount = unit === 0
+    ? String(Math.round(value))
+    : new Intl.NumberFormat(localeId, { maximumFractionDigits: 1 }).format(value)
+  return `${amount} ${units[unit]}`
+}
 
 /** Owner conversation passed to DSH's `directory.browser` Component Factory. */
 export interface DirectoryPickerOwnerProps {
@@ -148,6 +167,9 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const [downloadId, setDownloadId] = useState('')
   const [downloadBusy, setDownloadBusy] = useState(false)
   const [downloadNotice, setDownloadNotice] = useState<Notice | null>(null)
+  const [removeConfirmId, setRemoveConfirmId] = useState('')
+  const [removeBusyId, setRemoveBusyId] = useState('')
+  const [removeNotice, setRemoveNotice] = useState<Notice | null>(null)
   const previousDownloadState = useRef<string>('idle')
   const baseId = useId()
   const localeId = ((): string => {
@@ -307,15 +329,58 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
     } catch (error) {
       const code = failureCode(error)
       let key = 'settings.downloadFailed'
+      let params: Record<string, string> | undefined
       if (code === 'download-busy') key = 'settings.downloadAlreadyRunning'
+      else if (code === 'insufficient-disk-space') {
+        // The Host refused before starting; explain with the sizes it had.
+        const option = status.downloads.find(candidate => candidate.id === downloadId)
+        const size = option?.sizeBytes ?? null
+        const free = status.modelsRootFreeBytes
+        if (size !== null && free !== null) {
+          key = 'settings.downloadInsufficientSpace'
+          params = { size: formatByteSize(size, localeId), free: formatByteSize(free, localeId) }
+        } else {
+          key = 'settings.downloadInsufficientSpaceShort'
+        }
+      }
       else if (code === 'download-unavailable' || code === 'catalog-missing' || code === 'config-unavailable') {
         key = managerUnavailableKey(status.manager.reason)
       }
-      setDownloadNotice({ tone: 'error', key })
+      setDownloadNotice({ tone: 'error', key, ...(params === undefined ? {} : { params }) })
     } finally {
       setDownloadBusy(false)
     }
-  }, [downloadBusy, downloadId, refresh, status])
+  }, [downloadBusy, downloadId, localeId, refresh, status])
+
+  const confirmRemove = useCallback(async (model: ModelView): Promise<void> => {
+    if (removeBusyId !== '') return
+    setRemoveBusyId(model.id)
+    setRemoveNotice(null)
+    try {
+      const freed = await removeModel(model.id)
+      setRemoveConfirmId('')
+      setRemoveNotice(freed > 0
+        ? { tone: 'ok', key: 'settings.modelRemovedFreed', model: model.label, params: { size: formatByteSize(freed, localeId) } }
+        : { tone: 'ok', key: 'settings.modelRemoved', model: model.label })
+      await refresh(true, true)
+    } catch (error) {
+      const code = failureCode(error)
+      setRemoveNotice(code === 'model-active'
+        ? { tone: 'error', key: 'settings.modelActiveCannotRemove' }
+        : { tone: 'error', key: 'settings.modelRemoveFailed', model: model.label })
+      if (code === 'unknown-package') await refresh(true, true)
+    } finally {
+      setRemoveBusyId('')
+    }
+  }, [localeId, refresh, removeBusyId])
+
+  const noticeText = useCallback((notice: Notice): string => {
+    const params = {
+      ...(notice.model === undefined ? {} : { model: notice.model }),
+      ...(notice.params ?? {}),
+    }
+    return Object.keys(params).length === 0 ? t(notice.key) : t(notice.key, params)
+  }, [t])
 
   const stopDownload = useCallback(async (): Promise<void> => {
     if (downloadBusy) return
@@ -381,10 +446,19 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const downloadingLabel = status.download.label ?? selectedDownload?.label ?? ''
   const percent = status.download.percent
   const progressLabel = percent !== undefined ? `${percent} %` : undefined
-  const canDownload = canEdit && managerReady && !running && !downloadBusy && downloadId !== ''
+  const selectedDownloadSize = selectedDownload?.sizeBytes ?? null
+  const freeSpaceBytes = status.modelsRootFreeBytes
+  const selectedDownloadSizeLabel = selectedDownloadSize === null ? '' : formatByteSize(selectedDownloadSize, localeId)
+  const freeSpaceLabel = freeSpaceBytes === null ? '' : formatByteSize(freeSpaceBytes, localeId)
+  const insufficientSpace = selectedDownloadSize !== null && freeSpaceBytes !== null && selectedDownloadSize > freeSpaceBytes
+  const canDownload = canEdit && managerReady && !running && !downloadBusy && downloadId !== '' && !insufficientSpace
   const canBrowse = props.renderFactorySlot !== undefined && (props.canBrowseDirectories?.() ?? true)
   const detectedCli = status.detectedCli
   const autoDetected = detectedCli !== undefined && status.settings.cliPath === '' && draft.cliPath === detectedCli.path
+
+  const modelOptionLabel = (model: ModelView): string => model.sizeBytes === null
+    ? model.label
+    : `${model.label} · ${formatByteSize(model.sizeBytes, localeId)}`
 
   const handleOpenShortcuts = (): void => {
     let opened = false
@@ -680,7 +754,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                 {modelGroups.map(group => (
                   <optgroup key={group.family} label={group.familyName}>
                     {group.models.map(model => (
-                      <option key={model.id} value={model.id}>{model.label}</option>
+                      <option key={model.id} value={model.id}>{modelOptionLabel(model)}</option>
                     ))}
                   </optgroup>
                 ))}
@@ -818,6 +892,81 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
           </div>
         </form>
 
+        {status.models.length > 0 && (
+          <div className="vc-installed">
+            <h4 className="vc-subTitle">{t('settings.installedHeading')}</h4>
+            <p className="vc-downloadIntro">{t('settings.installedIntro')}</p>
+            <ul className="vc-modelList">
+              {status.models.map(model => {
+                const inUse = draft.model === model.id || status.settings.model === model.id
+                const confirming = removeConfirmId === model.id
+                const removing = removeBusyId === model.id
+                return (
+                  <li key={model.id} className="vc-modelRow">
+                    <div className="vc-modelMain">
+                      <span className="vc-modelLabel">{model.label}</span>
+                      <span className="vc-modelMeta">
+                        {model.sizeBytes !== null && (
+                          <span className="vc-help">{t('settings.modelSizeOnDisk', { size: formatByteSize(model.sizeBytes, localeId) })}</span>
+                        )}
+                        {inUse && <span className="vc-help">{t('settings.modelInUse')}</span>}
+                      </span>
+                      {!confirming && (
+                        <button
+                          type="button"
+                          className="vc-secondary vc-removeButton"
+                          aria-label={`${t('settings.removeModel')} : ${model.label}`}
+                          aria-busy={removing}
+                          onClick={() => { setRemoveNotice(null); setRemoveConfirmId(model.id) }}
+                          disabled={!canEdit || inUse || running || removeBusyId !== ''}
+                        >
+                          {t('settings.removeModel')}
+                        </button>
+                      )}
+                    </div>
+                    {confirming && (
+                      <div className="vc-removeConfirm">
+                        <p className="vc-help" role="alert">
+                          {model.sizeBytes !== null
+                            ? t('settings.removeConfirm', { model: model.label, size: formatByteSize(model.sizeBytes, localeId) })
+                            : t('settings.removeConfirmNoSize', { model: model.label })}
+                        </p>
+                        <div className="vc-downloadRow">
+                          <button
+                            type="button"
+                            className="vc-secondary vc-removeButton"
+                            aria-busy={removing}
+                            onClick={() => { void confirmRemove(model) }}
+                            disabled={!canEdit || removing}
+                          >
+                            {t('settings.removeConfirmButton')}
+                          </button>
+                          <button
+                            type="button"
+                            className="vc-secondary"
+                            onClick={() => setRemoveConfirmId('')}
+                            disabled={removing}
+                          >
+                            {t('cancel')}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+            {removeNotice !== null && (
+              <p
+                className={removeNotice.tone === 'ok' ? 'vc-successText' : 'vc-errorText'}
+                role={removeNotice.tone === 'ok' ? 'status' : 'alert'}
+              >
+                {noticeText(removeNotice)}
+              </p>
+            )}
+          </div>
+        )}
+
         <div className="vc-download">
           <h4 className="vc-subTitle">{t('settings.downloadHeading')}</h4>
           <p className="vc-downloadIntro">{t('settings.downloadIntro')}</p>
@@ -832,7 +981,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                 disabled={running || downloadBusy || !canEdit}
               >
                 {status.downloads.map(option => (
-                  <option key={option.id} value={option.id}>{option.label}</option>
+                  <option key={option.id} value={option.id}>{modelOptionLabel(option)}</option>
                 ))}
               </select>
               {running ? (
@@ -855,6 +1004,18 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                 </button>
               )}
             </div>
+          )}
+
+          {!running && selectedDownloadSize !== null && (
+            <p className="vc-help">{t('settings.downloadNeedsSize', { size: selectedDownloadSizeLabel })}</p>
+          )}
+          {!running && freeSpaceBytes !== null && (
+            <p className="vc-help">{t('settings.downloadSpaceFree', { free: freeSpaceLabel })}</p>
+          )}
+          {!running && insufficientSpace && (
+            <p className="vc-errorText" role="alert">
+              {t('settings.downloadInsufficientSpace', { size: selectedDownloadSizeLabel, free: freeSpaceLabel })}
+            </p>
           )}
 
           {running && (
@@ -899,7 +1060,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                   : 'vc-help'}
               role={downloadNotice.tone === 'error' ? 'alert' : 'status'}
             >
-              {t(downloadNotice.key, downloadNotice.model === undefined ? undefined : { model: downloadNotice.model })}
+              {noticeText(downloadNotice)}
             </p>
           )}
         </div>

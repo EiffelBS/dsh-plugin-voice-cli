@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -12,7 +12,9 @@ import {
 } from '../src/protocol.ts'
 import {
   chooseAutomaticModel,
+  deleteInstalledPackageFiles,
   findSpecsDir,
+  freeSpaceBytesForPath,
   parseSpec,
   readCatalog,
   readSpecs,
@@ -49,6 +51,7 @@ function spec(overrides: Record<string, unknown> = {}): Record<string, unknown> 
         display_name: 'Alpha ASR 0.6B Q8',
         format: 'gguf',
         precision: 'q8_0',
+        size_bytes: 12345,
         target_directory: 'Alpha-ASR-GGUF',
         strip_prefix: 'Alpha-ASR-GGUF',
         default: true,
@@ -99,6 +102,7 @@ function catalogFixture(): { root: string; modelsRoot: string; specsDir: string 
       display_name: 'Beta ASR Q8',
       format: 'gguf',
       precision: 'q8_0',
+      size_bytes: 424242,
       target_directory: 'beta-asr-q8',
       files: ['Beta-ASR-GGUF/beta-q8.gguf'],
       strip_prefix: 'Beta-ASR-GGUF',
@@ -110,6 +114,7 @@ function catalogFixture(): { root: string; modelsRoot: string; specsDir: string 
   writeFileSync(join(specsDir, 'invalid.json'), '{ this is not json', 'utf8')
   mkdirSync(join(modelsRoot, 'Alpha-ASR-GGUF'), { recursive: true })
   writeFileSync(join(modelsRoot, 'Alpha-ASR-GGUF', 'alpha-q8.gguf'), 'fake-weights')
+  writeFileSync(join(modelsRoot, 'Alpha-ASR-GGUF', 'README.txt'), 'readme')
   return { root, modelsRoot, specsDir }
 }
 
@@ -176,6 +181,9 @@ describe('model catalog', () => {
     expect(parsed?.packages.map(pkg => pkg.id)).toEqual(['alpha_q8', 'alpha_f16'])
     expect(parsed?.packages[0]?.modelRelativePath).toBe('alpha-q8.gguf')
     expect(parsed?.packages[0]?.packageFiles).toEqual(['alpha-q8.gguf', 'README.txt'])
+    // A size the spec announces is carried through; an absent one stays unknown.
+    expect(parsed?.packages[0]?.sizeBytes).toBe(12345)
+    expect(parsed?.packages[1]?.sizeBytes).toBeNull()
     expect(parseSpec(spec({ category: 'tts', tasks: ['tts'] }))).toBeUndefined()
     const noLanguage = parseSpec(spec({ options: { request: [{ name: 'keep_language_tags' }] } }))
     expect(noLanguage?.acceptsLanguage).toBe(false)
@@ -208,8 +216,11 @@ describe('model catalog', () => {
     expect(catalog.models.map(model => model.id)).toEqual(['alpha_q8'])
     expect(catalog.models[0]?.acceptsLanguage).toBe(true)
     expect(catalog.models[0]?.path).toBe(join(modelsRoot, 'Alpha-ASR-GGUF', 'alpha-q8.gguf'))
+    // Installed size measures every declared package file present on disk.
+    expect(catalog.models[0]?.sizeBytes).toBe('fake-weights'.length + 'readme'.length)
     expect(catalog.downloads.map(model => model.id)).toEqual(['beta_q8'])
     expect(catalog.downloads[0]?.acceptsLanguage).toBe(false)
+    expect(catalog.downloads[0]?.sizeBytes).toBe(424242)
     // An installed family suggests no alternate precision.
     mkdirSync(join(modelsRoot, 'beta-asr-q8'), { recursive: true })
     writeFileSync(join(modelsRoot, 'beta-asr-q8', 'beta-q8.gguf'), 'weights')
@@ -230,7 +241,7 @@ describe('model catalog', () => {
   it('prefers a recommended family and then the smallest package', () => {
     const make = (id: string, family: string, sizeBytes: number): InstalledModel => ({
       id, family, familyName: family, label: id, precision: 'q8_0', sizeBytes, languages: ['fr'], acceptsLanguage: true,
-      status: 'supported', path: `C:/models/${id}.gguf`,
+      status: 'supported', path: `C:/models/${id}.gguf`, targetDirectory: 'pkg', packageFiles: ['model.gguf'],
     })
     const models: InstalledModel[] = [
       make('alpha_big', 'alpha_asr', 5),
@@ -240,6 +251,105 @@ describe('model catalog', () => {
     ]
     const picked = chooseAutomaticModel(models)
     expect(picked?.id).toBe('parakeet_small')
+  })
+})
+
+describe('installed package removal and free space', () => {
+  function codeOf(run: () => unknown): string | undefined {
+    try {
+      run()
+      return undefined
+    } catch (error) {
+      return error instanceof VoiceCliError ? error.code : 'unexpected'
+    }
+  }
+
+  it('measures free space and falls back to an existing ancestor', () => {
+    const root = tempDir()
+    const free = freeSpaceBytesForPath(root)
+    expect(typeof free).toBe('number')
+    expect(free).toBeGreaterThanOrEqual(0)
+    expect(freeSpaceBytesForPath(join(root, 'missing', 'deep'))).toBeGreaterThanOrEqual(0)
+    expect(freeSpaceBytesForPath('')).toBeNull()
+  })
+
+  it('deletes only the package files (and its marker) and drops the empty folder', () => {
+    const root = tempDir()
+    const modelsRoot = join(root, 'models')
+    const pkgDir = join(modelsRoot, 'Alpha-ASR-GGUF')
+    mkdirSync(pkgDir, { recursive: true })
+    writeFileSync(join(pkgDir, 'alpha-q8.gguf'), 'fake-weights')
+    writeFileSync(join(pkgDir, 'README.txt'), 'readme')
+    writeFileSync(join(pkgDir, '.audiocpp-package-alpha_q8.json'), '{}')
+    writeFileSync(join(modelsRoot, 'keep.txt'), 'keep')
+    const freed = deleteInstalledPackageFiles(modelsRoot, {
+      id: 'alpha_q8',
+      targetDirectory: 'Alpha-ASR-GGUF',
+      packageFiles: ['alpha-q8.gguf', 'README.txt'],
+    })
+    expect(freed).toBe('fake-weights'.length + 'readme'.length + '{}'.length)
+    expect(existsSync(pkgDir)).toBe(false)
+    expect(readFileSync(join(modelsRoot, 'keep.txt'), 'utf8')).toBe('keep')
+    expect(existsSync(modelsRoot)).toBe(true)
+  })
+
+  it('keeps a sibling precision\'s files when they share the folder', () => {
+    const root = tempDir()
+    const modelsRoot = join(root, 'models')
+    const pkgDir = join(modelsRoot, 'Shared-GGUF')
+    mkdirSync(pkgDir, { recursive: true })
+    writeFileSync(join(pkgDir, 'a-q8.gguf'), 'aaaa')
+    writeFileSync(join(pkgDir, 'a-f16.gguf'), 'bbbbbb')
+    const freed = deleteInstalledPackageFiles(modelsRoot, {
+      id: 'shared_q8',
+      targetDirectory: 'Shared-GGUF',
+      packageFiles: ['a-q8.gguf'],
+    })
+    expect(freed).toBe(4)
+    expect(existsSync(join(pkgDir, 'a-q8.gguf'))).toBe(false)
+    expect(readFileSync(join(pkgDir, 'a-f16.gguf'), 'utf8')).toBe('bbbbbb')
+    expect(existsSync(pkgDir)).toBe(true)
+  })
+
+  it('refuses traversal targets before deleting anything', () => {
+    const root = tempDir()
+    const modelsRoot = join(root, 'models')
+    const pkgDir = join(modelsRoot, 'pkg')
+    mkdirSync(pkgDir, { recursive: true })
+    writeFileSync(join(pkgDir, 'model.gguf'), 'weights')
+    writeFileSync(join(modelsRoot, 'evil.txt'), 'evil')
+    const code = codeOf(() => deleteInstalledPackageFiles(modelsRoot, {
+      id: 'pkg_q8',
+      targetDirectory: 'pkg',
+      packageFiles: ['model.gguf', '../evil.txt'],
+    }))
+    expect(code).toBe('forbidden')
+    // Nothing was deleted: validation runs before any removal.
+    expect(existsSync(join(pkgDir, 'model.gguf'))).toBe(true)
+    expect(existsSync(join(modelsRoot, 'evil.txt'))).toBe(true)
+    const escapeCode = codeOf(() => deleteInstalledPackageFiles(modelsRoot, {
+      id: 'pkg_q8',
+      targetDirectory: '../outside',
+      packageFiles: ['model.gguf'],
+    }))
+    expect(escapeCode).toBe('forbidden')
+  })
+
+  it.skipIf(process.platform === 'win32')('refuses a package file that symlinks outside the models folder', () => {
+    const root = tempDir()
+    const modelsRoot = join(root, 'models')
+    const pkgDir = join(modelsRoot, 'pkg')
+    mkdirSync(pkgDir, { recursive: true })
+    const outside = join(root, 'outside.txt')
+    writeFileSync(outside, 'secret')
+    symlinkSync(outside, join(pkgDir, 'model.gguf'))
+    const code = codeOf(() => deleteInstalledPackageFiles(modelsRoot, {
+      id: 'pkg_q8',
+      targetDirectory: 'pkg',
+      packageFiles: ['model.gguf'],
+    }))
+    expect(code).toBe('forbidden')
+    expect(readFileSync(outside, 'utf8')).toBe('secret')
   })
 })
 

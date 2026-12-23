@@ -8,6 +8,8 @@ export interface SpecPackage {
     packageFiles: string[];
     modelRelativePath: string;
     isDefault: boolean;
+    /** Size announced by the catalog for this package, when the spec carries one. */
+    sizeBytes: number | null;
 }
 export interface SpecFamily {
     family: string;
@@ -21,6 +23,8 @@ export interface SpecFamily {
 export interface InstalledModel extends ModelView {
     /** Absolute path to the single GGUF checkpoint. */
     path: string;
+    targetDirectory: string;
+    packageFiles: string[];
 }
 export interface Catalog {
     /** Directory the specs were read from, or undefined when none was found. */
@@ -60,3 +64,28 @@ export declare function viewOf(model: InstalledModel): ModelView;
 export declare function directoryExists(path: string): boolean;
 /** True when a file path exists; exported for small probes and tests. */
 export declare function fileExists(path: string): boolean;
+/** A package as the Host resolved it from the catalog, for removal. */
+export interface InstalledPackageRef {
+    id: string;
+    targetDirectory: string;
+    packageFiles: readonly string[];
+}
+/**
+ * Free bytes on the volume holding `path`, measured with statfs. A folder
+ * that does not exist yet is measured through its nearest existing ancestor
+ * (the volume the folder will live on). Null when nothing can be measured.
+ */
+export declare function freeSpaceBytesForPath(path: string): number | null;
+/**
+ * Remove one installed package's files from the models folder and return
+ * the bytes freed. Only the files the catalog declares for this package
+ * (plus the manager's per-package marker) are deleted: sibling precisions
+ * sharing the same folder keep their files, and folders are removed only
+ * once nothing else remains in them.
+ *
+ * Confinement is strict and Host-side: the package is re-resolved under
+ * the models folder, every target is validated before anything is
+ * deleted, and symlink escapes are refused. No client-supplied path ever
+ * reaches the filesystem through here.
+ */
+export declare function deleteInstalledPackageFiles(modelsRoot: string, pkg: InstalledPackageRef): number;

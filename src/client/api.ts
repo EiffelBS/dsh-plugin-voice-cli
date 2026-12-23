@@ -148,6 +148,24 @@ export async function cancelDownload(): Promise<boolean> {
   return payload.cancelled === true
 }
 
+/**
+ * Ask the Host to remove one installed model's files. Only the package id
+ * travels; the Host resolves and confines the deletion itself. Returns the
+ * number of bytes freed.
+ */
+export async function removeModel(modelId: string): Promise<number> {
+  const response = await fetchOrThrow(`${API_PREFIX}/model/remove`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ modelId }),
+  })
+  const payload = await payloadOf(response)
+  if (!response.ok || payload?.ok !== true) throw failureOf(response, payload)
+  return typeof payload.freedBytes === 'number' && Number.isFinite(payload.freedBytes) && payload.freedBytes >= 0
+    ? payload.freedBytes
+    : 0
+}
+
 /** Extract a stable failure code from unknown errors thrown by API helpers. */
 export function failureCode(error: unknown): string {
   if (error instanceof ApiFailure) return error.code
