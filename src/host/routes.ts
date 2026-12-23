@@ -166,6 +166,20 @@ export function makeVoiceCliRoutes(service: VoiceCliService, saveSettings: SaveS
       writeJson(res, 200, { ok: true, ...result })
     }),
 
+    route('/cli/detect', async (req, res) => {
+      if (!guard(req, res)) return
+      if (req.method !== 'POST') return methodNotAllowed(res, 'POST')
+      try {
+        const found = await service.detectCli(true)
+        writeJson(res, 200, found === undefined
+          ? { ok: true, outcome: 'not-found' }
+          : { ok: true, outcome: 'found', path: found.path, version: found.version })
+      } catch (error) {
+        console.warn('[dsh-plugin-voice-cli] CLI detection failed:', error)
+        writeApiError(res, 500, 'internal')
+      }
+    }),
+
     route('/transcribe', async (req, res) => {
       if (!guard(req, res)) return
       if (req.method !== 'POST') return methodNotAllowed(res, 'POST')

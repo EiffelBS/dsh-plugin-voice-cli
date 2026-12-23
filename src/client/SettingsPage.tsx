@@ -11,7 +11,7 @@ import {
   type VoiceCliSettings,
   type VoiceCliStatus,
 } from '../protocol.ts'
-import { cancelDownload, failureCode, fetchStatus, pickProgramFile, saveSettings, startDownload } from './api.ts'
+import { cancelDownload, detectCli, failureCode, fetchStatus, pickProgramFile, saveSettings, startDownload } from './api.ts'
 import { FileIcon, FolderIcon, PasteIcon } from './icons.tsx'
 import { AUDIO_CPP_LATEST_RELEASE_URL } from './links.ts'
 import { ProgramPicker } from './ProgramPicker.tsx'
@@ -34,6 +34,7 @@ export interface SettingsPageProps {
 type Notice = { tone: 'ok' | 'info' | 'error'; key: string; model?: string }
 type PathField = 'cliPath' | 'modelsRoot'
 type PathNotice = { field: PathField; key: string }
+type DetectNotice = { tone: 'ok' | 'info' | 'error'; key: string; version?: string }
 
 /** Owner conversation passed to DSH's `directory.browser` Component Factory. */
 export interface DirectoryPickerOwnerProps {
@@ -77,10 +78,16 @@ function normalizeSettings(settings: VoiceCliSettings): VoiceCliSettings {
 }
 
 function initialDraft(status: VoiceCliStatus): VoiceCliSettings {
-  if (status.settings.model !== '' && status.models.length > 0 && status.modelId === '') {
-    return { ...status.settings, model: '' }
+  let draft = status.settings
+  if (draft.model !== '' && status.models.length > 0 && status.modelId === '') {
+    draft = { ...draft, model: '' }
   }
-  return status.settings
+  // Offer the first verified program the Host found while the saved path is
+  // empty. The field stays editable; saving is what applies it.
+  if (draft.cliPath === '' && status.detectedCli !== undefined) {
+    draft = { ...draft, cliPath: status.detectedCli.path }
+  }
+  return draft
 }
 
 function managerUnavailableKey(reason: ManagerUnavailableReason | undefined): string {
@@ -130,6 +137,8 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const [saveNotice, setSaveNotice] = useState<Notice | null>(null)
   const [shortcutOpenFailed, setShortcutOpenFailed] = useState(false)
   const [pathNotice, setPathNotice] = useState<PathNotice | null>(null)
+  const [detectBusy, setDetectBusy] = useState(false)
+  const [detectNotice, setDetectNotice] = useState<DetectNotice | null>(null)
   const [programPickerOpen, setProgramPickerOpen] = useState(false)
   const [programPickerBusy, setProgramPickerBusy] = useState(false)
   const [browseTarget, setBrowseTarget] = useState<'modelsRoot' | null>(null)
@@ -152,6 +161,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
       const next = await fetchStatus(force, signal)
       setStatus(next)
       setLoadState('ready')
+      if (!preserveDraft) setDetectNotice(null)
       setDraft(previous => (preserveDraft && previous !== null ? previous : initialDraft(next)))
       setDownloadId(previous => (next.downloads.some(option => option.id === previous) ? previous : (next.downloads[0]?.id ?? '')))
       return next
@@ -238,6 +248,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
 
   const updateField = useCallback((key: SettingsKey, value: string): void => {
     setSaveNotice(null)
+    if (key === 'cliPath') setDetectNotice(null)
     setDraft(previous => {
       if (previous === null) return previous
       const next = { ...previous, [key]: value }
@@ -368,6 +379,8 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const progressLabel = percent !== undefined ? `${percent} %` : undefined
   const canDownload = canEdit && managerReady && !running && !downloadBusy && downloadId !== ''
   const canBrowse = props.renderFactorySlot !== undefined && (props.canBrowseDirectories?.() ?? true)
+  const detectedCli = status.detectedCli
+  const autoDetected = detectedCli !== undefined && status.settings.cliPath === '' && draft.cliPath === detectedCli.path
 
   const handleOpenShortcuts = (): void => {
     let opened = false
@@ -382,6 +395,26 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const handlePathInput = (field: PathField, value: string): void => {
     setPathNotice(null)
     updateField(field, value)
+  }
+
+  const runDetect = async (): Promise<void> => {
+    if (!canEdit || detectBusy) return
+    setDetectBusy(true)
+    setDetectNotice(null)
+    setPathNotice(null)
+    try {
+      const result = await detectCli()
+      if (result.outcome === 'found') {
+        updateField('cliPath', result.path)
+        setDetectNotice({ tone: 'ok', key: 'settings.cliFound', version: result.version })
+      } else {
+        setDetectNotice({ tone: 'info', key: 'settings.cliDetectNotFound' })
+      }
+    } catch {
+      setDetectNotice({ tone: 'error', key: 'settings.cliDetectFailed' })
+    } finally {
+      setDetectBusy(false)
+    }
   }
 
   const pastePath = async (field: PathField): Promise<void> => {
@@ -548,16 +581,39 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                   <FileIcon size={15} />
                   {t('settings.chooseProgram')}
                 </button>
+                <button
+                  type="button"
+                  className="vc-secondary vc-browseButton"
+                  onClick={() => { void runDetect() }}
+                  disabled={lockedForEdit || detectBusy}
+                  aria-busy={detectBusy}
+                >
+                  {t(detectBusy ? 'settings.cliDetecting' : 'settings.cliDetect')}
+                </button>
               </div>
               {pathNotice?.field === 'cliPath' && <p className="vc-errorText" role="alert">{t(pathNotice.key)}</p>}
-              {status.cli.state === 'ready'
-                ? <p className="vc-help">{t('settings.cliFound', { version: status.cli.version ?? '' })}</p>
-                : status.cli.state === 'missing'
-                  ? <p className="vc-errorText">{t('settings.cliMissing')}</p>
-                  : status.cli.state === 'error'
-                    ? <p className="vc-errorText">{t('settings.cliError')}</p>
-                    : <p className="vc-errorText">{t('settings.cliNotConfigured')}</p>}
+              {detectNotice !== null ? (
+                <p
+                  className={detectNotice.tone === 'ok' ? 'vc-successText' : detectNotice.tone === 'error' ? 'vc-errorText' : 'vc-help'}
+                  role={detectNotice.tone === 'error' ? 'alert' : 'status'}
+                >
+                  {t(detectNotice.key, detectNotice.version === undefined ? undefined : { version: detectNotice.version })}
+                </p>
+              ) : autoDetected && detectedCli !== undefined ? (
+                <p className="vc-help">{t('settings.cliFound', { version: detectedCli.version })}</p>
+              ) : status.cli.state === 'ready' ? (
+                <p className="vc-help">{t('settings.cliFound', { version: status.cli.version ?? '' })}</p>
+              ) : status.cli.state === 'missing' ? (
+                <p className="vc-errorText">{t('settings.cliMissing')}</p>
+              ) : status.cli.state === 'error' ? (
+                <p className="vc-errorText">{t('settings.cliError')}</p>
+              ) : (
+                <p className="vc-errorText">{t('settings.cliNotConfigured')}</p>
+              )}
               {status.cli.state !== 'ready' && status.cli.state !== 'not-configured' && <p className="vc-help">{t('settings.cliHelp')}</p>}
+              {status.cli.state === 'not-configured' && !autoDetected && detectNotice === null && (
+                <p className="vc-help">{t('settings.cliDetectHelp')}</p>
+              )}
             </div>
           </div>
 

@@ -1,5 +1,5 @@
 /** Same-origin browser client for the /api/voice-cli Host routes. */
-import { type ConfigSaveRequest, type NativeProgramPick, type PickerListing, type VoiceCliStatus } from '../protocol.ts';
+import { type CliDetectOutcome, type ConfigSaveRequest, type NativeProgramPick, type PickerListing, type VoiceCliStatus } from '../protocol.ts';
 export declare class ApiFailure extends Error {
     readonly code: string;
     readonly status: number;
@@ -13,6 +13,8 @@ export declare function saveSettings(patch: ConfigSaveRequest): Promise<void>;
 export declare function listPickerFiles(path: string): Promise<PickerListing>;
 /** Ask the local Host to open the operating system's native executable picker. */
 export declare function pickProgramFile(initialPath: string, title: string): Promise<NativeProgramPick>;
+/** Ask the Host to search again for a verified audio.cpp program. */
+export declare function detectCli(): Promise<CliDetectOutcome>;
 /** Send one 16 kHz mono PCM16 WAV recording and return the transcript. */
 export declare function transcribeWav(audio: Blob, signal: AbortSignal): Promise<string>;
 /** Ask the Host to start downloading one package from its computed catalog. */

@@ -103,6 +103,12 @@ export interface CliView {
   error?: 'spawn-failed' | 'timeout' | 'bad-output'
 }
 
+/** A verified audio.cpp program found automatically by the Host. */
+export interface DetectedCliView {
+  path: string
+  version: string
+}
+
 export interface CatalogView {
   state: 'missing' | 'ready'
 }
@@ -133,6 +139,12 @@ export interface VoiceCliStatus {
   maxDurationSeconds: number
   cli: CliView
   catalog: CatalogView
+  /**
+   * Automatic-detection suggestion, present only while no program path is
+   * configured. It is a proposal for the settings field, not a saved setting:
+   * dictation still requires saving it.
+   */
+  detectedCli?: DetectedCliView
   /** Effective installed model id, or empty when none can be used. */
   modelId: string
   /** True while the automatic model choice is active. */
@@ -176,6 +188,13 @@ export type NativeProgramPick =
   | { outcome: 'picked'; path: string }
   | { outcome: 'cancelled' }
   | { outcome: 'unavailable' }
+
+/** Outcome of an on-demand automatic search for the audio.cpp program. */
+export type CliDetectOutcome =
+  | { outcome: 'found'; path: string; version: string }
+  | { outcome: 'not-found' }
+
+export type CliDetectResponse = ({ ok: true } & CliDetectOutcome) | ApiError
 
 export type ConfigSaveRequest = Partial<Record<SettingsKey, string>>
 

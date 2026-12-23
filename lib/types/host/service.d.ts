@@ -1,6 +1,7 @@
 import type { ManagerView, VoiceCliSettings, VoiceCliStatus } from '../protocol.ts';
 import { type Catalog } from './catalog.ts';
 import { type CliProbe, type TranscribeRequest } from './cli.ts';
+import { type DetectedCli } from './detect-cli.ts';
 import { type DownloadStartResult } from './download.ts';
 type ManagerInfo = ManagerView & {
     python?: string;
@@ -12,6 +13,8 @@ export interface VoiceCliServiceOptions {
     isEditable?: () => boolean;
     /** Test seams; production uses the real audio.cpp adapters. */
     probeCli?: (cliPath: string) => Promise<CliProbe>;
+    /** Automatic CLI search used while no program path is configured. */
+    detectCli?: () => Promise<DetectedCli | undefined>;
     readCatalog?: (cliPath: string, modelsRoot: string) => Catalog;
     probeManager?: (requestedPython: string, managerScript: string, specsDir: string | undefined) => Promise<ManagerInfo>;
     transcribe?: (request: TranscribeRequest) => Promise<string>;
@@ -25,9 +28,17 @@ export declare class VoiceCliService {
     private probeCache;
     private catalogCache;
     private managerCache;
+    private detectionCache;
+    private detectionInFlight;
     private dictating;
     constructor(options: VoiceCliServiceOptions);
     private probeFor;
+    /**
+     * Search for a verified audio.cpp program. Results (including "none") are
+     * cached briefly so status polls do not respawn candidates; a forced call
+     * always searches again. Concurrent callers share one search.
+     */
+    detectCli(force?: boolean): Promise<DetectedCli | undefined>;
     private catalogFor;
     private managerFor;
     private backendsFromProbe;

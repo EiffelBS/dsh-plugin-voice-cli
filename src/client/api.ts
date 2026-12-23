@@ -2,6 +2,7 @@
 import {
   API_PREFIX,
   isApiError,
+  type CliDetectOutcome,
   type ConfigSaveRequest,
   type NativeProgramPick,
   type PickerListing,
@@ -98,6 +99,19 @@ export async function pickProgramFile(initialPath: string, title: string): Promi
     return { outcome: 'picked', path: payload.path }
   }
   if (payload.outcome === 'cancelled' || payload.outcome === 'unavailable') return { outcome: payload.outcome }
+  throw failureOf(response, payload)
+}
+
+/** Ask the Host to search again for a verified audio.cpp program. */
+export async function detectCli(): Promise<CliDetectOutcome> {
+  const response = await fetchOrThrow(`${API_PREFIX}/cli/detect`, { method: 'POST' })
+  const payload = await payloadOf(response)
+  if (!response.ok || payload?.ok !== true) throw failureOf(response, payload)
+  if (payload.outcome === 'found' && typeof payload.path === 'string' && payload.path !== ''
+    && typeof payload.version === 'string' && payload.version !== '') {
+    return { outcome: 'found', path: payload.path, version: payload.version }
+  }
+  if (payload.outcome === 'not-found') return { outcome: 'not-found' }
   throw failureOf(response, payload)
 }
 

@@ -33,7 +33,7 @@ export const DEFAULT_SETTINGS: VoiceCliSettings = {
 /** Schema exported to the DSH Loader. Every field is volatile so saving settings needs no restart. */
 export const Config = z.object({
   cliPath: z.string().default('').volatile()
-    .description('Path to the audiocpp_cli executable on the machine running DeepSeek Harness.'),
+    .description('Path to the audiocpp_cli executable on the machine running DeepSeek Harness. Empty offers the first verified program found in the Host PATH or usual install folders.'),
   modelsRoot: z.string().default('').volatile()
     .description('Folder holding installed audio.cpp packages. Empty uses the models folder beside the executable.'),
   model: z.string().default('').volatile()

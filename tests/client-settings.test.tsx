@@ -11,6 +11,7 @@ const apiMocks = vi.hoisted(() => ({
   cancelDownload: vi.fn(),
   listPickerFiles: vi.fn(),
   pickProgramFile: vi.fn(),
+  detectCli: vi.fn(),
 }))
 
 vi.mock('../src/client/api.ts', async (importOriginal) => {
@@ -23,6 +24,7 @@ vi.mock('../src/client/api.ts', async (importOriginal) => {
     cancelDownload: apiMocks.cancelDownload,
     listPickerFiles: apiMocks.listPickerFiles,
     pickProgramFile: apiMocks.pickProgramFile,
+    detectCli: apiMocks.detectCli,
   }
 })
 
@@ -107,6 +109,7 @@ beforeEach(() => {
   apiMocks.cancelDownload.mockReset().mockResolvedValue(true)
   apiMocks.listPickerFiles.mockReset()
   apiMocks.pickProgramFile.mockReset().mockResolvedValue({ outcome: 'unavailable' })
+  apiMocks.detectCli.mockReset().mockResolvedValue({ outcome: 'not-found' })
 })
 
 afterEach(() => {
@@ -282,6 +285,52 @@ describe('SettingsPage', () => {
     expect(screen.queryByRole('button', { name: en['settings.browseFolder'] })).toBeNull()
     expect(screen.getByRole('button', { name: en['settings.chooseProgram'] })).toBeTruthy()
     expect(screen.getAllByRole('button', { name: new RegExp(en['settings.pastePath']) })).toHaveLength(2)
+  })
+
+  it('fills the program field from automatic detection while the saved path is empty', async () => {
+    apiMocks.fetchStatus.mockReset().mockResolvedValue(status({
+      settings: { ...status().settings, cliPath: '' },
+      cli: { state: 'not-configured' },
+      detectedCli: { path: 'E:/found/audiocpp_cli.exe', version: '0.9.9' },
+      ready: false,
+      setupIssue: 'cli',
+      backends: [],
+      activeBackend: null,
+    }))
+    renderPage()
+    const cli = await screen.findByLabelText(en['settings.cliLabel']) as HTMLInputElement
+    await waitFor(() => expect(cli.value).toBe('E:/found/audiocpp_cli.exe'))
+    expect(screen.getByText('Found audio.cpp 0.9.9.')).toBeTruthy()
+    expect(screen.queryByText(en['settings.cliNotConfigured'])).toBeNull()
+    const save = screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+  })
+
+  it('fills the program field when Detect automatically finds a program', async () => {
+    apiMocks.detectCli.mockResolvedValueOnce({ outcome: 'found', path: 'D:/auto/audiocpp_cli.exe', version: '1.0.0' })
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    fireEvent.click(screen.getByRole('button', { name: en['settings.cliDetect'] }))
+    await waitFor(() => expect(apiMocks.detectCli).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect((screen.getByLabelText(en['settings.cliLabel']) as HTMLInputElement).value).toBe('D:/auto/audiocpp_cli.exe'))
+    expect(screen.getByText('Found audio.cpp 1.0.0.')).toBeTruthy()
+  })
+
+  it('leaves the program field unchanged when no program is detected', async () => {
+    apiMocks.detectCli.mockResolvedValueOnce({ outcome: 'not-found' })
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    fireEvent.click(screen.getByRole('button', { name: en['settings.cliDetect'] }))
+    expect(await screen.findByText(en['settings.cliDetectNotFound'])).toBeTruthy()
+    expect((screen.getByLabelText(en['settings.cliLabel']) as HTMLInputElement).value).toBe('E:/tools/audio/audiocpp_cli.exe')
+  })
+
+  it('explains when the automatic program search fails to run', async () => {
+    apiMocks.detectCli.mockRejectedValueOnce(new ApiFailure('network'))
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    fireEvent.click(screen.getByRole('button', { name: en['settings.cliDetect'] }))
+    expect(await screen.findByText(en['settings.cliDetectFailed'])).toBeTruthy()
   })
 
   it('renders the configured values, automatic model, backend, and no-language note', async () => {

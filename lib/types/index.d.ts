@@ -13,6 +13,8 @@ export { Config, DEFAULT_SETTINGS, parseSettingsPatch, readSettings } from './ho
 export type { Config as PluginConfig } from './host/config.ts';
 export { VoiceCliService } from './host/service.ts';
 export { makeVoiceCliRoutes } from './host/routes.ts';
+export { candidateCliPaths, detectCli, probeCliVersion } from './host/detect-cli.ts';
+export type { DetectedCli } from './host/detect-cli.ts';
 export declare const inject: string[];
 interface HostContext {
     webServer: {

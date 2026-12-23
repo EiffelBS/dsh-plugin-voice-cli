@@ -55,6 +55,11 @@ export declare const en: {
     readonly 'settings.cliPlaceholder': "Full path to audiocpp_cli.exe";
     readonly 'settings.cliHelp': "The audio.cpp command-line program installed on this computer (audiocpp_cli.exe on Windows, audiocpp_cli on macOS and Linux).";
     readonly 'settings.chooseProgram': "Choose program…";
+    readonly 'settings.cliDetect': "Detect automatically";
+    readonly 'settings.cliDetecting': "Detecting…";
+    readonly 'settings.cliDetectNotFound': "No audio.cpp program was found automatically. Enter the full path or choose the program instead.";
+    readonly 'settings.cliDetectFailed': "Could not search for the audio.cpp program. Try again.";
+    readonly 'settings.cliDetectHelp': "Not sure where the program is? Choose Detect automatically to look in the usual locations on this computer.";
     readonly 'settings.pastePath': "Paste path";
     readonly 'settings.pasteFailed': "Could not read the clipboard. Click the field and press Ctrl+V (⌘V on macOS) instead.";
     readonly 'settings.browseFolder': "Browse folder…";

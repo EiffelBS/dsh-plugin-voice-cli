@@ -13,6 +13,7 @@ import {
   type CliProbe,
   type TranscribeRequest,
 } from '../src/host/cli.ts'
+import { candidateCliPaths, detectCli, probeCliVersion, type DetectedCli } from '../src/host/detect-cli.ts'
 import { listPickerDirectory } from '../src/host/files.ts'
 import { pickNativeProgramFile } from '../src/host/native-file-picker.ts'
 import { VoiceCliService } from '../src/host/service.ts'
@@ -145,8 +146,74 @@ describe('audio.cpp CLI helpers', () => {
   })
 })
 
+describe('audio.cpp CLI detection', () => {
+  it('lists PATH candidates first, then the common POSIX folders, without duplicates', () => {
+    expect(candidateCliPaths({
+      platform: 'darwin',
+      env: { PATH: '/opt/homebrew/bin:/usr/bin::relative/bin' },
+      homeDir: '/Users/tester',
+    })).toEqual([
+      '/opt/homebrew/bin/audiocpp_cli',
+      '/usr/bin/audiocpp_cli',
+      '/usr/local/bin/audiocpp_cli',
+      '/Users/tester/.local/bin/audiocpp_cli',
+    ])
+  })
+
+  it('uses the .exe name and quoted Windows PATH entries on Windows', () => {
+    expect(candidateCliPaths({
+      platform: 'win32',
+      env: { PATH: 'C:\\tools\\audio; "D:\\Program Files\\audio" ;;relative' },
+      homeDir: 'C:\\Users\\tester',
+    })).toEqual([
+      'C:\\tools\\audio\\audiocpp_cli.exe',
+      'D:\\Program Files\\audio\\audiocpp_cli.exe',
+    ])
+  })
+
+  it('returns the first existing candidate that passes the version check', async () => {
+    const probed: string[] = []
+    const found = await detectCli({
+      platform: 'linux',
+      env: { PATH: '/a:/b:/c' },
+      homeDir: '/home/tester',
+      isExecutableFile: path => path !== '/a/audiocpp_cli',
+      probeVersion: async (path) => {
+        probed.push(path)
+        return path === '/b/audiocpp_cli' ? '1.2.3' : undefined
+      },
+    })
+    expect(found).toEqual({ path: '/b/audiocpp_cli', version: '1.2.3' })
+    // The non-executable candidate is never run, and later ones are not probed.
+    expect(probed).toEqual(['/b/audiocpp_cli'])
+  })
+
+  it('returns nothing when no candidate passes the version check', async () => {
+    const found = await detectCli({
+      platform: 'linux',
+      env: { PATH: '/a:/b' },
+      homeDir: '/home/tester',
+      isExecutableFile: () => true,
+      probeVersion: async () => undefined,
+    })
+    expect(found).toBeUndefined()
+  })
+
+  it.skipIf(process.platform === 'win32')('verifies a real executable through --version without a shell', async () => {
+    const root = tempDir()
+    const good = join(root, 'audiocpp_cli')
+    writeFileSync(good, '#!/bin/sh\necho "audio.cpp 3.2.1"\necho "backends: cpu"\n', 'utf8')
+    chmodSync(good, 0o755)
+    expect(await probeCliVersion(good)).toBe('3.2.1')
+    const bad = join(root, 'audiocpp_cli_bad')
+    writeFileSync(bad, '#!/bin/sh\necho "not audio.cpp"\nexit 1\n', 'utf8')
+    chmodSync(bad, 0o755)
+    expect(await probeCliVersion(bad)).toBeUndefined()
+  })
+})
+
 describe('VoiceCliService status and transcription', () => {
-  function setup(overrides: { settings?: Partial<VoiceCliSettings>; probe?: CliProbe; transcribe?: (request: TranscribeRequest) => Promise<string> } = {}) {
+  function setup(overrides: { settings?: Partial<VoiceCliSettings>; probe?: CliProbe; transcribe?: (request: TranscribeRequest) => Promise<string>; detect?: () => Promise<DetectedCli | undefined> } = {}) {
     const fixture = makeFixture()
     const settings = { ...baseSettings(fixture), ...overrides.settings }
     const calls: TranscribeRequest[] = []
@@ -159,6 +226,7 @@ describe('VoiceCliService status and transcription', () => {
       getSettings: () => settings,
       isEditable: () => true,
       probeCli: async () => overrides.probe ?? readyProbe,
+      detectCli: overrides.detect,
       probeManager: async () => ({ state: 'unavailable', reason: 'script-missing' }),
       transcribe: spy,
     })
@@ -204,6 +272,44 @@ describe('VoiceCliService status and transcription', () => {
     expect(status.ready).toBe(false)
     expect(status.setupIssue).toBe('backend')
     expect(status.activeBackend).toBeNull()
+  })
+
+  it('offers a detected program only while the saved path is empty', async () => {
+    const found = setup({
+      settings: { cliPath: '' },
+      probe: { state: 'not-configured' },
+      detect: async () => ({ path: 'E:/found/audiocpp_cli.exe', version: '0.9.9' }),
+    })
+    const status = await found.service.status(true)
+    expect(status.detectedCli).toEqual({ path: 'E:/found/audiocpp_cli.exe', version: '0.9.9' })
+    // A suggestion is not a saved setting: setup stays incomplete until saving.
+    expect(status.cli.state).toBe('not-configured')
+    expect(status.ready).toBe(false)
+    found.service.dispose()
+  })
+
+  it('does not search when a program path is already configured', async () => {
+    const detect = vi.fn(async (): Promise<DetectedCli | undefined> => ({ path: 'E:/found/audiocpp_cli.exe', version: '0.9.9' }))
+    const configured = setup({ detect })
+    const status = await configured.service.status(true)
+    expect(detect).not.toHaveBeenCalled()
+    expect(status.detectedCli).toBeUndefined()
+    configured.service.dispose()
+  })
+
+  it('caches detection, including not-found, until a forced search', async () => {
+    let calls = 0
+    const searching = setup({
+      settings: { cliPath: '' },
+      probe: { state: 'not-configured' },
+      detect: async () => { calls += 1; return undefined },
+    })
+    expect((await searching.service.status(false)).detectedCli).toBeUndefined()
+    expect((await searching.service.status(false)).detectedCli).toBeUndefined()
+    expect(calls).toBe(1)
+    expect(await searching.service.detectCli(true)).toBeUndefined()
+    expect(calls).toBe(2)
+    searching.service.dispose()
   })
 
   it('sends the configured language only to models that accept it', async () => {
@@ -410,6 +516,7 @@ describe('Voice CLI HTTP routes', () => {
       isDownloading: vi.fn(() => false),
       refresh: vi.fn(),
       dispose: vi.fn(),
+      detectCli: vi.fn(async () => ({ path: 'E:/found/audiocpp_cli.exe', version: '0.9.9' })),
       ...overrides,
     } as unknown as VoiceCliService
   }
@@ -545,6 +652,41 @@ describe('Voice CLI HTTP routes', () => {
       expect(await cancel.json()).toEqual({ ok: true, cancelled: true })
     } finally {
       await api.close()
+    }
+  })
+
+  it('searches for the audio.cpp program on demand', async () => {
+    const service = fakeService()
+    const api = await startServer(service)
+    try {
+      const anonymous = await fetch(`${api.base}/api/voice-cli/cli/detect`, { method: 'POST' })
+      expect(anonymous.status).toBe(403)
+      const found = await fetch(`${api.base}/api/voice-cli/cli/detect`, {
+        method: 'POST',
+        headers: { origin: api.base },
+      })
+      expect(found.status).toBe(200)
+      expect(await found.json()).toEqual({ ok: true, outcome: 'found', path: 'E:/found/audiocpp_cli.exe', version: '0.9.9' })
+      expect((service as unknown as { detectCli: ReturnType<typeof vi.fn> }).detectCli).toHaveBeenCalledWith(true)
+      const wrongMethod = await fetch(`${api.base}/api/voice-cli/cli/detect`, {
+        method: 'GET',
+        headers: { origin: api.base },
+      })
+      expect(wrongMethod.status).toBe(405)
+    } finally {
+      await api.close()
+    }
+
+    const missing = await startServer(fakeService({ detectCli: vi.fn(async () => undefined) }))
+    try {
+      const notFound = await fetch(`${missing.base}/api/voice-cli/cli/detect`, {
+        method: 'POST',
+        headers: { origin: missing.base },
+      })
+      expect(notFound.status).toBe(200)
+      expect(await notFound.json()).toEqual({ ok: true, outcome: 'not-found' })
+    } finally {
+      await missing.close()
     }
   })
 

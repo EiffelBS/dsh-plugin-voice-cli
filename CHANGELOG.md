@@ -3,6 +3,16 @@
 What changed in each release, written for the people using the plugin.
 Installation and setup guidance lives in [`README.md`](README.md).
 
+## Unreleased
+
+### Added
+
+- **Automatic audio.cpp program detection.** While the program field is
+  empty, the Host searches its `PATH` (and the usual install folders on
+  macOS and Linux) and fills the field with the first `audiocpp_cli` that
+  passes its `--version` check. **Detect automatically** repeats the search
+  on demand. The suggestion stays editable and is applied on save.
+
 ## 0.1.1 - 2026-12-23
 
 ### Changed

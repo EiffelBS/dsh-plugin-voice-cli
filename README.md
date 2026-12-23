@@ -40,6 +40,7 @@ brew install audio-cpp
 - **Optional in-app model downloads.** When Python 3 and audio.cpp's `tools/model_manager_v2.py` are present, the settings page can start a model download and show its progress. Downloads use audio.cpp's catalog and package manager, not a copy maintained here.
 - **Setup help inside the plugin.** The plugin's description gives a short version of this guide, and its settings card has a **Before you dictate: install audio.cpp** section with direct links for Windows, macOS, and Linux.
 - **Pick paths instead of copying them.** Both fields have a **Paste path** icon. **Choose program…** opens the operating system's native file dialog on a local desktop; selecting the audio.cpp executable (`audiocpp_cli.exe` on Windows, `audiocpp_cli` on macOS and Linux) fills in its path. On remote or headless hosts where the system dialog cannot open, it falls back to an in-app file chooser. **Browse folder…** on the models field opens DSH's adaptive directory picker (the native folder dialog on a local desktop, or the in-app browser on remote hosts).
+- **Automatic program detection.** While the program field is empty, the Host looks for `audiocpp_cli` in its own `PATH` first, then in the usual install folders (`/opt/homebrew/bin`, `/usr/local/bin`, and `~/.local/bin` on macOS and Linux). The first candidate that answers `--version` as audio.cpp fills the field — editable as usual, applied when you save. **Detect automatically** repeats the search on demand. Windows releases are portable archives that can be unpacked anywhere, so on Windows the search uses `PATH` only. Detection reflects the running Host's environment: on Windows the Host service's `PATH` can differ from your terminal's.
 - **Every DSH interface language.** English, French, German, Spanish, Portuguese, Russian, Japanese, and Simplified Chinese, following the active DSH language. The installation notice, plugin description, settings, error messages, and shortcut labels are localized.
 
 ## Requirements
@@ -91,7 +92,7 @@ dsh plugin --profile web remove dsh-plugin-voice-cli
 
 1. Install audio.cpp from the [latest release](#install-audiocpp-first) and unpack the complete archive.
 2. Open **Plugins** in the sidebar and select **Voice CLI**.
-3. Under **Voice dictation**, set **audio.cpp program** to the full path of `audiocpp_cli` (for example `C:\tools\audio.cpp\audiocpp_cli.exe`). Click **Choose program…** and select the executable file in the extracted audio.cpp folder in the system dialog, or click the **Paste path** icon to paste a copied path.
+3. Under **Voice dictation**, set **audio.cpp program** to the full path of `audiocpp_cli` (for example `C:\tools\audio.cpp\audiocpp_cli.exe`). If audio.cpp is already in the Host's `PATH` (or a usual install folder on macOS/Linux), the field is filled for you — just check it and save. Otherwise click **Detect automatically** to search again, click **Choose program…** and select the executable file in the extracted audio.cpp folder in the system dialog, or click the **Paste path** icon to paste a copied path.
 4. Set **Models folder** to the folder containing your installed models. Use its **Browse folder…** button or **Paste path** icon instead of typing if you prefer. If you leave it empty, the plugin uses the `models` folder beside the executable. A shared model store elsewhere is fine — point the field at its `models` folder.
 5. Keep **Speech model** on **Automatic**, or pick an installed model. **Automatic** prefers Parakeet-TDT, Qwen3-ASR, CrisperWhisper and other small multilingual models when they are installed.
 6. Keep **Compute backend** on **Automatic** to use the fastest device the CLI reports (for example CUDA), or pick a specific backend.
@@ -136,6 +137,7 @@ To change them, open **Plugins → Voice CLI** and select **Open keyboard shortc
 
 - Audio is recorded in the browser and uploaded by same-origin `fetch` to the local DSH Host. It is written to a private temporary file only for the duration of the CLI call and removed afterwards.
 - The Host launches `audiocpp_cli` directly with argument arrays — there is no shell. The CLI path must point to an existing file before the plugin will run it.
+- Automatic detection only runs `--version`, without a shell, on executable files that already exist in the searched folders, and only a candidate that reports an audio.cpp version is ever offered. Nothing is saved until you click **Save settings**.
 - The plugin's HTTP routes are restricted to loopback sockets with a loopback Host header, and browser same-origin signals are required. The settings routes are not exposed to remote browsers or LAN clients.
 - Transcribe requests are limited to 12 MiB of canonical 16 kHz mono PCM16 WAV and two minutes of audio. Only one dictation runs at a time; a disconnect or **Cancel** terminates the child process.
 - Model downloads run only after an explicit click, only for package IDs in the current audio.cpp catalog, and never overwrite an installed model. The plugin does not bundle the audio.cpp binary or model weights.
@@ -143,11 +145,11 @@ To change them, open **Plugins → Voice CLI** and select **Open keyboard shortc
 
 ## Configuration reference
 
-**Choose program…** first asks the local Host to open the operating system's native file dialog (Windows `OpenFileDialog`, macOS `choose file`, Linux `zenity` or `kdialog`), starting in the configured program's folder or the user's home folder. It is unavailable on SSH/headless sessions; in that case, or if the native helper cannot start, the plugin opens its in-app fallback chooser, which lists subfolders and executable files with drive selection and an editable folder path. **Paste path** reads the clipboard from a click and falls back to a localized keyboard-paste hint if the browser denies clipboard access. Path selections stay in the form until you click **Save settings**.
+**Choose program…** first asks the local Host to open the operating system's native file dialog (Windows `OpenFileDialog`, macOS `choose file`, Linux `zenity` or `kdialog`), starting in the configured program's folder or the user's home folder. It is unavailable on SSH/headless sessions; in that case, or if the native helper cannot start, the plugin opens its in-app fallback chooser, which lists subfolders and executable files with drive selection and an editable folder path. **Paste path** reads the clipboard from a click and falls back to a localized keyboard-paste hint if the browser denies clipboard access. **Detect automatically** asks the Host to search its `PATH` and the usual install folders again and fills the field with the first program that passes the `--version` check; if none passes, the field is left unchanged. Path selections stay in the form until you click **Save settings**.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `cliPath` | empty | Full path to `audiocpp_cli` (`audiocpp_cli.exe` on Windows). |
+| `cliPath` | empty | Full path to `audiocpp_cli` (`audiocpp_cli.exe` on Windows). While empty, the settings page offers the first verified program found in the Host's `PATH` or usual install folders; saving applies it. |
 | `modelsRoot` | empty | Folder holding installed audio.cpp packages. Empty uses the `models` folder beside the CLI. |
 | `model` | empty | Installed package ID to use. Empty selects a recommended installed model automatically. |
 | `backend` | `auto` | Compute backend (`cuda`, `cpu`, `vulkan`, …) or `auto` for the fastest reported device. |
@@ -191,6 +193,7 @@ If in-app downloads are unavailable, the settings page explains which prerequisi
 |---|---|
 | Microphone button opens the setup message | Fill the CLI path and models folder on the plugin page, select or download a model, and save. |
 | `No audio.cpp program was found` | The path must point to an existing `audiocpp_cli` executable, not its folder. |
+| `Detect automatically` finds nothing | Detection uses the running Host's `PATH`, which can differ from your terminal's (especially for the Windows Host service). Add the audio.cpp folder to the Host's `PATH` and restart DSH, or set the full path with **Choose program…** instead. |
 | `The audio.cpp model catalog was not found` | Keep the `model_specs` folder from the audio.cpp release beside the CLI, or put a copy next to the models folder. |
 | No compatible speech model is listed | Install or download an ASR model packaged as a single GGUF file in the configured models folder. |
 | Microphone access failed | Allow microphone permission for DSH in the browser or operating system. Use `localhost`, `127.0.0.1`, or HTTPS. |

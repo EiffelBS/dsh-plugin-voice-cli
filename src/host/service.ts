@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path'
 import type {
   BackendView,
   CliView,
+  DetectedCliView,
   DownloadView,
   ManagerView,
   ModelView,
@@ -28,6 +29,7 @@ import {
   type CliProbe,
   type TranscribeRequest,
 } from './cli.ts'
+import { detectCli, type DetectedCli } from './detect-cli.ts'
 import {
   DownloadManager,
   probeManager,
@@ -39,6 +41,7 @@ import { validateWav } from './wav.ts'
 
 const PROBE_TTL_MS = 15_000
 const MANAGER_TTL_MS = 30_000
+const DETECTION_TTL_MS = 60_000
 
 type ManagerInfo = ManagerView & { python?: string; scriptPath?: string; specsDir?: string }
 
@@ -47,6 +50,8 @@ export interface VoiceCliServiceOptions {
   isEditable?: () => boolean
   /** Test seams; production uses the real audio.cpp adapters. */
   probeCli?: (cliPath: string) => Promise<CliProbe>
+  /** Automatic CLI search used while no program path is configured. */
+  detectCli?: () => Promise<DetectedCli | undefined>
   readCatalog?: (cliPath: string, modelsRoot: string) => Catalog
   probeManager?: (requestedPython: string, managerScript: string, specsDir: string | undefined) => Promise<ManagerInfo>
   transcribe?: (request: TranscribeRequest) => Promise<string>
@@ -75,6 +80,8 @@ export class VoiceCliService {
   private probeCache: { key: string; value: CliProbe; at: number } | undefined
   private catalogCache: { key: string; value: Catalog } | undefined
   private managerCache: { key: string; value: ManagerInfo; at: number } | undefined
+  private detectionCache: { value: DetectedCli | undefined; at: number } | undefined
+  private detectionInFlight: Promise<DetectedCli | undefined> | undefined
   private dictating = false
 
   constructor(options: VoiceCliServiceOptions) {
@@ -100,6 +107,29 @@ export class VoiceCliService {
     const value = await (this.options.probeCli ?? probeCli)(cliPath)
     this.probeCache = { key: cliPath, value, at: now }
     return value
+  }
+
+  /**
+   * Search for a verified audio.cpp program. Results (including "none") are
+   * cached briefly so status polls do not respawn candidates; a forced call
+   * always searches again. Concurrent callers share one search.
+   */
+  async detectCli(force = false): Promise<DetectedCli | undefined> {
+    const now = Date.now()
+    if (!force && this.detectionCache !== undefined && now - this.detectionCache.at < DETECTION_TTL_MS) {
+      return this.detectionCache.value
+    }
+    if (this.detectionInFlight !== undefined) return this.detectionInFlight
+    const search = (this.options.detectCli ?? detectCli)()
+      .then((value) => {
+        this.detectionCache = { value, at: Date.now() }
+        return value
+      })
+      .finally(() => {
+        if (this.detectionInFlight === search) this.detectionInFlight = undefined
+      })
+    this.detectionInFlight = search
+    return search
   }
 
   private catalogFor(cliPath: string, modelsRoot: string, force: boolean): Catalog {
@@ -160,6 +190,14 @@ export class VoiceCliService {
   async status(force = false): Promise<VoiceCliStatus> {
     const settings = this.options.getSettings()
     const probe = await this.probeFor(settings.cliPath, force)
+    // While no program is configured, offer the first verified program the
+    // Host can find. This stays a suggestion only: `ready` below still
+    // requires a saved path, so dictation starts after saving as usual.
+    const detected: DetectedCliView | undefined = settings.cliPath === ''
+      ? await this.detectCli(force).then(found => found === undefined
+        ? undefined
+        : { path: found.path, version: found.version })
+      : undefined
     const catalog = this.catalogFor(settings.cliPath, settings.modelsRoot, force)
     const manager = await this.managerFor(settings, probe, catalog, force)
     const selected = this.resolveSelectedModel(settings, catalog)
@@ -201,6 +239,7 @@ export class VoiceCliService {
       editable: this.options.isEditable?.() ?? false,
       maxDurationSeconds: MAX_RECORDING_SECONDS,
       cli,
+      ...(detected === undefined ? {} : { detectedCli: detected }),
       catalog: { state: catalog.specsDir === undefined ? 'missing' : 'ready' },
       modelId: selected.active?.id ?? '',
       autoModel: selected.auto,
@@ -220,6 +259,7 @@ export class VoiceCliService {
     this.probeCache = undefined
     this.catalogCache = undefined
     this.managerCache = undefined
+    this.detectionCache = undefined
   }
 
   /** Drop probe caches after a volatile configuration write. */
