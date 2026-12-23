@@ -97,7 +97,7 @@ function managerUnavailableKey(reason: ManagerUnavailableReason | undefined): st
     case 'no-catalog':
       return 'settings.downloadUnavailableCatalog'
     default:
-      return 'settings.downloadUnavailableScript'
+      return 'settings.downloadUnavailableManager'
   }
 }
 

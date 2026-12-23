@@ -113,7 +113,12 @@ export interface CatalogView {
   state: 'missing' | 'ready'
 }
 
-export type ManagerUnavailableReason = 'python-missing' | 'script-missing' | 'no-catalog'
+/**
+ * Why in-app downloads cannot start. `python-missing` is reported only when
+ * the Python manager script is present but no Python is usable and no native
+ * manager was found; `manager-missing` covers every other absence.
+ */
+export type ManagerUnavailableReason = 'python-missing' | 'manager-missing' | 'no-catalog'
 
 export interface ManagerView {
   state: 'ready' | 'unavailable'

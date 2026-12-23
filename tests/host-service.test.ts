@@ -227,7 +227,7 @@ describe('VoiceCliService status and transcription', () => {
       isEditable: () => true,
       probeCli: async () => overrides.probe ?? readyProbe,
       detectCli: overrides.detect,
-      probeManager: async () => ({ state: 'unavailable', reason: 'script-missing' }),
+      probeManager: async () => ({ state: 'unavailable', reason: 'manager-missing' }),
       transcribe: spy,
     })
     return { fixture, settings, calls, spy, service }
@@ -249,7 +249,7 @@ describe('VoiceCliService status and transcription', () => {
     expect(status.backends.map(backend => backend.id)).toEqual(['cuda', 'cpu'])
     expect(status.downloads.map(model => model.id)).toEqual(['beta_q8'])
     expect(status.editable).toBe(true)
-    expect(status.manager).toEqual({ state: 'unavailable', reason: 'script-missing' })
+    expect(status.manager).toEqual({ state: 'unavailable', reason: 'manager-missing' })
     service.dispose()
   })
 
@@ -377,8 +377,8 @@ describe('VoiceCliService model downloads', () => {
     const service = new VoiceCliService({
       getSettings: () => settings,
       probeCli: async () => readyProbe,
-      probeManager: async (_python, _script, specsDir) => ({
-        state: 'ready', python: process.execPath, scriptPath, specsDir, pythonVersion: '3.13.0',
+      probeManager: async (_python, _resolution, specsDir) => ({
+        state: 'ready', kind: 'python', python: process.execPath, scriptPath, specsDir, pythonVersion: '3.13.0',
       }),
       transcribe: async () => '',
     })
@@ -396,6 +396,40 @@ describe('VoiceCliService model downloads', () => {
     expect(after.models.map(model => model.id)).toContain('beta_q8')
     expect(after.downloads).toEqual([])
     await expect(service.startDownload('nonexistent')).rejects.toBeInstanceOf(VoiceCliError)
+    service.dispose()
+  })
+
+  it.skipIf(process.platform === 'win32')('downloads through the native manager beside the CLI, with no Python', async () => {
+    const fixture = makeFixture()
+    const cliDir = dirname(fixture.cliPath)
+    const nativePath = join(cliDir, 'audiocpp_model_manager')
+    writeFileSync(nativePath, [
+      '#!/bin/sh',
+      'echo "downloaded=0 total=100" >&2',
+      "root=''; prev=''",
+      'for arg in "$@"; do if [ "$prev" = "--models-root" ]; then root="$arg"; fi; prev="$arg"; done',
+      'mkdir -p "$root/beta-asr-q8"',
+      'printf beta > "$root/beta-asr-q8/beta-q8.gguf"',
+      'echo "downloaded=100 total=100" >&2',
+      'echo installed',
+      '',
+    ].join('\n'), 'utf8')
+    chmodSync(nativePath, 0o755)
+    // A bogus Python path proves the native manager needs no interpreter.
+    const settings = { ...baseSettings(fixture), pythonPath: 'definitely-missing-python-voice-cli' }
+    const service = new VoiceCliService({
+      getSettings: () => settings,
+      probeCli: async () => readyProbe,
+      transcribe: async () => '',
+    })
+    const before = await service.status(true)
+    expect(before.manager.state).toBe('ready')
+    expect(await service.startDownload('beta_q8')).toEqual({ ok: true })
+    await waitFor(() => !service.isDownloading())
+    const after = await service.status(true)
+    expect(after.download.state).toBe('done')
+    expect(after.models.map(model => model.id)).toContain('beta_q8')
+    expect(after.downloads).toEqual([])
     service.dispose()
   })
 
@@ -477,7 +511,7 @@ describe('Voice CLI HTTP routes', () => {
       languages: ['fr'],
       backends: [{ id: 'cpu', label: 'CPU', deviceName: 'CPU' }],
       activeBackend: { id: 'cpu', label: 'CPU', deviceName: 'CPU' },
-      manager: { state: 'unavailable', reason: 'script-missing' },
+      manager: { state: 'unavailable', reason: 'manager-missing' },
       downloads: [],
       download: { state: 'idle' },
       ready: true,

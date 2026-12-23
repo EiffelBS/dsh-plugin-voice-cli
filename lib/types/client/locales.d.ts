@@ -93,10 +93,10 @@ export declare const en: {
     readonly 'settings.advanced': "Advanced";
     readonly 'settings.pythonLabel': "Python for downloads";
     readonly 'settings.pythonPlaceholder': "python";
-    readonly 'settings.pythonHelp': "Optional Python 3 program used only for downloading models.";
-    readonly 'settings.managerLabel': "Model manager script";
-    readonly 'settings.managerPlaceholder': "tools/model_manager_v2.py beside the program";
-    readonly 'settings.managerHelp': "Optional path to audio.cpp’s model_manager_v2.py. Leave empty to use the copy beside the program.";
+    readonly 'settings.pythonHelp': "Optional Python 3 program used only for downloading models, when the native model manager is not present.";
+    readonly 'settings.managerLabel': "Model manager";
+    readonly 'settings.managerPlaceholder': "audiocpp_model_manager or tools/model_manager_v2.py beside the program";
+    readonly 'settings.managerHelp': "Optional path to audio.cpp’s model manager, either the audiocpp_model_manager program or the model_manager_v2.py script. Leave empty to use the copy beside the program.";
     readonly 'settings.save': "Save settings";
     readonly 'settings.saving': "Saving…";
     readonly 'settings.saved': "Settings saved.";
@@ -121,8 +121,8 @@ export declare const en: {
     readonly 'settings.downloadAlreadyRunning': "A model is already downloading.";
     readonly 'settings.downloadCancelled': "Download cancelled.";
     readonly 'settings.downloadNone': "No additional compatible model is listed by this audio.cpp installation.";
-    readonly 'settings.downloadUnavailableScript': "In-app downloads need audio.cpp’s model_manager_v2.py. Install the full audio.cpp release or set the manager script under Advanced.";
-    readonly 'settings.downloadUnavailablePython': "In-app downloads need Python 3. Install Python, or set its location under Advanced.";
+    readonly 'settings.downloadUnavailableManager': "In-app downloads need audio.cpp’s model manager. Install the full audio.cpp release or set the manager location under Advanced.";
+    readonly 'settings.downloadUnavailablePython': "In-app downloads need the native model manager or Python 3. Install one of them, or set Python’s location under Advanced.";
     readonly 'settings.downloadUnavailableCatalog': "Downloads need audio.cpp’s model catalog. Check that the model_specs folder is present beside the program.";
     readonly 'settings.loading': "Checking voice setup…";
     readonly 'settings.loadError': "Could not load voice settings.";

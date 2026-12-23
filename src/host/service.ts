@@ -33,8 +33,11 @@ import { detectCli, type DetectedCli } from './detect-cli.ts'
 import {
   DownloadManager,
   probeManager,
-  resolveManagerScript,
+  resolveManager,
   type DownloadStartResult,
+  type ManagerKind,
+  type ManagerProbeInfo,
+  type ManagerResolution,
 } from './download.ts'
 import { VoiceCliError } from './errors.ts'
 import { validateWav } from './wav.ts'
@@ -43,7 +46,7 @@ const PROBE_TTL_MS = 15_000
 const MANAGER_TTL_MS = 30_000
 const DETECTION_TTL_MS = 60_000
 
-type ManagerInfo = ManagerView & { python?: string; scriptPath?: string; specsDir?: string }
+type ManagerInfo = ManagerProbeInfo
 
 export interface VoiceCliServiceOptions {
   getSettings: () => VoiceCliSettings
@@ -53,7 +56,7 @@ export interface VoiceCliServiceOptions {
   /** Automatic CLI search used while no program path is configured. */
   detectCli?: () => Promise<DetectedCli | undefined>
   readCatalog?: (cliPath: string, modelsRoot: string) => Catalog
-  probeManager?: (requestedPython: string, managerScript: string, specsDir: string | undefined) => Promise<ManagerInfo>
+  probeManager?: (requestedPython: string, resolution: ManagerResolution | undefined, specsDir: string | undefined) => Promise<ManagerInfo>
   transcribe?: (request: TranscribeRequest) => Promise<string>
   downloadTimeoutMs?: number
   tempBase?: string
@@ -142,14 +145,14 @@ export class VoiceCliService {
 
   private async managerFor(settings: VoiceCliSettings, probe: CliProbe, catalog: Catalog, force = false): Promise<ManagerInfo> {
     const cliDir = settings.cliPath === '' ? '' : dirname(resolve(settings.cliPath))
-    const scriptPath = resolveManagerScript(settings.modelManagerPath, settings.cliPath)
-    const key = JSON.stringify([settings.pythonPath, scriptPath, catalog.specsDir ?? null, cliDir])
+    const resolution = resolveManager(settings.modelManagerPath, settings.cliPath)
+    const key = JSON.stringify([settings.pythonPath, resolution ?? null, catalog.specsDir ?? null, cliDir])
     const now = Date.now()
     if (!force && this.managerCache !== undefined && this.managerCache.key === key && now - this.managerCache.at < MANAGER_TTL_MS) {
       return this.managerCache.value
     }
     void probe
-    const value = await (this.options.probeManager ?? probeManager)(settings.pythonPath, scriptPath, catalog.specsDir)
+    const value = await (this.options.probeManager ?? probeManager)(settings.pythonPath, resolution, catalog.specsDir)
     this.managerCache = { key, value, at: now }
     return value
   }
@@ -331,15 +334,21 @@ export class VoiceCliService {
     if (target === undefined) throw new VoiceCliError('unknown-package')
     if (catalog.specsDir === undefined) throw new VoiceCliError('download-unavailable')
     const manager = await this.managerFor(settings, probe, catalog, true)
-    if (manager.state !== 'ready' || manager.python === undefined || manager.scriptPath === undefined) {
+    const launchable = manager.state === 'ready' && (
+      (manager.kind === 'native' && manager.nativePath !== undefined && manager.nativePath !== '')
+      || (manager.kind === 'python' && manager.python !== undefined && manager.scriptPath !== undefined)
+    )
+    if (!launchable) {
       throw new VoiceCliError('download-unavailable')
     }
     const modelsRoot = effectiveModelsRoot(settings)
     if (modelsRoot === '') throw new VoiceCliError('download-unavailable')
     const cliDir = settings.cliPath === '' ? '' : dirname(resolve(settings.cliPath))
     const result = this.downloadManager.start({
+      kind: manager.kind as ManagerKind,
       python: manager.python,
       scriptPath: manager.scriptPath,
+      nativePath: manager.nativePath,
       specsDir: catalog.specsDir,
       modelsRoot,
       cliDir,

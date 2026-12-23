@@ -27,7 +27,7 @@ brew trust 0xShug0/audio-cpp
 brew install audio-cpp
 ```
 
-**Unpack the whole archive.** The release contains `audiocpp_cli.exe` on Windows (or `audiocpp_cli` on macOS and Linux), the `model_specs` catalog, and the `tools` folder with `model_manager_v2.py`. The plugin expects `model_specs` beside the program and uses `tools/model_manager_v2.py` for optional in-app downloads, so keep those folders in place. Voice CLI was tested with audio.cpp 0.9.7; v0.9.9 is the current upstream release at the time of writing.
+**Unpack the whole archive.** The release contains `audiocpp_cli.exe` on Windows (or `audiocpp_cli` on macOS and Linux), the `model_specs` catalog, and the `tools` folder with `model_manager_v2.py`. The plugin expects `model_specs` beside the program and uses the native `audiocpp_model_manager` program for optional in-app downloads when the release ships it beside the CLI (or in `tools/`), falling back to `tools/model_manager_v2.py` otherwise, so keep those folders in place. Note that the v0.9.9 Windows and Linux archives checked at the time of writing do not include the native program yet, so those installs use the Python manager. Voice CLI was tested with audio.cpp 0.9.7; v0.9.9 is the current upstream release at the time of writing.
 
 ## Features
 
@@ -37,7 +37,7 @@ brew install audio-cpp
 - **One-step undo for the last transcript.** After insertion, an undo icon appears beside the microphone. It undoes that dictation in the draft's own history and puts the caret back in the editor. The offer disappears as soon as you make a newer draft edit, so later text is never undone by mistake.
 - **Local recognition through audio.cpp.** Uses the `audiocpp_cli` executable you already have and the speech-recognition models installed in your models folder. No cloud transcription provider is involved.
 - **Model discovery and selection.** Lists installed, single-file GGUF speech-recognition models from audio.cpp's own `model_specs`, grouped by family, with an automatic choice that prefers small fast multilingual models.
-- **Optional in-app model downloads.** When Python 3 and audio.cpp's `tools/model_manager_v2.py` are present, the settings page can start a model download and show its progress. Downloads use audio.cpp's catalog and package manager, not a copy maintained here.
+- **Optional in-app model downloads.** When audio.cpp's native model manager is present beside the program, the settings page can start a model download and show its progress — no Python needed. Installations without the native manager keep working through Python 3 and `tools/model_manager_v2.py`. Downloads use audio.cpp's catalog and package manager, not a copy maintained here.
 - **Setup help inside the plugin.** The plugin's description gives a short version of this guide, and its settings card has a **Before you dictate: install audio.cpp** section with direct links for Windows, macOS, and Linux.
 - **Pick paths instead of copying them.** Both fields have a **Paste path** icon. **Choose program…** opens the operating system's native file dialog on a local desktop; selecting the audio.cpp executable (`audiocpp_cli.exe` on Windows, `audiocpp_cli` on macOS and Linux) fills in its path. On remote or headless hosts where the system dialog cannot open, it falls back to an in-app file chooser. **Browse folder…** on the models field opens DSH's adaptive directory picker (the native folder dialog on a local desktop, or the in-app browser on remote hosts).
 - **Automatic program detection.** While the program field is empty, the Host looks for `audiocpp_cli` in its own `PATH` first, then in the usual install folders (`/opt/homebrew/bin`, `/usr/local/bin`, and `~/.local/bin` on macOS and Linux). The first candidate that answers `--version` as audio.cpp fills the field — editable as usual, applied when you save. **Detect automatically** repeats the search on demand. Windows releases are portable archives that can be unpacked anywhere, so on Windows the search uses `PATH` only. Detection reflects the running Host's environment: on Windows the Host service's `PATH` can differ from your terminal's.
@@ -48,7 +48,7 @@ brew install audio-cpp
 - DeepSeek Harness with the Web GUI. Developed and tested against DSH `0.3.0-rc.4`.
 - An installed audio.cpp release with `audiocpp_cli` (tested with audio.cpp `0.9.7`; see [Install audio.cpp first](#install-audiocpp-first)), its `model_specs` folder, and its `tools` folder for downloads.
 - At least one installed audio.cpp speech-recognition model that is packaged as a single GGUF file. Packages that need several files or safetensors shards are not listed as compatible.
-- For in-app downloads only: Python 3 and `tools/model_manager_v2.py`, both included in audio.cpp's full releases.
+- For in-app downloads only: an audio.cpp release that ships the native `audiocpp_model_manager` program needs nothing else. Releases without it (including the v0.9.9 Windows and Linux archives) need Python 3 and `tools/model_manager_v2.py`, both included in audio.cpp's full releases.
 
 The plugin is meant for a DSH Host running on the same computer as the browser. Its Host routes accept loopback requests only. Browsers also require a secure context for microphone access: `http://localhost`, `http://127.0.0.1`, DSH Desktop, or HTTPS.
 
@@ -154,8 +154,8 @@ To change them, open **Plugins → Voice CLI** and select **Open keyboard shortc
 | `model` | empty | Installed package ID to use. Empty selects a recommended installed model automatically. |
 | `backend` | `auto` | Compute backend (`cuda`, `cpu`, `vulkan`, …) or `auto` for the fastest reported device. |
 | `language` | `auto` | Language hint passed as `--language` only to models whose spec declares a `language` request option. |
-| `pythonPath` | empty | Python 3 executable for in-app downloads. Empty probes `python3` and `python` (and `py` on Windows). |
-| `modelManagerPath` | empty | Path to `model_manager_v2.py`. Empty uses `tools/model_manager_v2.py` beside the CLI. |
+| `pythonPath` | empty | Python 3 executable for in-app downloads, used only when no native model manager is found. Empty probes `python3` and `python` (and `py` on Windows). |
+| `modelManagerPath` | empty | Path to the model manager: either the native `audiocpp_model_manager` program or `model_manager_v2.py`. Empty prefers the native program beside the CLI (then in `tools/`), and falls back to `tools/model_manager_v2.py`. |
 
 Settings are volatile: saving them applies immediately without restarting the Host plugin.
 
@@ -168,14 +168,18 @@ Installed checkpoints are detected by their expected file path inside the models
 In-app downloads call audio.cpp's own manager:
 
 ```sh
+# Releases shipping the native manager: no Python required
+audiocpp_model_manager install --models-root <modelsRoot> --repository-root <release> <packageId>
+
+# Releases without it: Python manager
 python tools/model_manager_v2.py --specs-dir <release>/model_specs install --models-root <modelsRoot> --progress <packageId>
 ```
 
-The progress bar reads the manager's `AUDIOCPP_PROGRESS downloaded=… total=…` lines. When an install finishes, the new model appears under installed models; saving the settings page with it selected makes it the active model. Model weights keep their own licenses, which are separate from this plugin's MIT license. Some models are large; the plugin shows the download progress and lets you cancel before it finishes. Partially downloaded staging files can be cleaned with the same manager.
+The progress bar reads both managers' progress lines (`AUDIOCPP_PROGRESS downloaded=… total=…` from the Python manager, plain `downloaded=… total=…` on stderr from the native one). When an install finishes, the new model appears under installed models; saving the settings page with it selected makes it the active model. Model weights keep their own licenses, which are separate from this plugin's MIT license. Some models are large; the plugin shows the download progress and lets you cancel before it finishes — cancelling stops the manager process in both cases. Partially downloaded staging files can be cleaned with the same manager.
 
 If in-app downloads are unavailable, the settings page explains which prerequisite is missing:
-- **Python 3 not found:** install Python or set its path under **Advanced**.
-- **Model manager script missing:** use a full audio.cpp release that includes `tools/model_manager_v2.py`, or set its path under **Advanced**.
+- **Python 3 not found (and no native manager):** install Python, or use an audio.cpp build that ships `audiocpp_model_manager`.
+- **Model manager missing:** use a full audio.cpp release that includes the native manager or `tools/model_manager_v2.py`, or set its path under **Advanced**.
 - **Model catalog missing:** check that `model_specs` is present beside the CLI or above the models folder.
 
 ## Limitations
@@ -198,7 +202,7 @@ If in-app downloads are unavailable, the settings page explains which prerequisi
 | No compatible speech model is listed | Install or download an ASR model packaged as a single GGUF file in the configured models folder. |
 | Microphone access failed | Allow microphone permission for DSH in the browser or operating system. Use `localhost`, `127.0.0.1`, or HTTPS. |
 | Transcription fails or times out | Try another backend (**Automatic** or **CPU**), check free memory, or inspect the DSH Host log. Very large models take longer to load. |
-| Download button is disabled | Check the prerequisite message under **Get a speech model**; Python and `model_manager_v2.py` are needed. |
+| Download button is disabled | Check the prerequisite message under **Get a speech model**; the native model manager, or Python plus `model_manager_v2.py`, is needed. |
 | Plugins page reports that Voice CLI could not sync | Reload the DSH page once to clear browser-side plugin state; the Host enablement is unchanged. If it repeats, check the DSH Host log and confirm the DSH version matches the plugin's supported engine range. |
 
 ## Development

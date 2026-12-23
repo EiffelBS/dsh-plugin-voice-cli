@@ -7,6 +7,15 @@ Installation and setup guidance lives in [`README.md`](README.md).
 
 ### Added
 
+- **Model downloads without Python, when audio.cpp ships its native manager.**
+  `audiocpp_model_manager` is audio.cpp's package manager written in C++. When
+  a release ships it beside the program (or in `tools/`), the settings page
+  now prefers it: downloads run end to end with progress and cancellation,
+  and no Python interpreter is required. Releases without the native program
+  keep using Python 3 and `tools/model_manager_v2.py` exactly as before, and
+  the unavailable-download message only mentions Python when neither path is
+  usable. The v0.9.9 Windows and Linux archives checked while adding this do
+  not include the native program yet, so those installs use the Python path.
 - **Automatic audio.cpp program detection.** While the program field is
   empty, the Host searches its `PATH` (and the usual install folders on
   macOS and Linux) and fills the field with the first `audiocpp_cli` that

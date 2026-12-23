@@ -1,6 +1,9 @@
 /**
- * Feature-detected model downloads through audio.cpp's own Python manager.
- * The plugin never reimplements package resolution or downloads weights itself.
+ * Feature-detected model downloads through audio.cpp's own model manager.
+ * The native `audiocpp_model_manager` executable is preferred when the
+ * release ships it (beside the CLI, or in its `tools/` folder); otherwise the
+ * Python `tools/model_manager_v2.py` is used exactly as before. The plugin
+ * never reimplements package resolution or downloads weights itself.
  */
 import { spawn } from 'node:child_process'
 import { statSync } from 'node:fs'
@@ -11,6 +14,21 @@ import { captureCommand } from './cli.ts'
 export interface PythonResolution {
   python: string
   version: string
+}
+
+/** Which audio.cpp model manager a download would run through. */
+export type ManagerKind = 'native' | 'python'
+
+/** A located model manager: the native executable, or the Python script. */
+export interface ManagerResolution {
+  kind: ManagerKind
+  /** Native executable path, or Python manager script path. */
+  path: string
+}
+
+/** On-disk file name of the native manager for a platform. */
+export function nativeManagerFileName(platform: string = process.platform): string {
+  return platform === 'win32' ? 'audiocpp_model_manager.exe' : 'audiocpp_model_manager'
 }
 
 /** Resolve a Python 3 executable, trying the configured path or common command names. */
@@ -44,33 +62,151 @@ function isFile(path: string): boolean {
   }
 }
 
-/** Probe whether Python and audio.cpp's model manager are usable for downloads. */
+/**
+ * Locate the native `audiocpp_model_manager` beside the CLI first, then in
+ * the release's `tools/` folder. Returns undefined when neither exists.
+ */
+export function resolveNativeManager(cliPath: string, platform: string = process.platform): string | undefined {
+  if (cliPath === '') return undefined
+  const cliDir = dirname(resolve(cliPath))
+  const name = nativeManagerFileName(platform)
+  for (const candidate of [join(cliDir, name), join(cliDir, 'tools', name)]) {
+    if (isFile(candidate)) return resolve(candidate)
+  }
+  return undefined
+}
+
+/**
+ * Pick the model manager for the current settings. An explicitly configured
+ * manager path always wins (a `.py` path stays a Python script, anything else
+ * is treated as the native executable). Without an explicit path, the native
+ * manager beside the CLI is preferred and the Python script in `tools/` is
+ * the fallback, returned even when missing so the probe can report why.
+ */
+export function resolveManager(
+  settingsManagerPath: string,
+  cliPath: string,
+  platform: string = process.platform,
+): ManagerResolution | undefined {
+  if (settingsManagerPath !== '') {
+    const path = resolve(settingsManagerPath)
+    return path.toLowerCase().endsWith('.py')
+      ? { kind: 'python', path }
+      : { kind: 'native', path }
+  }
+  if (cliPath === '') return undefined
+  const native = resolveNativeManager(cliPath, platform)
+  if (native !== undefined) return { kind: 'native', path: native }
+  return { kind: 'python', path: resolveManagerScript('', cliPath) }
+}
+
+/** Probe result: the public manager view plus the launch details for a download. */
+export type ManagerProbeInfo = ManagerView & {
+  kind?: ManagerKind
+  python?: string
+  scriptPath?: string
+  nativePath?: string
+  specsDir?: string
+}
+
+/**
+ * Probe whether a model manager is usable for downloads. The native manager
+ * needs no Python. For the Python manager, the script must exist and a
+ * Python 3 interpreter must be found.
+ */
 export async function probeManager(
   requestedPython: string,
-  managerScript: string,
+  resolution: ManagerResolution | undefined,
   specsDir: string | undefined,
-): Promise<ManagerView & { python?: string; scriptPath?: string; specsDir?: string }> {
+): Promise<ManagerProbeInfo> {
   if (specsDir === undefined) return { state: 'unavailable', reason: 'no-catalog' }
-  if (managerScript === '' || !isFile(managerScript)) return { state: 'unavailable', reason: 'script-missing' }
+  if (resolution === undefined) return { state: 'unavailable', reason: 'manager-missing' }
+  if (resolution.kind === 'native') {
+    if (!isFile(resolution.path)) return { state: 'unavailable', reason: 'manager-missing' }
+    return { state: 'ready', kind: 'native', nativePath: resolution.path, specsDir }
+  }
+  if (resolution.path === '' || !isFile(resolution.path)) return { state: 'unavailable', reason: 'manager-missing' }
   const python = await resolvePython(requestedPython)
   if (python === undefined) return { state: 'unavailable', reason: 'python-missing' }
   return {
     state: 'ready',
+    kind: 'python',
     pythonVersion: python.version,
     python: python.python,
-    scriptPath: managerScript,
+    scriptPath: resolution.path,
     specsDir,
   }
 }
 
 export interface DownloadStartContext {
-  python: string
-  scriptPath: string
+  kind: ManagerKind
+  python?: string
+  scriptPath?: string
+  nativePath?: string
   specsDir: string
   modelsRoot: string
   cliDir: string
   packageId: string
   label?: string
+}
+
+/** The child process a download runs: command, arguments, and extra environment. */
+export interface DownloadLaunch {
+  command: string
+  args: string[]
+  env: Record<string, string>
+}
+
+/**
+ * Build the manager invocation for one package. Both managers take the exact
+ * package ID and `--models-root`. The Python manager additionally reads
+ * `--specs-dir` and needs `--progress` for machine-readable output; the
+ * native manager embeds its catalog, accepts `--repository-root` instead
+ * (the folder holding `model_specs/`, which keeps it on the same catalog the
+ * settings page lists), and always reports progress.
+ */
+export function buildDownloadLaunch(context: DownloadStartContext): DownloadLaunch {
+  if (context.kind === 'native') {
+    return {
+      command: context.nativePath ?? '',
+      args: [
+        'install',
+        context.packageId,
+        '--models-root', context.modelsRoot,
+        '--repository-root', dirname(resolve(context.specsDir)),
+      ],
+      env: {},
+    }
+  }
+  return {
+    command: context.python ?? '',
+    args: [
+      context.scriptPath ?? '',
+      '--specs-dir', context.specsDir,
+      'install',
+      '--models-root', context.modelsRoot,
+      '--progress',
+      context.packageId,
+    ],
+    env: { PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' },
+  }
+}
+
+/**
+ * Latest `downloaded=… total=…` pair in a text fragment. The Python manager
+ * (with `--progress`) prefixes it with `AUDIOCPP_PROGRESS`; the native
+ * manager prints the plain pair on stderr. Both are accepted.
+ */
+export function findProgress(text: string): { downloaded: number; total: number } | undefined {
+  let last: { downloaded: number; total: number } | undefined
+  const pattern = /\bdownloaded=(\d+)\s+total=(\d+)/g
+  let match: RegExpExecArray | null
+  while ((match = pattern.exec(text)) !== null) {
+    const downloaded = Number(match[1])
+    const total = Number(match[2])
+    if (Number.isFinite(downloaded) && Number.isFinite(total)) last = { downloaded, total }
+  }
+  return last
 }
 
 export type DownloadStartResult =
@@ -112,19 +248,12 @@ export class DownloadManager {
   start(context: DownloadStartContext): DownloadStartResult {
     if (this.active !== undefined) return { ok: false, error: 'busy' }
     const timeoutMs = this.options.timeoutMs ?? 30 * 60 * 1000
-    const args = [
-      context.scriptPath,
-      '--specs-dir', context.specsDir,
-      'install',
-      '--models-root', context.modelsRoot,
-      '--progress',
-      context.packageId,
-    ]
+    const launch = buildDownloadLaunch(context)
     let child: ReturnType<typeof spawn>
     try {
-      child = spawn(context.python, args, {
-        cwd: context.cliDir !== '' ? context.cliDir : dirname(context.scriptPath),
-        env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' },
+      child = spawn(launch.command, launch.args, {
+        cwd: context.cliDir !== '' ? context.cliDir : dirname(launch.command),
+        env: { ...process.env, ...launch.env },
         shell: false,
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -145,14 +274,9 @@ export class DownloadManager {
       const text = chunk.toString('utf8')
       output = (output + text).slice(-OUTPUT_TAIL)
       progressTail = (progressTail + text).slice(-PROGRESS_TAIL)
-      let match: RegExpExecArray | null
-      const pattern = /AUDIOCPP_PROGRESS downloaded=(\d+)\s+total=(\d+)/g
-      let lastMatch: RegExpExecArray | null = null
-      while ((match = pattern.exec(progressTail)) !== null) lastMatch = match
-      if (lastMatch === null) return
-      const downloaded = Number(lastMatch[1])
-      const total = Number(lastMatch[2])
-      if (!Number.isFinite(downloaded) || !Number.isFinite(total)) return
+      const progress = findProgress(progressTail)
+      if (progress === undefined) return
+      const { downloaded, total } = progress
       if (this.active !== active) return
       this.last = {
         ...this.last,

@@ -1,13 +1,9 @@
-import type { ManagerView, VoiceCliSettings, VoiceCliStatus } from '../protocol.ts';
+import type { VoiceCliSettings, VoiceCliStatus } from '../protocol.ts';
 import { type Catalog } from './catalog.ts';
 import { type CliProbe, type TranscribeRequest } from './cli.ts';
 import { type DetectedCli } from './detect-cli.ts';
-import { type DownloadStartResult } from './download.ts';
-type ManagerInfo = ManagerView & {
-    python?: string;
-    scriptPath?: string;
-    specsDir?: string;
-};
+import { type DownloadStartResult, type ManagerProbeInfo, type ManagerResolution } from './download.ts';
+type ManagerInfo = ManagerProbeInfo;
 export interface VoiceCliServiceOptions {
     getSettings: () => VoiceCliSettings;
     isEditable?: () => boolean;
@@ -16,7 +12,7 @@ export interface VoiceCliServiceOptions {
     /** Automatic CLI search used while no program path is configured. */
     detectCli?: () => Promise<DetectedCli | undefined>;
     readCatalog?: (cliPath: string, modelsRoot: string) => Catalog;
-    probeManager?: (requestedPython: string, managerScript: string, specsDir: string | undefined) => Promise<ManagerInfo>;
+    probeManager?: (requestedPython: string, resolution: ManagerResolution | undefined, specsDir: string | undefined) => Promise<ManagerInfo>;
     transcribe?: (request: TranscribeRequest) => Promise<string>;
     downloadTimeoutMs?: number;
     tempBase?: string;

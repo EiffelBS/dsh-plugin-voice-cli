@@ -45,7 +45,7 @@ export const Config = z.object({
   pythonPath: z.string().default('').volatile()
     .description('Python 3 executable used by in-app model downloads. Empty probes python3 and python.'),
   modelManagerPath: z.string().default('').volatile()
-    .description('Path to model_manager_v2.py. Empty uses tools/model_manager_v2.py beside the CLI.'),
+    .description('Path to audio.cpp’s model manager (audiocpp_model_manager or model_manager_v2.py). Empty prefers the native manager beside the CLI, then tools/model_manager_v2.py.'),
 })
 
 function readField(value: unknown, fallback: string): string {

@@ -3,25 +3,82 @@ export interface PythonResolution {
     python: string;
     version: string;
 }
+/** Which audio.cpp model manager a download would run through. */
+export type ManagerKind = 'native' | 'python';
+/** A located model manager: the native executable, or the Python script. */
+export interface ManagerResolution {
+    kind: ManagerKind;
+    /** Native executable path, or Python manager script path. */
+    path: string;
+}
+/** On-disk file name of the native manager for a platform. */
+export declare function nativeManagerFileName(platform?: string): string;
 /** Resolve a Python 3 executable, trying the configured path or common command names. */
 export declare function resolvePython(requested: string): Promise<PythonResolution | undefined>;
 /** Absolute manager script path for the current settings. */
 export declare function resolveManagerScript(settingsManagerPath: string, cliPath: string): string;
-/** Probe whether Python and audio.cpp's model manager are usable for downloads. */
-export declare function probeManager(requestedPython: string, managerScript: string, specsDir: string | undefined): Promise<ManagerView & {
+/**
+ * Locate the native `audiocpp_model_manager` beside the CLI first, then in
+ * the release's `tools/` folder. Returns undefined when neither exists.
+ */
+export declare function resolveNativeManager(cliPath: string, platform?: string): string | undefined;
+/**
+ * Pick the model manager for the current settings. An explicitly configured
+ * manager path always wins (a `.py` path stays a Python script, anything else
+ * is treated as the native executable). Without an explicit path, the native
+ * manager beside the CLI is preferred and the Python script in `tools/` is
+ * the fallback, returned even when missing so the probe can report why.
+ */
+export declare function resolveManager(settingsManagerPath: string, cliPath: string, platform?: string): ManagerResolution | undefined;
+/** Probe result: the public manager view plus the launch details for a download. */
+export type ManagerProbeInfo = ManagerView & {
+    kind?: ManagerKind;
     python?: string;
     scriptPath?: string;
+    nativePath?: string;
     specsDir?: string;
-}>;
+};
+/**
+ * Probe whether a model manager is usable for downloads. The native manager
+ * needs no Python. For the Python manager, the script must exist and a
+ * Python 3 interpreter must be found.
+ */
+export declare function probeManager(requestedPython: string, resolution: ManagerResolution | undefined, specsDir: string | undefined): Promise<ManagerProbeInfo>;
 export interface DownloadStartContext {
-    python: string;
-    scriptPath: string;
+    kind: ManagerKind;
+    python?: string;
+    scriptPath?: string;
+    nativePath?: string;
     specsDir: string;
     modelsRoot: string;
     cliDir: string;
     packageId: string;
     label?: string;
 }
+/** The child process a download runs: command, arguments, and extra environment. */
+export interface DownloadLaunch {
+    command: string;
+    args: string[];
+    env: Record<string, string>;
+}
+/**
+ * Build the manager invocation for one package. Both managers take the exact
+ * package ID and `--models-root`. The Python manager additionally reads
+ * `--specs-dir` and needs `--progress` for machine-readable output; the
+ * native manager embeds its catalog, accepts `--repository-root` instead
+ * (the folder holding `model_specs/`, which keeps it on the same catalog the
+ * settings page lists), and always reports progress.
+ */
+export declare function buildDownloadLaunch(context: DownloadStartContext): DownloadLaunch;
+/**
+ * Latest `downloaded=… total=…` pair in a text fragment. The Python manager
+ * (with `--progress`) prefixes it with `AUDIOCPP_PROGRESS`; the native
+ * manager prints the plain pair on stderr. Both are accepted.
+ */
+export declare function findProgress(text: string): {
+    downloaded: number;
+    total: number;
+} | undefined;
 export type DownloadStartResult = {
     ok: true;
 } | {
