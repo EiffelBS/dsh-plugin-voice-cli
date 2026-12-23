@@ -7,6 +7,14 @@ Installation and setup guidance lives in [`README.md`](README.md).
 
 ### Added
 
+- **Copyable diagnostic for bug reports.** Settings gains a **Copy diagnostic** button under the status
+  banner. It copies a plain-text block built from the status already shown on the page — plugin
+  version, audio.cpp path and detected version, available and active backends, catalog presence,
+  installed and downloadable model counts, the model in use, the resolved models folder, the
+  model-manager and Python probe results, and the current setup problem named in one line — so a
+  broken install (a missing program, a missing catalog) is described precisely instead of by
+  questions and answers. The exact text appears in a preview you can check before sharing it; it
+  includes local paths and nothing else: no transcription, no audio.
 - **Replace a selection by dictating, and a recent-transcriptions history.**
   When text is selected in the draft, dictating replaces the selection in
   one undoable edit, exactly like a normal insertion (other insertion

@@ -127,6 +127,9 @@ export const CLIENT_CSS = `
 .vc-advanced > summary:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; border-radius: 4px; }
 .vc-advancedBody { display: grid; gap: 12px; margin-top: 12px; }
 .vc-download { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 0.5px solid var(--dsw-alias-border-l1); }
+.vc-diagnostic { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 0.5px solid var(--dsw-alias-border-l1); }
+.vc-diagnosticText { box-sizing: border-box; width: 100%; margin: 0; padding: 9px 10px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; line-height: 1.55; resize: vertical; }
+.vc-diagnosticText:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; border-color: var(--dsw-alias-brand-primary); }
 .vc-installed { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 0.5px solid var(--dsw-alias-border-l1); }
 .vc-modelList { list-style: none; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; }
 .vc-modelRow { display: flex; flex-direction: column; gap: 6px; padding: 9px 10px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }

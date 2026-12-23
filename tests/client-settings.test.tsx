@@ -58,6 +58,7 @@ const beta: ModelView = {
 
 function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
   return {
+    pluginVersion: '0.1.1',
     settings: {
       cliPath: 'E:/tools/audio/audiocpp_cli.exe', modelsRoot: 'E:/models', model: '', backend: 'auto', language: 'fr',
       pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120',
@@ -79,6 +80,7 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     downloads: [beta],
     download: { state: 'idle' },
     modelsRootFreeBytes: 5_000_000_000,
+    modelsRootResolved: 'E:/models',
     ready: true,
     setupIssue: 'none',
     ...overrides,
@@ -584,5 +586,94 @@ describe('SettingsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: `${en['settings.removeModel']} : ${parakeet.label}` }))
     fireEvent.click(screen.getByRole('button', { name: en['settings.removeConfirmButton'] }))
     expect(await screen.findByText(en['settings.modelActiveCannotRemove'])).toBeTruthy()
+  })
+
+  it('copies a diagnostic and shows exactly the copied text as a preview', async () => {
+    const writeText = vi.fn(async (_text: string) => undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    try {
+      const { container } = renderPage()
+      await screen.findByText(en['settings.ready'])
+      expect(container.querySelector('textarea.vc-diagnosticText')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: en['settings.diagnosticCopy'] }))
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+      const copied = writeText.mock.calls[0]?.[0] ?? ''
+      expect(copied).toContain('Plugin version: 0.1.1')
+      expect(copied).toContain('audio.cpp program path: E:/tools/audio/audiocpp_cli.exe')
+      expect(copied).toContain('Model catalog: found')
+      expect(copied).toContain('Models folder: E:/models')
+      expect(copied).toContain('Setup problem: none (ready to dictate)')
+      const preview = container.querySelector('textarea.vc-diagnosticText') as HTMLTextAreaElement
+      expect(preview.value).toBe(copied)
+      expect(preview.readOnly).toBe(true)
+      expect(await screen.findByText(en['settings.diagnosticCopied'])).toBeTruthy()
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard')
+    }
+  })
+
+  it('keeps the diagnostic preview for manual copying when the clipboard is refused', async () => {
+    const writeText = vi.fn(async (_text: string) => { throw new Error('denied') })
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    try {
+      const { container } = renderPage()
+      await screen.findByText(en['settings.ready'])
+      fireEvent.click(screen.getByRole('button', { name: en['settings.diagnosticCopy'] }))
+      expect(await screen.findByText(en['settings.diagnosticCopyFailed'])).toBeTruthy()
+      await waitFor(() => expect(container.querySelector('textarea.vc-diagnosticText')).toBeTruthy())
+      const preview = container.querySelector('textarea.vc-diagnosticText') as HTMLTextAreaElement
+      expect(preview.value).toContain('Plugin version: 0.1.1')
+      expect(preview.value).toContain('Model catalog: found')
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard')
+    }
+  })
+
+  it('warns that unsaved edits are excluded and marks the copied diagnostic stale after saving', async () => {
+    const writeText = vi.fn(async (_text: string) => undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    const saved = status({
+      settings: { ...status().settings, cliPath: 'E:/moved/audiocpp_cli.exe' },
+      cli: { state: 'missing' },
+      backends: [],
+      activeBackend: null,
+      ready: false,
+      setupIssue: 'cli',
+    })
+    apiMocks.fetchStatus.mockReset().mockResolvedValueOnce(status()).mockResolvedValueOnce(saved)
+    try {
+      const { container } = renderPage()
+      await screen.findByText(en['settings.ready'])
+      fireEvent.click(screen.getByRole('button', { name: en['settings.diagnosticCopy'] }))
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+      expect(screen.queryByText(en['settings.diagnosticUnsaved'])).toBeNull()
+      expect(screen.queryByText(en['settings.diagnosticStale'])).toBeNull()
+
+      const cli = screen.getByLabelText(en['settings.cliLabel']) as HTMLInputElement
+      fireEvent.change(cli, { target: { value: 'E:/moved/audiocpp_cli.exe' } })
+      expect(await screen.findByText(en['settings.diagnosticUnsaved'])).toBeTruthy()
+
+      fireEvent.click(screen.getByRole('button', { name: en['settings.save'] }))
+      await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ cliPath: 'E:/moved/audiocpp_cli.exe' }))
+      expect(await screen.findByText(en['settings.diagnosticStale'])).toBeTruthy()
+      const preview = container.querySelector('textarea.vc-diagnosticText') as HTMLTextAreaElement
+      expect(preview.value).toContain('audio.cpp program path: E:/tools/audio/audiocpp_cli.exe')
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard')
+    }
+  })
+
+  it('offers the diagnostic from the banner when setup is incomplete and moves focus to its button', async () => {
+    apiMocks.fetchStatus.mockReset().mockResolvedValue(status({
+      cli: { state: 'missing' },
+      backends: [],
+      activeBackend: null,
+      ready: false,
+      setupIssue: 'cli',
+    }))
+    renderPage()
+    await screen.findByText(en['settings.notReady'])
+    fireEvent.click(screen.getByRole('button', { name: en['settings.diagnosticBannerHint'] }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: en['settings.diagnosticCopy'] }))
   })
 })

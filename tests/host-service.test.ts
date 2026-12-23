@@ -19,7 +19,7 @@ import { listPickerDirectory } from '../src/host/files.ts'
 import { pickNativeProgramFile } from '../src/host/native-file-picker.ts'
 import { VoiceCliService } from '../src/host/service.ts'
 import { makeVoiceCliRoutes } from '../src/host/routes.ts'
-import { MAX_UPLOAD_BYTES, type VoiceCliSettings, type VoiceCliStatus } from '../src/protocol.ts'
+import { MAX_UPLOAD_BYTES, PLUGIN_VERSION, type VoiceCliSettings, type VoiceCliStatus } from '../src/protocol.ts'
 import { encodeWav } from '../src/client/recorder.ts'
 
 const cleanup: string[] = []
@@ -238,7 +238,7 @@ describe('VoiceCliService status and transcription', () => {
   }
 
   it('builds a ready status with the automatic model, languages, and active backend', async () => {
-    const { service } = setup()
+    const { fixture, service } = setup()
     const status = await service.status(true)
     expect(status.ready).toBe(true)
     expect(status.setupIssue).toBe('none')
@@ -253,7 +253,12 @@ describe('VoiceCliService status and transcription', () => {
     expect(status.backends.map(backend => backend.id)).toEqual(['cuda', 'cpu'])
     expect(status.downloads.map(model => model.id)).toEqual(['beta_q8'])
     expect(status.editable).toBe(true)
-    expect(status.manager).toEqual({ state: 'unavailable', reason: 'manager-missing' })
+    expect(status.manager).toEqual({
+      state: 'unavailable',
+      reason: 'manager-missing',
+      kind: 'python',
+      path: resolve(join(fixture.root, 'release', 'tools', 'model_manager_v2.py')),
+    })
     expect(status.maxDurationSeconds).toBe(120)
     service.dispose()
   })
@@ -471,7 +476,12 @@ describe('VoiceCliService model downloads', () => {
       transcribe: async () => '',
     })
     const status = await service.status(true)
-    expect(status.manager).toEqual({ state: 'unavailable', reason: 'python-missing' })
+    expect(status.manager).toEqual({
+      state: 'unavailable',
+      reason: 'python-missing',
+      kind: 'python',
+      path: resolve(join(fixture.root, 'release', 'tools', 'model_manager_v2.py')),
+    })
     await expect(service.startDownload('beta_q8')).rejects.toMatchObject({ code: 'download-unavailable' })
     service.dispose()
   })
@@ -526,6 +536,39 @@ describe('VoiceCliService disk space and model removal', () => {
     const status = await service.status(true)
     expect(status.modelsRootFreeBytes).toBe(4242)
     expect(seen).toContain(resolve(fixture.modelsRoot))
+    service.dispose()
+  })
+
+  it('reports the plugin version, resolved models folder, and located manager in status', async () => {
+    const fixture = makeFixture()
+    const service = makeService(fixture, {}, {
+      probeManager: async () => ({ state: 'unavailable', reason: 'manager-missing' as const }),
+    })
+    const status = await service.status(true)
+    expect(status.pluginVersion).toBe(PLUGIN_VERSION)
+    expect(status.modelsRootResolved).toBe(resolve(fixture.modelsRoot))
+    // The probe reports the missing file by reason alone; status keeps the
+    // manager the Host located so a diagnostic can name the missing file.
+    expect(status.manager).toEqual({
+      state: 'unavailable',
+      reason: 'manager-missing',
+      kind: 'python',
+      path: resolve(join(fixture.root, 'release', 'tools', 'model_manager_v2.py')),
+    })
+    service.dispose()
+  })
+
+  it('maps a ready Python manager probe to its public view', async () => {
+    const fixture = makeFixture()
+    const service = makeService(fixture, {}, { probeManager: launchableManager(fixture) })
+    const status = await service.status(true)
+    expect(status.manager).toEqual({
+      state: 'ready',
+      kind: 'python',
+      path: join(fixture.root, 'fake-manager.py'),
+      pythonPath: 'python',
+      pythonVersion: '3.13.0',
+    })
     service.dispose()
   })
 
@@ -638,8 +681,9 @@ describe('native program file dialog availability', () => {
 })
 
 describe('Voice CLI HTTP routes', () => {
-  function statusFixture(): VoiceCliStatus {
+    function statusFixture(): VoiceCliStatus {
     return {
+      pluginVersion: '0.1.1',
       settings: baseSettings(makeFixture()),
       editable: true,
       maxDurationSeconds: 120,
@@ -655,6 +699,7 @@ describe('Voice CLI HTTP routes', () => {
       downloads: [],
       download: { state: 'idle' },
       modelsRootFreeBytes: null,
+      modelsRootResolved: '',
       ready: true,
       setupIssue: 'none',
     }

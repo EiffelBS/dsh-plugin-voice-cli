@@ -14,7 +14,7 @@ import type {
   VoiceCliSettings,
   VoiceCliStatus,
 } from '../protocol.ts'
-import { normalizeMaxDurationSeconds } from '../protocol.ts'
+import { PLUGIN_VERSION, normalizeMaxDurationSeconds } from '../protocol.ts'
 import {
   chooseAutomaticModel,
   deleteInstalledPackageFiles,
@@ -75,10 +75,14 @@ function effectiveModelsRoot(settings: VoiceCliSettings): string {
 }
 
 function managerInfoToView(manager: ManagerInfo): ManagerView {
+  const path = manager.nativePath ?? manager.scriptPath
   return {
     state: manager.state,
     ...(manager.reason === undefined ? {} : { reason: manager.reason }),
     ...(manager.pythonVersion === undefined ? {} : { pythonVersion: manager.pythonVersion }),
+    ...(manager.kind === undefined ? {} : { kind: manager.kind }),
+    ...(path === undefined || path === '' ? {} : { path }),
+    ...(manager.python === undefined || manager.python === '' ? {} : { pythonPath: manager.python }),
   }
 }
 
@@ -158,7 +162,17 @@ export class VoiceCliService {
       return this.managerCache.value
     }
     void probe
-    const value = await (this.options.probeManager ?? probeManager)(settings.pythonPath, resolution, catalog.specsDir)
+    const probed = await (this.options.probeManager ?? probeManager)(settings.pythonPath, resolution, catalog.specsDir)
+    // The probe reports a missing manager file by reason alone; keep the
+    // manager it located (kind and expected path) so status — and the
+    // diagnostic built from it — can name the missing file precisely.
+    const value: ManagerInfo = {
+      ...probed,
+      ...(probed.kind === undefined && resolution !== undefined ? { kind: resolution.kind } : {}),
+      ...(probed.nativePath === undefined && probed.scriptPath === undefined && resolution !== undefined && resolution.path !== ''
+        ? (resolution.kind === 'native' ? { nativePath: resolution.path } : { scriptPath: resolution.path })
+        : {}),
+    }
     this.managerCache = { key, value, at: now }
     return value
   }
@@ -254,6 +268,7 @@ export class VoiceCliService {
     const downloads: ModelView[] = catalog.downloads
     const download: DownloadView = this.downloadManager.status()
     return {
+      pluginVersion: PLUGIN_VERSION,
       settings,
       editable: this.options.isEditable?.() ?? false,
       maxDurationSeconds: normalizeMaxDurationSeconds(settings.maxDurationSeconds),
@@ -270,6 +285,7 @@ export class VoiceCliService {
       downloads,
       download,
       modelsRootFreeBytes: this.freeSpaceFor(settings),
+      modelsRootResolved: effectiveModelsRoot(settings),
       ready: setupIssue === 'none',
       setupIssue,
     }

@@ -5,6 +5,8 @@
 
 export const PACKAGE_NAME = 'dsh-plugin-voice-cli'
 export const API_PREFIX = '/api/voice-cli'
+/** Plugin version reported in status and in the copyable diagnostic. Kept in step with package.json by test. */
+export const PLUGIN_VERSION = '0.1.1'
 
 /** Recording lengths offered in settings, in seconds (2, 5, and 10 minutes). */
 export const RECORDING_DURATION_OPTIONS = [120, 300, 600] as const
@@ -150,10 +152,25 @@ export interface CatalogView {
  */
 export type ManagerUnavailableReason = 'python-missing' | 'manager-missing' | 'no-catalog'
 
+export type ManagerKindView = 'native' | 'python'
+
 export interface ManagerView {
   state: 'ready' | 'unavailable'
   reason?: ManagerUnavailableReason
   pythonVersion?: string
+  /**
+   * Which manager a download would run through, when one was located by the
+   * existing probe — including the path below when the located file is the
+   * missing link (a script or program that does not exist yet).
+   */
+  kind?: ManagerKindView
+  /** Resolved native manager program or Python manager script path. */
+  path?: string
+  /**
+   * Interpreter that answered the Python version probe: the configured path
+   * when one is set, otherwise the command name that worked (`python`, …).
+   */
+  pythonPath?: string
 }
 
 export interface DownloadView {
@@ -169,6 +186,8 @@ export interface DownloadView {
 export type SetupIssue = 'none' | 'cli' | 'catalog' | 'model' | 'backend'
 
 export interface VoiceCliStatus {
+  /** Plugin version (see PLUGIN_VERSION); named first in the copyable diagnostic. */
+  pluginVersion: string
   settings: VoiceCliSettings
   editable: boolean
   maxDurationSeconds: number
@@ -198,6 +217,12 @@ export interface VoiceCliStatus {
    * model manager.
    */
   modelsRootFreeBytes: number | null
+  /**
+   * Models folder actually used: the configured folder resolved, or the
+   * default beside the program. Empty when neither can be derived (no
+   * folder configured and no program path).
+   */
+  modelsRootResolved: string
   ready: boolean
   setupIssue: SetupIssue
 }

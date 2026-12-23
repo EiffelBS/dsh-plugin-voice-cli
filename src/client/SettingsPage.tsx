@@ -14,7 +14,9 @@ import {
   type VoiceCliStatus,
 } from '../protocol.ts'
 import { cancelDownload, detectCli, failureCode, fetchStatus, pickProgramFile, removeModel, saveSettings, startDownload } from './api.ts'
-import { FileIcon, FolderIcon, PasteIcon } from './icons.tsx'
+import { copyTextToClipboard } from './controls.ts'
+import { buildDiagnosticReport } from './diagnostic.ts'
+import { CopyIcon, FileIcon, FolderIcon, PasteIcon } from './icons.tsx'
 import { AUDIO_CPP_LATEST_RELEASE_URL } from './links.ts'
 import { ProgramPicker } from './ProgramPicker.tsx'
 import { CLIENT_CSS } from './styles.ts'
@@ -127,6 +129,15 @@ function backendLabel(backend: BackendView): string {
   return backend.deviceName === '' ? backend.label : `${backend.label} (${backend.deviceName})`
 }
 
+/** Value fingerprint of the status a diagnostic snapshot was copied from. */
+function diagnosticStatusFingerprint(status: VoiceCliStatus): string {
+  return JSON.stringify([
+    status.pluginVersion, status.ready, status.setupIssue, status.cli.state, status.catalog.state,
+    status.modelId, status.models.length, status.downloads.length,
+    status.manager.state, status.manager.reason ?? '', status.settings.cliPath, status.modelsRootResolved,
+  ])
+}
+
 function languageLabel(code: string, localeId: string): string {
   const normalized = code.replace(/_/g, '-')
   try {
@@ -170,6 +181,11 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const [removeConfirmId, setRemoveConfirmId] = useState('')
   const [removeBusyId, setRemoveBusyId] = useState('')
   const [removeNotice, setRemoveNotice] = useState<Notice | null>(null)
+  const [diagnosticText, setDiagnosticText] = useState('')
+  const [diagnosticNotice, setDiagnosticNotice] = useState<'copied' | 'failed' | null>(null)
+  const [diagnosticFingerprint, setDiagnosticFingerprint] = useState('')
+  const diagnosticSectionRef = useRef<HTMLElement | null>(null)
+  const diagnosticCopyRef = useRef<HTMLButtonElement | null>(null)
   const previousDownloadState = useRef<string>('idle')
   const baseId = useId()
   const localeId = ((): string => {
@@ -455,6 +471,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const canBrowse = props.renderFactorySlot !== undefined && (props.canBrowseDirectories?.() ?? true)
   const detectedCli = status.detectedCli
   const autoDetected = detectedCli !== undefined && status.settings.cliPath === '' && draft.cliPath === detectedCli.path
+  const diagnosticStale = diagnosticText !== '' && diagnosticFingerprint !== diagnosticStatusFingerprint(status)
 
   const modelOptionLabel = (model: ModelView): string => model.sizeBytes === null
     ? model.label
@@ -468,6 +485,25 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
       opened = false
     }
     setShortcutOpenFailed(!opened)
+  }
+
+  const copyDiagnostic = async (): Promise<void> => {
+    // Snapshot from the saved status the Host uses (not the unsaved draft):
+    // the preview below stays exactly what was copied, and remains readable
+    // for manual copying when the clipboard is refused.
+    const report = buildDiagnosticReport(status, t)
+    setDiagnosticText(report)
+    setDiagnosticFingerprint(diagnosticStatusFingerprint(status))
+    setDiagnosticNotice((await copyTextToClipboard(report)) ? 'copied' : 'failed')
+  }
+
+  const showDiagnostic = (): void => {
+    try {
+      diagnosticSectionRef.current?.scrollIntoView({ block: 'start' })
+    } catch {
+      /* environments without scrolling still get the focus move below */
+    }
+    diagnosticCopyRef.current?.focus()
   }
 
   const handlePathInput = (field: PathField, value: string): void => {
@@ -620,8 +656,60 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
 
         <div className="vc-banner" data-tone={status.ready ? 'ok' : undefined} role="status">
           <span className="vc-bannerDot" aria-hidden="true" />
-          <span className="vc-bannerText">{t(status.ready ? 'settings.ready' : 'settings.notReady')}</span>
+          <span className="vc-bannerText">
+            {t(status.ready ? 'settings.ready' : 'settings.notReady')}
+            {!status.ready && (
+              <>
+                {' '}
+                <button type="button" className="vc-linkAction" onClick={showDiagnostic}>
+                  {t('settings.diagnosticBannerHint')}
+                </button>
+              </>
+            )}
+          </span>
         </div>
+
+        <section
+          ref={(node) => { diagnosticSectionRef.current = node }}
+          className="vc-diagnostic"
+          aria-label={t('settings.diagnosticHeading')}
+        >
+          <h4 className="vc-subTitle">{t('settings.diagnosticHeading')}</h4>
+          <p className="vc-downloadIntro">{t('settings.diagnosticHint')}</p>
+          <div className="vc-downloadRow">
+            <button
+              ref={diagnosticCopyRef}
+              type="button"
+              className="vc-secondary vc-browseButton"
+              onClick={() => { void copyDiagnostic() }}
+            >
+              <CopyIcon size={15} />
+              {t('settings.diagnosticCopy')}
+            </button>
+          </div>
+          {dirty && <p className="vc-help">{t('settings.diagnosticUnsaved')}</p>}
+          {diagnosticNotice !== null && (
+            <p
+              className={diagnosticNotice === 'copied' ? 'vc-successText' : 'vc-errorText'}
+              role={diagnosticNotice === 'copied' ? 'status' : 'alert'}
+            >
+              {t(diagnosticNotice === 'copied' ? 'settings.diagnosticCopied' : 'settings.diagnosticCopyFailed')}
+            </p>
+          )}
+          {diagnosticText !== '' && (
+            <textarea
+              className="vc-diagnosticText"
+              readOnly
+              value={diagnosticText}
+              rows={Math.min(30, Math.max(12, Math.ceil(diagnosticText.length / 90)))}
+              aria-label={t('settings.diagnosticHeading')}
+              spellCheck={false}
+            />
+          )}
+          {diagnosticStale && (
+            <p className="vc-help" role="status">{t('settings.diagnosticStale')}</p>
+          )}
+        </section>
 
         <form className="vc-form" onSubmit={handleSubmit} noValidate>
           <div className="vc-field">

@@ -60,6 +60,7 @@ const t: Translate = (key, params) => {
 
 function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
   return {
+    pluginVersion: '0.1.1',
     settings: { cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: 'C:/models', model: '', backend: 'auto', language: 'fr', pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120' },
     editable: true,
     maxDurationSeconds: 120,
@@ -75,6 +76,7 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     downloads: [],
     download: { state: 'idle' },
     modelsRootFreeBytes: null,
+    modelsRootResolved: 'C:/models',
     ready: true,
     setupIssue: 'none',
     ...overrides,
