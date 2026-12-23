@@ -2,9 +2,16 @@
  * audio.cpp model catalog and installed-package discovery.
  *
  * The release ships model_specs/*.json describing every family and package.
- * A package is usable for dictation here when it is an ASR package with a
- * single GGUF file. Installed packages are detected from the actual GGUF file
- * at the location described by the spec's target_directory.
+ * A package is usable for dictation here when its family is an ASR family
+ * (category `asr` with an `asr` task), the package declares the GGUF format,
+ * and its whole declared file set is installable by the audio.cpp model
+ * manager. Single-GGUF packages are admitted as before; a package carrying
+ * several GGUF files is admitted only for a mono-task ASR family whose spec
+ * `sources` declare how the runtime combines the files — every required
+ * file/tensor other than the standalone GGUF itself must be one of the
+ * declared package files, never a guessed naming convention. A package is
+ * detected as installed when every declared file is present, non-empty, at
+ * the location described by the spec's target_directory.
  */
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, statfsSync, type Stats } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -21,6 +28,7 @@ type RawSpec = {
   tasks?: unknown
   languages?: unknown
   packages?: unknown
+  sources?: unknown
   options?: unknown
 }
 
@@ -48,7 +56,15 @@ export interface SpecPackage {
   precision: string
   targetDirectory: string
   packageFiles: string[]
+  /** Entry GGUF relative to targetDirectory: the file handed to the CLI as --model. */
   modelRelativePath: string
+  /**
+   * The spec's GGUF source names the package files explicitly (no `$gguf`
+   * standalone root): the entry GGUF comes from upstream without an embedded
+   * model spec, so the runtime only loads it when the catalog folder is
+   * passed with `--model-spec-override`.
+   */
+  entryDeclaredBySpec: boolean
   isDefault: boolean
   /** Size announced by the catalog for this package, when the spec carries one. */
   sizeBytes: number | null
@@ -65,10 +81,12 @@ export interface SpecFamily {
 }
 
 export interface InstalledModel extends ModelView {
-  /** Absolute path to the single GGUF checkpoint. */
+  /** Absolute path to the package's entry GGUF checkpoint. */
   path: string
   targetDirectory: string
   packageFiles: string[]
+  /** See SpecPackage.entryDeclaredBySpec. */
+  entryDeclaredBySpec: boolean
 }
 
 export interface Catalog {
@@ -138,6 +156,132 @@ function stripInstallPrefix(file: string, prefix: string): string {
   const cleanPrefix = prefix.replace(/\\/g, '/').replace(/\/+$/, '')
   if (cleanPrefix !== '' && normalized.startsWith(cleanPrefix + '/')) return normalized.slice(cleanPrefix.length + 1)
   return normalized
+}
+
+/** Join POSIX-style segments, returning undefined when the result escapes its base. */
+function joinPosix(...parts: string[]): string | undefined {
+  const segments: string[] = []
+  for (const part of parts) {
+    for (const segment of part.replace(/\\/g, '/').split('/')) {
+      if (segment === '' || segment === '.') continue
+      if (segment === '..') return undefined
+      segments.push(segment)
+    }
+  }
+  return segments.join('/')
+}
+
+/**
+ * Required refs of one `files`/`tensors` map in a spec source, in declaration
+ * order. Entries are plain strings or `{ source, prefix? }` objects; anything
+ * else makes the map malformed (undefined), so a multi-GGUF package is never
+ * admitted on a half-understood declaration.
+ */
+function sourceRefs(value: unknown): string[] | undefined {
+  if (value === undefined) return []
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const refs: string[] = []
+  for (const entry of Object.values(value)) {
+    if (typeof entry === 'string') {
+      refs.push(entry)
+    } else if (typeof entry === 'object' && entry !== null && !Array.isArray(entry)) {
+      const source = (entry as { source?: unknown }).source
+      if (typeof source !== 'string') return undefined
+      refs.push(source)
+    } else {
+      return undefined
+    }
+  }
+  return refs
+}
+
+type ParsedRef = { rootValue: string; path: string }
+
+function parseSourceRef(ref: string, roots: Record<string, string>): ParsedRef | undefined {
+  const split = ref.indexOf(':')
+  if (split <= 0) return undefined
+  const rootValue = roots[ref.slice(0, split)]
+  if (rootValue === undefined) return undefined
+  return { rootValue, path: ref.slice(split + 1).replace(/\\/g, '/') }
+}
+
+/** The first GGUF source of a spec (the one the runtime selects for a GGUF package), parsed. */
+function ggufSource(spec: RawSpec): { roots: Record<string, string>; fileRefs: string[]; tensorRefs: string[] } | undefined {
+  if (!Array.isArray(spec.sources)) return undefined
+  let source: Record<string, unknown> | undefined
+  for (const item of spec.sources) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue
+    const candidate = item as Record<string, unknown>
+    if (text(candidate.format).toLowerCase() === 'gguf') {
+      source = candidate
+      break
+    }
+  }
+  if (source === undefined) return undefined
+  if (typeof source.roots !== 'object' || source.roots === null || Array.isArray(source.roots)) return undefined
+  const roots: Record<string, string> = {}
+  for (const [name, value] of Object.entries(source.roots)) {
+    if (typeof value !== 'string') return undefined
+    roots[name] = value.replace(/\\/g, '/')
+  }
+  const fileRefs = sourceRefs(source.files)
+  const tensorRefs = sourceRefs(source.tensors)
+  if (fileRefs === undefined || tensorRefs === undefined) return undefined
+  return { roots, fileRefs, tensorRefs }
+}
+
+/**
+ * Whether the spec's GGUF source lays the package out as explicit files
+ * (no `$gguf` standalone root). Such entry GGUFs ship without an embedded
+ * model spec, so transcription must pass the catalog folder explicitly.
+ */
+function declaresExplicitEntry(spec: RawSpec): boolean {
+  const source = ggufSource(spec)
+  return source !== undefined && !Object.values(source.roots).includes('$gguf')
+}
+
+/**
+ * Entry GGUF declared by a spec's GGUF source, for a package carrying several
+ * GGUF files. The runtime hands every required file/tensor to the family code
+ * resolved from the `--model` file's folder, so the entry must be a GGUF the
+ * source explicitly names as a tensor file, and every other required ref
+ * (outside the standalone-GGUF root, which the entry file itself satisfies)
+ * must resolve to a declared package file. Candidates are tried from the
+ * last declared tensor GGUF backwards — in the families declaring this
+ * shape the final tensor is the main (decoder) weights file, which is also
+ * the file upstream documents as `--model`. Returns undefined when the spec
+ * declares no such source: the package then asks for files or resolution
+ * rules outside its own manifest and stays unlisted rather than half-backed.
+ */
+function declaredEntryPoint(spec: RawSpec, packageFiles: string[]): string | undefined {
+  const source = ggufSource(spec)
+  if (source === undefined) return undefined
+  const { roots, fileRefs, tensorRefs } = source
+  const required: ParsedRef[] = []
+  for (const ref of [...fileRefs, ...tensorRefs]) {
+    const parsed = parseSourceRef(ref, roots)
+    if (parsed === undefined) return undefined
+    required.push(parsed)
+  }
+  const candidates: string[] = []
+  for (const ref of tensorRefs) {
+    const parsed = parseSourceRef(ref, roots)!
+    if (parsed.rootValue === '$gguf') continue
+    if (parsed.path.toLowerCase().endsWith('.gguf') && !candidates.includes(parsed.path)) candidates.push(parsed.path)
+  }
+  if (candidates.length === 0) return undefined
+  const declared = new Set(packageFiles)
+  for (const candidate of [...candidates].reverse()) {
+    if (!declared.has(candidate)) continue
+    const entryDir = candidate.includes('/') ? candidate.slice(0, candidate.lastIndexOf('/')) : ''
+    const satisfied = required.every((ref) => {
+      if (ref.rootValue === '$gguf') return ref.path === ''
+      const resolved = joinPosix(entryDir, ref.rootValue === '.' ? '' : ref.rootValue, ref.path)
+      return resolved !== undefined && declared.has(resolved)
+    })
+    if (satisfied) return candidate
+  }
+  return undefined
 }
 
 function positiveByteCount(value: unknown): number | null {
@@ -215,7 +359,16 @@ export function findSpecsDirForCli(cliPath: string, modelsRoot: string): string 
   return firstExistingDir(candidates) ?? legacy
 }
 
-/** Parse one family spec into compatible packages. Exported for unit tests. */
+/**
+ * Parse one family spec into compatible packages. Exported for unit tests.
+ *
+ * A package is compatible when it declares the GGUF format (or, with no format
+ * declared, ships at least one `.gguf` file) and every file it declares is a
+ * safe relative path the model manager can install under `target_directory`
+ * after `strip_prefix`. A package with several GGUF files additionally needs
+ * a mono-task ASR family and a spec `sources` declaration that resolves its
+ * entry GGUF (see declaredEntryPoint); otherwise it stays unlisted.
+ */
 export function parseSpec(raw: unknown): SpecFamily | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined
   const spec = raw as RawSpec
@@ -223,6 +376,7 @@ export function parseSpec(raw: unknown): SpecFamily | undefined {
   if (family === '') return undefined
   const tasks = stringList(spec.tasks)
   if (!tasks.includes('asr') || text(spec.category) !== 'asr') return undefined
+  const monoTaskAsr = tasks.length === 1 && tasks[0] === 'asr'
   const packages: SpecPackage[] = []
   if (!Array.isArray(spec.packages)) return undefined
   for (const item of spec.packages) {
@@ -231,15 +385,38 @@ export function parseSpec(raw: unknown): SpecFamily | undefined {
     const id = text(pkg.id)
     const targetDirectory = text(pkg.target_directory)
     if (id === '' || targetDirectory === '' || !isSafeRelativePath(targetDirectory)) continue
-    if (!Array.isArray(pkg.files)) continue
+    const declaredFormat = text(pkg.format).toLowerCase()
+    if (declaredFormat !== '' && declaredFormat !== 'gguf') continue
+    if (!Array.isArray(pkg.files) || pkg.files.length === 0) continue
+    const stripPrefix = text(pkg.strip_prefix)
+    const cleanPrefix = stripPrefix.replace(/\\/g, '/').replace(/\/+$/, '')
     const stripped: string[] = []
+    const seen = new Set<string>()
+    let installable = true
     for (const file of pkg.files) {
-      if (typeof file !== 'string') continue
-      const rel = stripInstallPrefix(file, text(pkg.strip_prefix))
-      if (rel !== '' && isSafeRelativePath(rel)) stripped.push(rel)
+      if (typeof file !== 'string') { installable = false; break }
+      // The manager rejects any file outside its declared strip prefix, so a
+      // package carrying one cannot be installed completely; exclude it whole
+      // instead of silently dropping the offending file.
+      const normalized = file.replace(/\\/g, '/').replace(/^\.\//, '')
+      if (cleanPrefix !== '' && !normalized.startsWith(cleanPrefix + '/')) { installable = false; break }
+      const rel = stripInstallPrefix(file, stripPrefix)
+      if (rel === '' || !isSafeRelativePath(rel)) { installable = false; break }
+      if (!seen.has(rel)) {
+        seen.add(rel)
+        stripped.push(rel)
+      }
     }
+    if (!installable || stripped.length === 0) continue
     const ggufs = stripped.filter(file => file.toLowerCase().endsWith('.gguf'))
-    if (ggufs.length !== 1) continue
+    if (ggufs.length === 0) continue
+    let entry = ggufs[0]!
+    if (ggufs.length > 1) {
+      if (!monoTaskAsr) continue
+      const declared = declaredEntryPoint(spec, stripped)
+      if (declared === undefined) continue
+      entry = declared
+    }
     packages.push({
       id,
       displayName: text(pkg.display_name),
@@ -247,7 +424,8 @@ export function parseSpec(raw: unknown): SpecFamily | undefined {
       precision: text(pkg.precision),
       targetDirectory,
       packageFiles: stripped,
-      modelRelativePath: ggufs[0]!,
+      modelRelativePath: entry,
+      entryDeclaredBySpec: declaresExplicitEntry(spec),
       isDefault: pkg.default === true,
       sizeBytes: announcedSizeBytes(pkg),
     })
@@ -281,23 +459,25 @@ function installedSize(path: string): number | null {
 }
 
 /**
- * Bytes a package occupies in the models folder: the regular files the
- * spec declares for it that are actually present, measured with stat.
- * Falls back to the checkpoint alone when no declared file can be sized.
+ * Whether a package is completely installed: every file the spec declares
+ * for it is present as a non-empty regular file at its expected location
+ * under the models folder. Returns the entry checkpoint path and the total
+ * occupied size (every declared file measured with stat) when complete.
+ * A package missing even one companion file is not installed — listing it
+ * would offer a model the CLI cannot load.
  */
-function packageInstalledSize(modelsRoot: string, pkg: SpecPackage, checkpointSize: number): number {
+function installedPackage(modelsRoot: string, pkg: SpecPackage): { path: string; sizeBytes: number } | undefined {
+  if (modelsRoot === '') return undefined
+  const entryPath = resolveUnder(modelsRoot, pkg.targetDirectory, pkg.modelRelativePath)
+  if (entryPath === undefined) return undefined
   let total = 0
   for (const rel of pkg.packageFiles) {
     const path = resolveUnder(modelsRoot, pkg.targetDirectory, rel)
-    if (path === undefined) continue
-    try {
-      const stat = statSync(path)
-      if (stat.isFile()) total += stat.size
-    } catch {
-      // A missing companion file contributes nothing to the occupied size.
-    }
+    const size = path === undefined ? null : installedSize(path)
+    if (size === null) return undefined
+    total += size
   }
-  return total > 0 ? total : checkpointSize
+  return { path: entryPath, sizeBytes: total }
 }
 
 /** Read all specs in a directory, ignoring malformed entries. */
@@ -352,30 +532,26 @@ export function readCatalog(cliPath: string, modelsRootSetting: string): Catalog
     let familyInstalled = false
     const compatible: SpecPackage[] = []
     for (const pkg of family.packages) {
-      const modelPath = modelsRoot === '' ? undefined : resolveUnder(modelsRoot, pkg.targetDirectory, pkg.modelRelativePath)
-      const checkpointSize = modelPath === undefined ? null : installedSize(modelPath)
-      const size = checkpointSize === null || modelPath === undefined
-        ? null
-        : packageInstalledSize(modelsRoot, pkg, checkpointSize)
+      const found = installedPackage(modelsRoot, pkg)
       const view: ModelView = {
         id: pkg.id,
         family: family.family,
         familyName: family.displayName,
         label: labelFor(family, pkg),
         precision: pkg.precision,
-        sizeBytes: size,
+        sizeBytes: found?.sizeBytes ?? null,
         languages: family.languages,
         acceptsLanguage: family.acceptsLanguage,
         status: family.status,
       }
-      if (modelPath !== undefined && checkpointSize !== null && size !== null) {
-        installed.push({ ...view, path: modelPath, targetDirectory: pkg.targetDirectory, packageFiles: pkg.packageFiles })
+      if (found !== undefined) {
+        installed.push({ ...view, path: found.path, targetDirectory: pkg.targetDirectory, packageFiles: pkg.packageFiles, entryDeclaredBySpec: pkg.entryDeclaredBySpec })
         familyInstalled = true
       } else {
         compatible.push(pkg)
       }
     }
-    // Once a family has an installed checkpoint, do not advertise another
+    // Once a family has an installed package, do not advertise another
     // precision of the same family as a suggested download.
     if (!familyInstalled && compatible.length > 0) {
       const chosenDownload = compatible.find(pkg => pkg.isDefault) ?? compatible[0]!

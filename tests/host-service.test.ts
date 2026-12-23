@@ -349,6 +349,40 @@ describe('VoiceCliService status and transcription', () => {
     service.dispose()
   })
 
+  it('passes the catalog folder only to models whose spec declares the entry file', async () => {
+    // A standard single-GGUF model embeds its spec: no override is passed.
+    const standard = setup()
+    await standard.service.transcribe(wav())
+    expect(standard.calls[0]?.modelSpecDir).toBeUndefined()
+    standard.service.dispose()
+
+    // A multi-GGUF package laid out by explicit spec sources needs it.
+    const multi = setup({ settings: { model: 'multi_q8' } })
+    writeFileSync(join(multi.fixture.specsDir, 'multi_asr.json'), JSON.stringify({
+      family: 'multi_asr', display_name: 'Multi ASR', category: 'asr', status: 'supported', tasks: ['asr'],
+      languages: ['en', 'fr'],
+      packages: [{
+        id: 'multi_q8', display_name: 'Multi ASR Q8', format: 'gguf', precision: 'q8_0',
+        target_directory: 'Multi-ASR',
+        files: ['multi-encoder.gguf', 'multi-lm.gguf', 'tokenizer.json'],
+      }],
+      sources: [{
+        format: 'gguf',
+        roots: { model: '.' },
+        files: { tokenizer_json: 'model:tokenizer.json' },
+        tensors: { encoder_weights: 'model:multi-encoder.gguf', lm_weights: 'model:multi-lm.gguf' },
+      }],
+    }), 'utf8')
+    mkdirSync(join(multi.fixture.modelsRoot, 'Multi-ASR'), { recursive: true })
+    writeFileSync(join(multi.fixture.modelsRoot, 'Multi-ASR', 'multi-encoder.gguf'), 'enc')
+    writeFileSync(join(multi.fixture.modelsRoot, 'Multi-ASR', 'multi-lm.gguf'), 'lm')
+    writeFileSync(join(multi.fixture.modelsRoot, 'Multi-ASR', 'tokenizer.json'), '{}')
+    await multi.service.transcribe(wav())
+    expect(multi.calls[0]?.modelPath).toBe(join(multi.fixture.modelsRoot, 'Multi-ASR', 'multi-lm.gguf'))
+    expect(multi.calls[0]?.modelSpecDir).toBe(multi.fixture.specsDir)
+    multi.service.dispose()
+  })
+
   it('rejects invalid audio and concurrent dictations', async () => {
     const { service } = setup()
     await expect(service.transcribe(new Uint8Array([1, 2, 3]))).rejects.toMatchObject({ code: 'invalid-audio' })

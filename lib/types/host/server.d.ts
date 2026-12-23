@@ -32,6 +32,8 @@ export interface AudioServerTranscribeRequest {
     cliPath: string;
     modelPath: string;
     family: string;
+    /** Catalog folder passed as `--model-spec-override`; see TranscribeRequest in cli.ts. */
+    modelSpecDir?: string;
     backendArgs: readonly string[];
     language: string;
     audio: Uint8Array;

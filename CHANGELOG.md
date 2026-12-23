@@ -7,6 +7,16 @@ Installation and setup guidance lives in [`README.md`](README.md).
 
 ### Added
 
+- **Multi-file GGUF model packages.** The catalog now lists packages that ship
+  several files — for mono-task speech-recognition families whose spec declares
+  how the runtime combines them (for example VibeVoice-ASR-BitNet: two GGUFs
+  plus tokenizer files) — alongside the single-GGUF packages as before. A
+  package counts as installed only when every file it declares is present in
+  the models folder, so an incomplete package is offered for download again
+  instead of failing when dictation starts. Safetensors packages and packages
+  whose spec does not declare how their files combine stay unlisted.
+  (VibeVoice-ASR-BitNet also needs audio.cpp's documented one-time in-place
+  conversion of its two GGUFs after download; see the README.)
 - **Optional persistent audio.cpp server mode.** Settings (**Advanced**) can
   keep `audiocpp_server` warm with the selected model instead of launching
   `audiocpp_cli` for every dictation. Measured on audio.cpp 0.9.7

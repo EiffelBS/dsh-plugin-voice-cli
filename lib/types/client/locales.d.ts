@@ -133,7 +133,7 @@ export declare const en: {
     readonly 'settings.catalogMissing': "The audio.cpp model catalog was not found. Check that model_specs sits beside the program or above the models folder.";
     readonly 'settings.backendUnavailable': "The chosen compute backend is not available on this computer.";
     readonly 'settings.downloadHeading': "Get a speech model";
-    readonly 'settings.downloadIntro': "Download a single-file speech-recognition model from audio.cpp’s catalog. Models are saved in the models folder above.";
+    readonly 'settings.downloadIntro': "Download a speech-recognition model from audio.cpp’s catalog. Models are saved in the models folder above.";
     readonly 'settings.downloadLabel': "Model to download";
     readonly 'settings.downloadButton': "Download model";
     readonly 'settings.downloading': "Downloading {model}…";

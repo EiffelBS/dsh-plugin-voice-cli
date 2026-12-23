@@ -135,7 +135,7 @@ export const zh: Record<VoiceCliKey, string> = {
   'settings.catalogMissing': '未找到 audio.cpp 模型目录。请检查 model_specs 是否在程序旁边或模型文件夹上一级。',
   'settings.backendUnavailable': '所选计算后端在此电脑上不可用。',
   'settings.downloadHeading': '获取语音模型',
-  'settings.downloadIntro': '从 audio.cpp 目录下载单文件语音识别模型。模型保存在上方的模型文件夹中。',
+  'settings.downloadIntro': '从 audio.cpp 目录下载语音识别模型。模型保存在上方的模型文件夹中。',
   'settings.downloadLabel': '要下载的模型',
   'settings.downloadButton': '下载模型',
   'settings.downloading': '正在下载 {model}…',

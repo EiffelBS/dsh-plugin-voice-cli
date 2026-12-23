@@ -6,7 +6,15 @@ export interface SpecPackage {
     precision: string;
     targetDirectory: string;
     packageFiles: string[];
+    /** Entry GGUF relative to targetDirectory: the file handed to the CLI as --model. */
     modelRelativePath: string;
+    /**
+     * The spec's GGUF source names the package files explicitly (no `$gguf`
+     * standalone root): the entry GGUF comes from upstream without an embedded
+     * model spec, so the runtime only loads it when the catalog folder is
+     * passed with `--model-spec-override`.
+     */
+    entryDeclaredBySpec: boolean;
     isDefault: boolean;
     /** Size announced by the catalog for this package, when the spec carries one. */
     sizeBytes: number | null;
@@ -21,10 +29,12 @@ export interface SpecFamily {
     packages: SpecPackage[];
 }
 export interface InstalledModel extends ModelView {
-    /** Absolute path to the single GGUF checkpoint. */
+    /** Absolute path to the package's entry GGUF checkpoint. */
     path: string;
     targetDirectory: string;
     packageFiles: string[];
+    /** See SpecPackage.entryDeclaredBySpec. */
+    entryDeclaredBySpec: boolean;
 }
 export interface Catalog {
     /** Directory the specs were read from, or undefined when none was found. */
@@ -50,7 +60,16 @@ export declare function findSpecsDir(cliDir: string, modelsRoot: string): string
  * locations.
  */
 export declare function findSpecsDirForCli(cliPath: string, modelsRoot: string): string | undefined;
-/** Parse one family spec into compatible packages. Exported for unit tests. */
+/**
+ * Parse one family spec into compatible packages. Exported for unit tests.
+ *
+ * A package is compatible when it declares the GGUF format (or, with no format
+ * declared, ships at least one `.gguf` file) and every file it declares is a
+ * safe relative path the model manager can install under `target_directory`
+ * after `strip_prefix`. A package with several GGUF files additionally needs
+ * a mono-task ASR family and a spec `sources` declaration that resolves its
+ * entry GGUF (see declaredEntryPoint); otherwise it stays unlisted.
+ */
 export declare function parseSpec(raw: unknown): SpecFamily | undefined;
 /** Read all specs in a directory, ignoring malformed entries. */
 export declare function readSpecs(specsDir: string): SpecFamily[];

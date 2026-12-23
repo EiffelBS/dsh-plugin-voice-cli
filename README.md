@@ -42,7 +42,7 @@ brew install audio-cpp
 - **One-step undo for the last transcript.** After insertion, an undo icon appears beside the microphone. It undoes that dictation in the draft's own history and puts the caret back in the editor. The offer disappears as soon as you make a newer draft edit, so later text is never undone by mistake.
 - **Local recognition through audio.cpp.** Uses the `audiocpp_cli` executable you already have and the speech-recognition models installed in your models folder. No cloud transcription provider is involved.
 - **Optional persistent server mode.** Under **Advanced**, **Persistent server** keeps `audiocpp_server` warm with the selected model between dictations instead of launching `audiocpp_cli` each time (measured about 240 ms vs about 1450 ms per dictation on a 7.4-second clip, audio.cpp 0.9.7, identical text). It is off by default, and any server failure falls back to the one-shot CLI with a 60-second cooldown before retrying.
-- **Model discovery and selection.** Lists installed, single-file GGUF speech-recognition models from audio.cpp's own `model_specs`, grouped by family, with an automatic choice that prefers small fast multilingual models.
+- **Model discovery and selection.** Lists installed GGUF speech-recognition models from audio.cpp's own `model_specs`, grouped by family — single-file packages and multi-file packages whose spec declares how their files combine — with an automatic choice that prefers small fast multilingual models.
 - **Optional in-app model downloads.** When audio.cpp's native model manager is present beside the program, the settings page can start a model download and show its progress — no Python needed. Installations without the native manager keep working through Python 3 and `tools/model_manager_v2.py`. Downloads use audio.cpp's catalog and package manager, not a copy maintained here.
 - **Model sizes, disk-space check, and removal.** Installed models show the space they occupy, measured from their package files on disk, and can be removed from the settings page after confirmation. When the catalog announces a downloadable package's size, the download list shows it beside the model and the free space where models are stored; a download that would not fit is refused before it starts, with both amounts explained.
 - **Setup help inside the plugin.** The plugin's description gives a short version of this guide, and its settings card has a **Before you dictate: install audio.cpp** section with direct links for Windows, macOS, and Linux.
@@ -56,7 +56,7 @@ brew install audio-cpp
 - DeepSeek Harness with the Web GUI. Developed and tested against DSH `0.3.0-rc.4`.
 - An installed audio.cpp release with `audiocpp_cli` (tested with audio.cpp `0.9.7`; see [Install audio.cpp first](#install-audiocpp-first)), its `model_specs` folder, and its `tools` folder for downloads.
 - Typecheck, tests, and build run on Windows, macOS, and Linux in CI for every release; the manual on-machine smoke checklist for macOS and Linux (native dialogs, dictation, downloads) is documented in [docs/platform-validation.md](docs/platform-validation.md) and is still to be ticked on real machines.
-- At least one installed audio.cpp speech-recognition model that is packaged as a single GGUF file. Packages that need several files or safetensors shards are not listed as compatible.
+- At least one installed audio.cpp speech-recognition model in GGUF format. Safetensors packages, non-speech-recognition families, and multi-GGUF packages whose spec does not declare how the runtime combines their files are not listed as compatible.
 - For in-app downloads only: an audio.cpp release that ships the native `audiocpp_model_manager` program needs nothing else. Releases without it (including the v0.9.9 Windows and Linux archives) need Python 3 and `tools/model_manager_v2.py`, both included in audio.cpp's full releases.
 
 The plugin is meant for a DSH Host running on the same computer as the browser. Its Host routes accept loopback requests only. Browsers also require a secure context for microphone access: `http://localhost`, `http://127.0.0.1`, DSH Desktop, or HTTPS.
@@ -176,11 +176,13 @@ Settings are volatile: saving them applies immediately without restarting the Ho
 
 ## Models and downloads
 
-The plugin reads `model_specs/*.json` from the audio.cpp release beside the CLI, or from a `model_specs` folder next to the models folder. A package is offered when its family is an ASR family and it declares exactly one `.gguf` file.
+A package is offered when its family is an ASR family, it declares the GGUF format, and every file it declares is one the model manager can install under its target directory (after the package's `strip_prefix`). Packages carrying several files — including several GGUF files, for mono-task ASR families whose spec `sources` declare every file and tensor the runtime needs — are offered the same way. A multi-GGUF package whose spec does not declare how its files combine, or that needs files outside its own manifest, is left out rather than listed half-supported.
+
+The plugin reads `model_specs/*.json` from the audio.cpp release beside the CLI, or from a `model_specs` folder next to the models folder.
 
 On a Homebrew install there is no `model_specs` beside the command in `<prefix>/bin`; the plugin resolves the keg's `libexec/model_specs` through the exec wrapper, the `<prefix>/opt/audio-cpp` link, or the installed kegs, in that order, and uses the same chain to find `audiocpp_model_manager` and `tools/model_manager_v2.py`. If none of those locations holds a catalog, the settings page reports the catalog as missing and the downloads section explains which prerequisite is absent.
 
-Installed checkpoints are detected by their expected file path inside the models folder, so the list always reflects the folder on disk. Example: `Qwen3-ASR-0.6B-GGUF/qwen3-asr-0.6b-q8_0.gguf`.
+A package counts as installed only when every file it declares is present at its expected path inside the models folder, so the list always reflects the folder on disk — a package missing one companion file is offered for download again instead of failing when dictation starts. Examples: `Qwen3-ASR-0.6B-GGUF/qwen3-asr-0.6b-q8_0.gguf`, and the multi-file `VibeVoice-ASR-BitNet/` folder with its two GGUFs and tokenizer files.
 
 In-app downloads call audio.cpp's own manager:
 
@@ -208,7 +210,7 @@ If in-app downloads are unavailable, the settings page explains which prerequisi
 - Local Host only; remote browser access is refused by design.
 - Completed recordings only. There is no streaming captions, wake word, OS-wide global hotkey, auto-send, or browser-only fallback.
 - Undo of the last transcript is a single draft-history step. It is offered only until a newer draft edit or Session change; otherwise use DSH's normal editor undo.
-- Only ASR packages with one GGUF file are supported in this release.
+- Multi-GGUF packages are listed only for mono-task ASR families whose spec declares how the runtime combines the files. One current example needs an extra step after download: VibeVoice-ASR-BitNet's upstream GGUFs carry tensor type ids from the VibeASR.cpp fork, so audio.cpp asks for one in-place pass of its `tools/community_models/convert_vibeasr_gguf.py --in-place` (on each GGUF) before the CLI can load them. The download itself installs all four files; until that conversion runs, dictation with this model fails with the CLI's conversion hint.
 - Recording stops at the configured maximum length (two minutes by default, up to ten). Very long recordings take proportionally longer to transcribe, and some speech models work less accurately on them or fail; when that happens the error message names the limit instead of a generic failure.
 - DSH updates can change client slot or service contracts. If the plugin does not load after a DSH upgrade, check the Plugins page for errors before enabling version exemptions.
 
@@ -222,7 +224,7 @@ If in-app downloads are unavailable, the settings page explains which prerequisi
 | Support asks for a setup diagnostic | In settings, under the status banner, click **Copy diagnostic** and paste the text into your report. Check the preview first: it includes local paths (program, models folder, model manager, Python) by design, and nothing else. |
 | `The audio.cpp model catalog was not found` | Keep the `model_specs` folder from the audio.cpp release beside the CLI, or put a copy next to the models folder. |
 | `The audio.cpp model catalog was not found` (Homebrew) | Point the program at `<prefix>/bin/audiocpp_cli` (for example `/opt/homebrew/bin/audiocpp_cli`) rather than at a file inside the Cellar, then check that `brew list audio-cpp` shows the install: the plugin resolves `libexec/model_specs` inside the current keg from that path. |
-| No compatible speech model is listed | Install or download an ASR model packaged as a single GGUF file in the configured models folder. |
+| No compatible speech model is listed | Install or download a compatible ASR GGUF model in the configured models folder. |
 | Microphone access failed | Allow microphone permission for DSH in the browser or operating system. Use `localhost`, `127.0.0.1`, or HTTPS. |
 | Transcription fails or times out | Try another backend (**Automatic** or **CPU**), check free memory, or inspect the DSH Host log. Very large models take longer to load, and transcription time grows with the recording length. |
 | Download button is disabled | Check the prerequisite message under **Get a speech model**; the native model manager, or Python plus `model_manager_v2.py`, is needed. |

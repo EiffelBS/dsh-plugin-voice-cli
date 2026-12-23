@@ -135,7 +135,7 @@ export const ja: Record<VoiceCliKey, string> = {
   'settings.catalogMissing': 'audio.cpp のモデルカタログが見つかりません。model_specs がプログラムの隣、またはモデルフォルダーの上にあるか確認してください。',
   'settings.backendUnavailable': '選択した計算バックエンドはこのコンピューターでは利用できません。',
   'settings.downloadHeading': '音声モデルを取得',
-  'settings.downloadIntro': 'audio.cpp のカタログから単一ファイルの音声認識モデルをダウンロードします。モデルは上のモデルフォルダーに保存されます。',
+  'settings.downloadIntro': 'audio.cpp のカタログから音声認識モデルをダウンロードします。モデルは上のモデルフォルダーに保存されます。',
   'settings.downloadLabel': 'ダウンロードするモデル',
   'settings.downloadButton': 'モデルをダウンロード',
   'settings.downloading': '{model} をダウンロード中…',

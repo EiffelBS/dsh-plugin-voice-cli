@@ -83,6 +83,41 @@ function writeSpec(dir: string, name: string, value: unknown): void {
   writeFileSync(join(dir, name), JSON.stringify(value), 'utf8')
 }
 
+/** A multi-GGUF package whose spec sources declare every runtime file. */
+function multiSpec(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    schema_version: 1,
+    family: 'multi_asr',
+    display_name: 'Multi ASR',
+    category: 'asr',
+    status: 'supported',
+    tasks: ['asr'],
+    languages: ['en', 'fr'],
+    packages: [{
+      id: 'multi_q8',
+      display_name: 'Multi ASR Q8',
+      format: 'gguf',
+      precision: 'q8_0',
+      target_directory: 'Multi-ASR',
+      default: true,
+      files: ['multi-encoder.gguf', 'multi-lm.gguf', 'tokenizer.json', 'tokenizer_config.json'],
+    }],
+    sources: [{
+      format: 'gguf',
+      roots: { model: '.' },
+      files: {
+        tokenizer_json: 'model:tokenizer.json',
+        tokenizer_config: 'model:tokenizer_config.json',
+      },
+      tensors: {
+        encoder_weights: 'model:multi-encoder.gguf',
+        lm_weights: 'model:multi-lm.gguf',
+      },
+    }],
+    ...overrides,
+  }
+}
+
 function catalogFixture(): { root: string; modelsRoot: string; specsDir: string } {
   const root = tempDir()
   const cliDir = join(root, 'release')
@@ -190,14 +225,17 @@ describe('configuration', () => {
 })
 
 describe('model catalog', () => {
-  it('parses only ASR specs with a single GGUF package file', () => {
+  it('parses ASR GGUF packages, including multi-file ones the spec fully declares', () => {
     const parsed = parseSpec(spec())
     expect(parsed?.family).toBe('alpha_asr')
     expect(parsed?.acceptsLanguage).toBe(true)
     expect(parsed?.languages).toEqual(['fr', 'en'])
+    // alpha_multi carries two GGUFs but the spec declares no `sources`
+    // explaining how the runtime combines them, so it stays unlisted.
     expect(parsed?.packages.map(pkg => pkg.id)).toEqual(['alpha_q8', 'alpha_f16'])
     expect(parsed?.packages[0]?.modelRelativePath).toBe('alpha-q8.gguf')
     expect(parsed?.packages[0]?.packageFiles).toEqual(['alpha-q8.gguf', 'README.txt'])
+    expect(parsed?.packages[0]?.entryDeclaredBySpec).toBe(false)
     // A size the spec announces is carried through; an absent one stays unknown.
     expect(parsed?.packages[0]?.sizeBytes).toBe(12345)
     expect(parsed?.packages[1]?.sizeBytes).toBeNull()
@@ -211,6 +249,103 @@ describe('model catalog', () => {
       }],
     }))
     expect(unsafe?.packages).toEqual([])
+  })
+
+  it('admits a multi-GGUF package when the spec sources declare every file', () => {
+    const parsed = parseSpec(multiSpec())
+    expect(parsed?.packages.map(pkg => pkg.id)).toEqual(['multi_q8'])
+    // The entry checkpoint is the GGUF named by the last declared tensor ref.
+    expect(parsed?.packages[0]?.modelRelativePath).toBe('multi-lm.gguf')
+    // No `$gguf` standalone root: transcription passes the catalog explicitly.
+    expect(parsed?.packages[0]?.entryDeclaredBySpec).toBe(true)
+    expect(parsed?.packages[0]?.packageFiles).toEqual([
+      'multi-encoder.gguf', 'multi-lm.gguf', 'tokenizer.json', 'tokenizer_config.json',
+    ])
+  })
+
+  it('keeps multi-GGUF packages out when the spec does not fully declare them', () => {
+    // Multi-task family: multi-GGUF packages are offered only to mono-task ASR.
+    expect(parseSpec(multiSpec({ tasks: ['asr', 'tts'] }))?.packages).toEqual([])
+    // Required files outside the package manifest (the standalone-GGUF tensors
+    // plus config files the package never ships): not installable as declared.
+    const outside = parseSpec(multiSpec({
+      packages: [{
+        id: 'outside_q8', format: 'gguf', precision: 'q8_0',
+        target_directory: 'Outside-ASR',
+        files: ['experts.gguf', 'mmproj-encoder.gguf'],
+      }],
+      sources: [{
+        format: 'gguf',
+        roots: { model: '.', weights: '$gguf' },
+        files: { backbone_config: 'model:llm_backbone/config.json', tokenizer_json: 'model:tokenizer.json' },
+        tensors: { weights: { source: 'weights:' } },
+      }],
+    }))
+    expect(outside?.packages).toEqual([])
+    // No GGUF source at all: entry-point resolution would be a guess.
+    expect(parseSpec(multiSpec({ sources: [{ format: 'safetensors', roots: { model: '.' } }] }))?.packages).toEqual([])
+  })
+
+  it('excludes non-GGUF formats and packages the manager cannot install whole', () => {
+    const onePackage = (pkg: Record<string, unknown>) => parseSpec(spec({ packages: [pkg] }))?.packages
+    // Declared non-GGUF format, even with a GGUF among its files.
+    expect(onePackage({
+      id: 'st', format: 'safetensors', target_directory: 'St',
+      files: ['x.gguf', 'model.safetensors'],
+    })).toEqual([])
+    // GGUF format without any GGUF file.
+    expect(onePackage({
+      id: 'nog', format: 'gguf', target_directory: 'NoG',
+      files: ['config.json', 'tokenizer.json'],
+    })).toEqual([])
+    // One unsafe declared file excludes the whole package.
+    expect(onePackage({
+      id: 'esc', format: 'gguf', target_directory: 'Esc',
+      files: ['x.gguf', '../evil.txt'],
+    })).toEqual([])
+    // A file outside the declared strip prefix cannot be installed by the manager.
+    expect(onePackage({
+      id: 'strip', format: 'gguf', target_directory: 'Strip', strip_prefix: 'Repo',
+      files: ['Other/x.gguf'],
+    })).toEqual([])
+  })
+
+  it('detects a multi-file package as installed only when every declared file is present', () => {
+    const root = tempDir()
+    const cliDir = join(root, 'release')
+    const modelsRoot = join(root, 'models')
+    writeSpec(join(cliDir, 'model_specs'), 'multi_asr.json', multiSpec())
+    const cliPath = join(cliDir, 'audiocpp_cli.exe')
+    const pkgDir = join(modelsRoot, 'Multi-ASR')
+    // Nothing on disk: offered for download, not installed.
+    let catalog = readCatalog(cliPath, modelsRoot)
+    expect(catalog.models).toEqual([])
+    expect(catalog.downloads.map(model => model.id)).toEqual(['multi_q8'])
+    // Both GGUFs and one companion: still incomplete, still a download.
+    mkdirSync(pkgDir, { recursive: true })
+    writeFileSync(join(pkgDir, 'multi-lm.gguf'), 'lm-weights')
+    writeFileSync(join(pkgDir, 'multi-encoder.gguf'), 'enc')
+    writeFileSync(join(pkgDir, 'tokenizer.json'), '{}')
+    catalog = readCatalog(cliPath, modelsRoot)
+    expect(catalog.models).toEqual([])
+    expect(catalog.downloads.map(model => model.id)).toEqual(['multi_q8'])
+    // Every declared file present: installed, entry path, summed size.
+    writeFileSync(join(pkgDir, 'tokenizer_config.json'), '{cfg}')
+    catalog = readCatalog(cliPath, modelsRoot)
+    expect(catalog.models.map(model => model.id)).toEqual(['multi_q8'])
+    expect(catalog.models[0]?.path).toBe(join(pkgDir, 'multi-lm.gguf'))
+    expect(catalog.models[0]?.sizeBytes).toBe('lm-weights'.length + 'enc'.length + '{}'.length + '{cfg}'.length)
+    expect(catalog.downloads).toEqual([])
+  })
+
+  it('does not call a single-GGUF package installed while a companion file is missing', () => {
+    const { root, modelsRoot, specsDir } = catalogFixture()
+    rmSync(join(modelsRoot, 'Alpha-ASR-GGUF', 'README.txt'))
+    const catalog = readCatalog(join(root, 'release', 'audiocpp_cli.exe'), modelsRoot)
+    expect(catalog.specsDir).toBe(specsDir)
+    expect(catalog.models).toEqual([])
+    // The family falls back to its default package as a download suggestion.
+    expect(catalog.downloads.map(model => model.id)).toContain('alpha_q8')
   })
 
   it('discovers the spec folder beside the CLI or above a shared model store', () => {
@@ -258,7 +393,7 @@ describe('model catalog', () => {
   it('prefers a recommended family and then the smallest package', () => {
     const make = (id: string, family: string, sizeBytes: number): InstalledModel => ({
       id, family, familyName: family, label: id, precision: 'q8_0', sizeBytes, languages: ['fr'], acceptsLanguage: true,
-      status: 'supported', path: `C:/models/${id}.gguf`, targetDirectory: 'pkg', packageFiles: ['model.gguf'],
+      status: 'supported', path: `C:/models/${id}.gguf`, targetDirectory: 'pkg', packageFiles: ['model.gguf'], entryDeclaredBySpec: false,
     })
     const models: InstalledModel[] = [
       make('alpha_big', 'alpha_asr', 5),

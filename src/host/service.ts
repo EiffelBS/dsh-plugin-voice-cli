@@ -353,6 +353,12 @@ export class VoiceCliService {
         cliPath: settings.cliPath,
         modelPath: selected.active.path,
         family: selected.active.family,
+        // Packages whose spec declares the entry file explicitly ship GGUFs
+        // without an embedded model spec; the runtime needs the catalog
+        // folder passed explicitly for those (see catalog.ts).
+        ...(selected.active.entryDeclaredBySpec
+          ? { modelSpecDir: catalog.specsDir }
+          : {}),
         backendArgs: backend.args,
         language,
         audio,

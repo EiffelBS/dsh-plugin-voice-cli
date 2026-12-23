@@ -135,7 +135,7 @@ export const ru: Record<VoiceCliKey, string> = {
   'settings.catalogMissing': 'Каталог моделей audio.cpp не найден. Проверьте, что model_specs находится рядом с программой или выше папки моделей.',
   'settings.backendUnavailable': 'Выбранный вычислительный backend недоступен на этом компьютере.',
   'settings.downloadHeading': 'Получить речевую модель',
-  'settings.downloadIntro': 'Скачайте однофайловую модель распознавания речи из каталога audio.cpp. Модели сохраняются в папке моделей выше.',
+  'settings.downloadIntro': 'Скачайте модель распознавания речи из каталога audio.cpp. Модели сохраняются в папке моделей выше.',
   'settings.downloadLabel': 'Модель для загрузки',
   'settings.downloadButton': 'Скачать модель',
   'settings.downloading': 'Загрузка {model}…',

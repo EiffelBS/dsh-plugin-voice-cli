@@ -135,7 +135,7 @@ export const es: Record<VoiceCliKey, string> = {
   'settings.catalogMissing': 'No se encontró el catálogo de modelos de audio.cpp. Compruebe que model_specs esté junto al programa o sobre la carpeta de modelos.',
   'settings.backendUnavailable': 'El backend de cálculo elegido no está disponible en este equipo.',
   'settings.downloadHeading': 'Obtener un modelo de voz',
-  'settings.downloadIntro': 'Descargue un modelo de reconocimiento de voz de un solo archivo desde el catálogo de audio.cpp. Los modelos se guardan en la carpeta de modelos de arriba.',
+  'settings.downloadIntro': 'Descargue un modelo de reconocimiento de voz desde el catálogo de audio.cpp. Los modelos se guardan en la carpeta de modelos de arriba.',
   'settings.downloadLabel': 'Modelo para descargar',
   'settings.downloadButton': 'Descargar modelo',
   'settings.downloading': 'Descargando {model}…',

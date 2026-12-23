@@ -52,6 +52,8 @@ export interface AudioServerTranscribeRequest {
   cliPath: string
   modelPath: string
   family: string
+  /** Catalog folder passed as `--model-spec-override`; see TranscribeRequest in cli.ts. */
+  modelSpecDir?: string
   backendArgs: readonly string[]
   language: string
   audio: Uint8Array
@@ -228,7 +230,7 @@ export class PersistentAudioServer {
   }
 
   private keyFor(request: AudioServerTranscribeRequest, serverPath: string): string {
-    return JSON.stringify([serverPath, resolve(request.modelPath), request.family, [...request.backendArgs]])
+    return JSON.stringify([serverPath, resolve(request.modelPath), request.family, request.modelSpecDir ?? '', [...request.backendArgs]])
   }
 
   /** Signal a child the way plugin unload does elsewhere: dispatch the kill, do not wait here. */
@@ -268,6 +270,9 @@ export class PersistentAudioServer {
       '--task', 'asr',
       '--model', request.modelPath,
       '--family', request.family,
+      ...(request.modelSpecDir !== undefined && request.modelSpecDir !== ''
+        ? ['--model-spec-override', request.modelSpecDir]
+        : []),
       '--model-id', SERVER_MODEL_ID,
       ...request.backendArgs,
       '--host', '127.0.0.1',

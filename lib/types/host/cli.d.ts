@@ -51,6 +51,12 @@ export interface TranscribeRequest {
     cliPath: string;
     modelPath: string;
     family: string;
+    /**
+     * Catalog folder to pass as `--model-spec-override`, for packages whose
+     * entry GGUF the spec lays out explicitly: those GGUFs carry no embedded
+     * model spec, and the runtime refuses them without the override.
+     */
+    modelSpecDir?: string;
     backendArgs: string[];
     language: string;
     audio: Uint8Array;
