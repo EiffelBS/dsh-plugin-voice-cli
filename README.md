@@ -53,7 +53,17 @@ The plugin is meant for a DSH Host running on the same computer as the browser. 
 
 ## Install
 
-This repository builds its distributable files into `lib/` so it can be installed without a registry or npm publication.
+From npm (recommended):
+
+```sh
+dsh plugin --profile web add dsh-plugin-voice-cli
+```
+
+Pinned to a version:
+
+```sh
+dsh plugin --profile web add dsh-plugin-voice-cli@0.1.0
+```
 
 From a local checkout (build first if you changed sources):
 
@@ -63,7 +73,7 @@ pnpm run build
 dsh plugin --profile web add link:/absolute/path/to/dsh-plugin-voice-cli
 ```
 
-From GitHub, pinned to a release tag once one is published:
+From GitHub, pinned to a release tag:
 
 ```sh
 dsh plugin --profile web add github:EiffelBS/dsh-plugin-voice-cli#v0.1.0

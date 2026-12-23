@@ -1,0 +1,42 @@
+# Changelog
+
+What changed in each release, written for the people using the plugin.
+Installation and setup guidance lives in [`README.md`](README.md).
+
+## 0.1.0 - 2026-12-22
+
+### Added
+
+- **Local push-to-talk dictation in the DSH composer.** Click the microphone,
+  speak, click Stop, and review the transcript in the draft before sending.
+  The audio never leaves your computer.
+- **Keyboard shortcuts, editable in DSH.** Start or stop dictation and undo
+  the last transcript with shortcuts that can be rebound or cleared in DSH's
+  keyboard shortcuts dialog.
+- **Model discovery and selection.** Installed single-file GGUF
+  speech-recognition models are listed from audio.cpp's own catalog, with
+  an automatic choice that prefers small, fast, multilingual models.
+- **Optional in-app model downloads.** When Python 3 and audio.cpp's
+  `tools/model_manager_v2.py` are present, models can be downloaded from the
+  settings page with progress reporting, using audio.cpp's own catalog and
+  package manager.
+- **Setup help inside the plugin.** The settings card explains which
+  audio.cpp release archive to download for Windows, macOS (Apple silicon
+  and Intel), and Linux — including the CUDA runtime pairing and why `bin`
+  archives, not `lib` archives, are the ones to pick.
+- **Path picking instead of copy-paste.** The audio.cpp program is chosen
+  with the operating system's native file dialog (with an in-app fallback
+  on remote hosts), the models folder with DSH's directory picker, and
+  either field can be filled from the clipboard with its paste icon.
+- **Every DSH interface language.** English, French, German, Spanish,
+  Portuguese, Russian, Japanese, and Simplified Chinese, following the
+  active DSH language.
+
+### Notes
+
+- audio.cpp is not included and must be installed separately, along with at
+  least one compatible speech model.
+- Developed and validated on Windows x64 with DSH `0.3.0-rc.4` and
+  audio.cpp `0.9.7`. The macOS and Linux paths, including their native
+  file-dialog helpers, are implemented but have not yet been validated on
+  real machines of those systems.
