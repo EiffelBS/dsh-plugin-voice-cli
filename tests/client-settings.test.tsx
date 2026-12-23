@@ -61,7 +61,7 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     pluginVersion: '0.1.1',
     settings: {
       cliPath: 'E:/tools/audio/audiocpp_cli.exe', modelsRoot: 'E:/models', model: '', backend: 'auto', language: 'fr',
-      pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off',
+      pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0',
     },
     editable: true,
     maxDurationSeconds: 120,
@@ -427,6 +427,34 @@ describe('SettingsPage', () => {
     await screen.findByText(en['settings.ready'])
     expect(screen.getByLabelText(en['settings.persistentServerLabel'])).toBeTruthy()
     expect(screen.getByText(en['settings.persistentServerReady'])).toBeTruthy()
+  })
+
+  it('saves the advanced idle-unload choice, available only while keep-ready is on', async () => {
+    const saved = status({
+      settings: { ...status().settings, persistentServer: 'on', idleUnloadMs: '60000' },
+      server: { state: 'stopped' },
+    })
+    apiMocks.fetchStatus.mockReset().mockResolvedValueOnce(status()).mockResolvedValueOnce(saved)
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    const idleSelect = screen.getByLabelText(en['settings.idleUnloadLabel']) as HTMLSelectElement
+    expect(idleSelect.value).toBe('0')
+    expect([...idleSelect.options].map(option => option.value)).toEqual(['0', '60000', '300000', '1800000'])
+    // Keep-ready is off at first: the idle choice has nothing to act on.
+    expect(idleSelect.disabled).toBe(true)
+    expect(screen.getByText(en['settings.idleUnloadHelpOff'])).toBeTruthy()
+
+    const persistentSelect = screen.getByLabelText(en['settings.persistentServerLabel']) as HTMLSelectElement
+    fireEvent.change(persistentSelect, { target: { value: 'on' } })
+    expect(idleSelect.disabled).toBe(false)
+    expect(screen.getByText(en['settings.idleUnloadHelp'])).toBeTruthy()
+
+    fireEvent.change(idleSelect, { target: { value: '60000' } })
+    const save = screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    fireEvent.click(save)
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ persistentServer: 'on', idleUnloadMs: '60000' }))
+    await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
   })
 
   it('explains blocked saves and maps save failures to readable feedback', async () => {

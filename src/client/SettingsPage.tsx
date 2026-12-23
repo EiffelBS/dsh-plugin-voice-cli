@@ -2,8 +2,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
+  IDLE_UNLOAD_OPTIONS_MS,
   RECORDING_DURATION_OPTIONS,
   SETTINGS_KEYS,
+  normalizeIdleUnloadMs,
   normalizeMaxDurationSeconds,
   normalizePersistentServer,
   type BackendView,
@@ -100,6 +102,7 @@ function normalizeSettings(settings: VoiceCliSettings): VoiceCliSettings {
     modelManagerPath: settings.modelManagerPath.trim(),
     maxDurationSeconds: String(normalizeMaxDurationSeconds(settings.maxDurationSeconds)),
     persistentServer: normalizePersistentServer(settings.persistentServer),
+    idleUnloadMs: String(normalizeIdleUnloadMs(settings.idleUnloadMs)),
   }
 }
 
@@ -458,6 +461,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
     : 'auto'
   const maxDurationValue = String(normalizeMaxDurationSeconds(draft.maxDurationSeconds))
   const persistentServerValue = normalizePersistentServer(draft.persistentServer)
+  const idleUnloadValue = String(normalizeIdleUnloadMs(draft.idleUnloadMs))
   const modelValue = status.models.some(model => model.id === draft.model) ? draft.model : ''
   const currentModel = status.modelId === '' ? '' : (status.models.find(model => model.id === status.modelId)?.label ?? status.modelId)
   const explicitModelMissing = status.settings.model !== '' && status.models.length > 0 && status.modelId === ''
@@ -926,6 +930,31 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                   ) : (
                     <p className="vc-help">{t('settings.persistentServerHelp')}</p>
                   )}
+                </div>
+              </div>
+              <div className="vc-field">
+                <label className="vc-fieldLabel" htmlFor={`${baseId}-server-idle-unload`}>{t('settings.idleUnloadLabel')}</label>
+                <div className="vc-fieldControl">
+                  <select
+                    id={`${baseId}-server-idle-unload`}
+                    className="vc-select"
+                    value={idleUnloadValue}
+                    onChange={(event) => updateField('idleUnloadMs', event.target.value)}
+                    disabled={lockedForEdit || persistentServerValue !== 'on'}
+                  >
+                    {IDLE_UNLOAD_OPTIONS_MS.map(ms => (
+                      <option key={ms} value={String(ms)}>
+                        {t(ms === 0
+                          ? 'settings.idleUnloadNever'
+                          : ms === 60_000
+                            ? 'settings.idleUnload1Minute'
+                            : ms === 300_000
+                              ? 'settings.idleUnload5Minutes'
+                              : 'settings.idleUnload30Minutes')}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="vc-help">{t(persistentServerValue === 'on' ? 'settings.idleUnloadHelp' : 'settings.idleUnloadHelpOff')}</p>
                 </div>
               </div>
               <div className="vc-field">

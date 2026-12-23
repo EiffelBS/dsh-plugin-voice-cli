@@ -27,6 +27,17 @@ Installation and setup guidance lives in [`README.md`](README.md).
   every dictation, and saving settings, downloads, model removal, or plugin
   unload stop the warm server. Reproduce the measurement with
   `scripts/audio-server-spike.mjs` (environment-configured, not shipped).
+- **Idle unload for the warm server.** While the persistent server mode is
+  on, **Advanced** settings now offer **Unload the speech model when idle**:
+  never (the default, behaviour unchanged), or after 1, 5, or 30 minutes
+  without dictation. The choice is passed to `audiocpp_server` as
+  `--idle-unload-ms` (with `--max-loaded-models 1`, since the plugin only
+  ever loads the one selected model): the server then drops the resident
+  model and its memory, and the next dictation reloads it lazily — correct
+  text, just a slower start. Saving the new choice stops the warm server,
+  so the next dictation starts it with the chosen delay; if a future
+  audio.cpp build were to rename the option, startup would fail and
+  dictation would fall back to the one-shot CLI as with any server failure.
 - **Copyable diagnostic for bug reports.** Settings gains a **Copy diagnostic** button under the status
   banner. It copies a plain-text block built from the status already shown on the page — plugin
   version, audio.cpp path and detected version, available and active backends, catalog presence,

@@ -16,7 +16,7 @@ import type {
   VoiceCliSettings,
   VoiceCliStatus,
 } from '../protocol.ts'
-import { PLUGIN_VERSION, normalizeMaxDurationSeconds, normalizePersistentServer } from '../protocol.ts'
+import { PLUGIN_VERSION, normalizeIdleUnloadMs, normalizeMaxDurationSeconds, normalizePersistentServer } from '../protocol.ts'
 import {
   chooseAutomaticModel,
   deleteInstalledPackageFiles,
@@ -371,7 +371,10 @@ export class VoiceCliService {
       // cancellation is not a failure and never falls back.
       if (normalizePersistentServer(settings.persistentServer) === 'on') {
         try {
-          return await this.audioServer.transcribe(request)
+          return await this.audioServer.transcribe({
+            ...request,
+            idleUnloadMs: normalizeIdleUnloadMs(settings.idleUnloadMs),
+          })
         } catch (error) {
           if (error instanceof VoiceCliError) throw error
           if (combinedSignal.aborted) throw new VoiceCliError('cancelled')

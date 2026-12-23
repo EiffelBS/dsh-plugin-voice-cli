@@ -102,6 +102,7 @@ function baseSettings(fixture: ReturnType<typeof makeFixture>): VoiceCliSettings
     modelManagerPath: '',
     maxDurationSeconds: '120',
     persistentServer: 'off',
+    idleUnloadMs: '0',
   }
 }
 
@@ -426,12 +427,12 @@ describe('VoiceCliService status and transcription', () => {
 })
 
 describe('VoiceCliService persistent server mode', () => {
-  function makeService(fx: ReturnType<typeof makeFixture>, deps: AudioServerDeps): {
+  function makeService(fx: ReturnType<typeof makeFixture>, deps: AudioServerDeps, settingsOverrides: Partial<VoiceCliSettings> = {}): {
     service: VoiceCliService
     spy: ReturnType<typeof vi.fn<(request: TranscribeRequest) => Promise<string>>>
     calls: TranscribeRequest[]
   } {
-    const settings: VoiceCliSettings = { ...baseSettings(fx), persistentServer: 'on' }
+    const settings: VoiceCliSettings = { ...baseSettings(fx), persistentServer: 'on', ...settingsOverrides }
     const calls: TranscribeRequest[] = []
     const spy = vi.fn(async (request: TranscribeRequest) => {
       calls.push(request)
@@ -528,6 +529,26 @@ describe('VoiceCliService persistent server mode', () => {
     service.refresh()
     await waitFor(() => fake.children[0]!.killSignals.length > 0)
     expect((await service.status(true)).server).toEqual({ state: 'stopped' })
+    service.dispose()
+  })
+
+  it('passes the configured idle unload to the warm server', async () => {
+    const fx = makeFixture()
+    const capturedArgs: string[][] = []
+    const fake = serverDeps(fx, {
+      spawnProcess: (_file, args) => {
+        capturedArgs.push([...args])
+        return new FakeServerChild() as unknown as ChildProcess
+      },
+    })
+    const { service, spy } = makeService(fx, fake.deps, { idleUnloadMs: '60000' })
+    expect(await service.transcribe(wav())).toBe('Via le serveur')
+    expect(spy).not.toHaveBeenCalled()
+    expect(capturedArgs).toHaveLength(1)
+    expect(capturedArgs[0]).toEqual(expect.arrayContaining([
+      '--idle-unload-ms', '60000',
+      '--max-loaded-models', '1',
+    ]))
     service.dispose()
   })
 

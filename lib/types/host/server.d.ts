@@ -19,6 +19,14 @@
  * it was started with on /v1/models. That matters because a second
  * audiocpp_server started on an occupied port did not exit promptly in
  * the spike — it lingered without serving.
+ *
+ * The child is also started with `--max-loaded-models 1` and the configured
+ * `--idle-unload-ms` step: after that long without a load/run the server
+ * itself drops the resident model (freeing its RAM/VRAM) and reloads it
+ * lazily on the next request, so a warm-but-idle child does not hold the
+ * model forever. The triple readiness check above still runs at startup;
+ * reuse after an idle unload needs no extra check because the entry stays
+ * registered and the transcription request triggers the reload upstream.
  */
 import { type ChildProcess } from 'node:child_process';
 /** Model id the pinned server is started with (--model-id); stable across audio.cpp versions. */
@@ -36,6 +44,14 @@ export interface AudioServerTranscribeRequest {
     modelSpecDir?: string;
     backendArgs: readonly string[];
     language: string;
+    /**
+     * Idle-unload delay in milliseconds, one of the stepped values offered in
+     * settings (0 = never). Passed to audiocpp_server as `--idle-unload-ms`
+     * (together with `--max-loaded-models 1`): after that long without a
+     * load/run the server drops the resident model and the next request
+     * reloads it lazily. Anything outside the offered set normalizes to 0.
+     */
+    idleUnloadMs?: number;
     audio: Uint8Array;
     signal?: AbortSignal;
     timeoutMs?: number;

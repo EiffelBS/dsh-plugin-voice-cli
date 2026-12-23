@@ -19,10 +19,19 @@
  * it was started with on /v1/models. That matters because a second
  * audiocpp_server started on an occupied port did not exit promptly in
  * the spike — it lingered without serving.
+ *
+ * The child is also started with `--max-loaded-models 1` and the configured
+ * `--idle-unload-ms` step: after that long without a load/run the server
+ * itself drops the resident model (freeing its RAM/VRAM) and reloads it
+ * lazily on the next request, so a warm-but-idle child does not hold the
+ * model forever. The triple readiness check above still runs at startup;
+ * reuse after an idle unload needs no extra check because the entry stays
+ * registered and the transcription request triggers the reload upstream.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createServer } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
+import { normalizeIdleUnloadMs } from '../protocol.ts'
 import { VoiceCliError } from './errors.ts'
 import { captureCommand, isFile, parseVersionOutput } from './cli.ts'
 import { installFileCandidates } from './install-layout.ts'
@@ -56,6 +65,14 @@ export interface AudioServerTranscribeRequest {
   modelSpecDir?: string
   backendArgs: readonly string[]
   language: string
+  /**
+   * Idle-unload delay in milliseconds, one of the stepped values offered in
+   * settings (0 = never). Passed to audiocpp_server as `--idle-unload-ms`
+   * (together with `--max-loaded-models 1`): after that long without a
+   * load/run the server drops the resident model and the next request
+   * reloads it lazily. Anything outside the offered set normalizes to 0.
+   */
+  idleUnloadMs?: number
   audio: Uint8Array
   signal?: AbortSignal
   timeoutMs?: number
@@ -230,7 +247,7 @@ export class PersistentAudioServer {
   }
 
   private keyFor(request: AudioServerTranscribeRequest, serverPath: string): string {
-    return JSON.stringify([serverPath, resolve(request.modelPath), request.family, request.modelSpecDir ?? '', [...request.backendArgs]])
+    return JSON.stringify([serverPath, resolve(request.modelPath), request.family, request.modelSpecDir ?? '', [...request.backendArgs], normalizeIdleUnloadMs(request.idleUnloadMs)])
   }
 
   /** Signal a child the way plugin unload does elsewhere: dispatch the kill, do not wait here. */
@@ -278,6 +295,14 @@ export class PersistentAudioServer {
       '--host', '127.0.0.1',
       '--port', String(port),
       '--no-ui',
+      // Idle unload (0 = never, the default) plus at most one resident
+      // model: this session only ever loads the one model above. Both
+      // options exist in the audio.cpp 0.9.7 and 0.9.9 server builds
+      // tested; if a future build renames one, startup fails here and
+      // the service falls back to the one-shot CLI as for any server
+      // failure.
+      '--idle-unload-ms', String(normalizeIdleUnloadMs(request.idleUnloadMs)),
+      '--max-loaded-models', '1',
     ]
     let child: ChildProcess
     try {

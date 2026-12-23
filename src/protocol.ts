@@ -36,6 +36,7 @@ export const SETTINGS_KEYS = [
   'modelManagerPath',
   'maxDurationSeconds',
   'persistentServer',
+  'idleUnloadMs',
 ] as const
 
 export type SettingsKey = (typeof SETTINGS_KEYS)[number]
@@ -57,6 +58,14 @@ export interface VoiceCliSettings {
    * the selected model, and any server failure falls back to one-shot.
    */
   persistentServer: string
+  /**
+   * Idle unload for the persistent server, stored as one of '0' (default,
+   * never unload), '60000', '300000', or '1800000' (milliseconds). Only
+   * applies while `persistentServer` is 'on': the warm audiocpp_server is
+   * started with `--idle-unload-ms` so it drops the resident model after
+   * that long without a load/run, and the next dictation reloads it lazily.
+   */
+  idleUnloadMs: string
 }
 
 /**
@@ -87,6 +96,29 @@ export type PersistentServerMode = (typeof PERSISTENT_SERVER_OPTIONS)[number]
  */
 export function normalizePersistentServer(value: unknown): PersistentServerMode {
   return typeof value === 'string' && value.trim() === 'on' ? 'on' : 'off'
+}
+
+/** Idle-unload delays offered in settings, in milliseconds (never, 1, 5, or 30 minutes). */
+export const IDLE_UNLOAD_OPTIONS_MS = [0, 60_000, 300_000, 1_800_000] as const
+export type IdleUnloadMs = (typeof IDLE_UNLOAD_OPTIONS_MS)[number]
+/** Default idle unload: never unload the model, the historical persistent behaviour. */
+export const DEFAULT_IDLE_UNLOAD_MS: IdleUnloadMs = 0
+
+/**
+ * Resolve a stored idle-unload setting (number or numeric string) to one of
+ * the offered delays. Anything else — including a missing value — falls
+ * back to never unloading, so a hand-edited config cannot wedge the warm
+ * server with an arbitrary delay.
+ */
+export function normalizeIdleUnloadMs(value: unknown): IdleUnloadMs {
+  const ms = typeof value === 'number'
+    ? value
+    : typeof value === 'string'
+      ? Number(value.trim())
+      : Number.NaN
+  return (IDLE_UNLOAD_OPTIONS_MS as readonly number[]).includes(ms)
+    ? ms as IdleUnloadMs
+    : DEFAULT_IDLE_UNLOAD_MS
 }
 
 export type VoiceCliErrorCode =

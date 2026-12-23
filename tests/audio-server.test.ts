@@ -231,6 +231,9 @@ describe('PersistentAudioServer', () => {
       '--device', '0',
       '--host', '127.0.0.1',
       '--no-ui',
+      // Default (never unload) still pins the intent explicitly.
+      '--idle-unload-ms', '0',
+      '--max-loaded-models', '1',
     ]))
     expect(fake.transcriptionForms).toHaveLength(2)
     const first = fake.transcriptionForms[0]!
@@ -243,6 +246,38 @@ describe('PersistentAudioServer', () => {
 
     server.dispose()
     expect(fake.children[0]!.killSignals).toContain('SIGTERM')
+  })
+
+  it('passes the chosen idle-unload step to the server and restarts when it changes', async () => {
+    const fx = fixture()
+    const fake = makeFakeServer(fx.cliDir, fx.modelPath)
+    const server = new PersistentAudioServer(fake.deps)
+
+    await server.transcribe(requestFor(fx, { idleUnloadMs: 60_000 }))
+    expect(fake.spawnArgs[0]!.args).toEqual(expect.arrayContaining([
+      '--idle-unload-ms', '60000',
+      '--max-loaded-models', '1',
+    ]))
+
+    // Same step: the warm child is reused.
+    await server.transcribe(requestFor(fx, { idleUnloadMs: 60_000 }))
+    expect(fake.children).toHaveLength(1)
+
+    // A different step is a different pinned configuration: restart.
+    await server.transcribe(requestFor(fx, { idleUnloadMs: 300_000 }))
+    expect(fake.children).toHaveLength(2)
+    expect(fake.children[0]!.killSignals.length).toBeGreaterThan(0)
+    expect(fake.spawnArgs[1]!.args).toEqual(expect.arrayContaining(['--idle-unload-ms', '300000']))
+    server.dispose()
+  })
+
+  it('normalizes an off-step idle unload to never (0)', async () => {
+    const fx = fixture()
+    const fake = makeFakeServer(fx.cliDir, fx.modelPath)
+    const server = new PersistentAudioServer(fake.deps)
+    await server.transcribe(requestFor(fx, { idleUnloadMs: 45_000 }))
+    expect(fake.spawnArgs[0]!.args).toEqual(expect.arrayContaining(['--idle-unload-ms', '0']))
+    server.dispose()
   })
 
   it('restarts when the warm child dies and when the model changes', async () => {

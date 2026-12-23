@@ -114,6 +114,13 @@ export declare const en: {
     readonly 'settings.persistentServerHelp': "Keeps the speech model loaded between dictations, so the next dictation starts almost immediately. It also keeps more memory busy while DeepSeek Harness is open. If anything goes wrong, dictation automatically goes back to the standard way.";
     readonly 'settings.persistentServerReady': "The speech model is ready. Your next dictation will start almost immediately.";
     readonly 'settings.persistentServerFailed': "The speech model could not be kept ready right now. Dictation uses the standard way instead.";
+    readonly 'settings.idleUnloadLabel': "Unload the speech model when idle";
+    readonly 'settings.idleUnloadNever': "Never (keep it loaded)";
+    readonly 'settings.idleUnload1Minute': "After 1 minute";
+    readonly 'settings.idleUnload5Minutes': "After 5 minutes";
+    readonly 'settings.idleUnload30Minutes': "After 30 minutes";
+    readonly 'settings.idleUnloadHelp': "Frees the memory held by the speech model after this time without dictation, while the ready mode stays on. The next dictation takes a little longer while the model loads again.";
+    readonly 'settings.idleUnloadHelpOff': "Works only when “Keep the speech model ready” above is on.";
     readonly 'settings.pythonLabel': "Python for downloads";
     readonly 'settings.pythonPlaceholder': "python";
     readonly 'settings.pythonHelp': "Optional Python 3 program used only for downloading models, when the native model manager is not present.";
