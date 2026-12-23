@@ -3,6 +3,15 @@
 What changed in each release, written for the people using the plugin.
 Installation and setup guidance lives in [`README.md`](README.md).
 
+## 0.1.1 - 2026-12-23
+
+### Changed
+
+- **First fully automated npm publication.** This version is published by
+  the GitHub Actions release workflow through npm trusted publishing, with
+  provenance. No functional changes since 0.1.0 — this release validates
+  the automated publishing pipeline end to end.
+
 ## 0.1.0 - 2026-12-22
 
 ### Added
