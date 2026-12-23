@@ -1,6 +1,6 @@
 /** Plugin configuration schema and in-place readers for volatile fields. */
 import z from '@deepseek-ai/schemastery';
-import type { ConfigSaveRequest, VoiceCliSettings } from '../protocol.ts';
+import { type ConfigSaveRequest, type VoiceCliSettings } from '../protocol.ts';
 /** A volatile schemastery field exposes the latest committed value through get(). */
 export interface VolatileField<T> {
     get(): T;
@@ -15,6 +15,7 @@ export interface Config {
     language?: ConfigValue<string>;
     pythonPath?: ConfigValue<string>;
     modelManagerPath?: ConfigValue<string>;
+    maxDurationSeconds?: ConfigValue<string>;
 }
 export declare const DEFAULT_SETTINGS: VoiceCliSettings;
 /** Schema exported to the DSH Loader. Every field is volatile so saving settings needs no restart. */
@@ -26,6 +27,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     language: z<string, string, "volatile-defined">;
     pythonPath: z<string, string, "volatile-defined">;
     modelManagerPath: z<string, string, "volatile-defined">;
+    maxDurationSeconds: z<string, string, "volatile-defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
     cliPath: z<string, string, "volatile-defined">;
     modelsRoot: z<string, string, "volatile-defined">;
@@ -34,6 +36,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     language: z<string, string, "volatile-defined">;
     pythonPath: z<string, string, "volatile-defined">;
     modelManagerPath: z<string, string, "volatile-defined">;
+    maxDurationSeconds: z<string, string, "volatile-defined">;
 }>>, "plain">;
 /** Read every setting fresh from the volatile composition fields. */
 export declare function readSettings(config?: Config): VoiceCliSettings;

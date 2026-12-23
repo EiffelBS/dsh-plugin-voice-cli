@@ -1,5 +1,5 @@
 /** Strict validation of the canonical dictation WAV accepted by the Host. */
-import { AUDIO_SAMPLE_RATE, MAX_RECORDING_SECONDS } from '../protocol.ts'
+import { AUDIO_SAMPLE_RATE, DEFAULT_RECORDING_SECONDS } from '../protocol.ts'
 import { VoiceCliError } from './errors.ts'
 
 export interface ValidatedWav {
@@ -13,9 +13,11 @@ function fourCC(bytes: Uint8Array, offset: number): string {
 
 /**
  * Validate a RIFF/WAVE recording as 16 kHz mono PCM16.
+ * The duration ceiling defaults to the two-minute default; the service
+ * passes the configured recording length (2, 5, or 10 minutes).
  * @throws VoiceCliError with invalid-audio or audio-too-long.
  */
-export function validateWav(input: Uint8Array): ValidatedWav {
+export function validateWav(input: Uint8Array, maxDurationSeconds: number = DEFAULT_RECORDING_SECONDS): ValidatedWav {
   if (input.byteLength < 44) throw new VoiceCliError('invalid-audio', 'audio is too short')
   const view = new DataView(input.buffer, input.byteOffset, input.byteLength)
   if (fourCC(input, 0) !== 'RIFF' || fourCC(input, 8) !== 'WAVE') {
@@ -49,7 +51,7 @@ export function validateWav(input: Uint8Array): ValidatedWav {
   if (dataLength % 2 !== 0) throw new VoiceCliError('invalid-audio', 'odd PCM16 byte length')
   const samples = dataLength / 2
   const durationSeconds = samples / AUDIO_SAMPLE_RATE
-  if (durationSeconds > MAX_RECORDING_SECONDS + 0.05) {
+  if (durationSeconds > maxDurationSeconds + 0.05) {
     throw new VoiceCliError('audio-too-long', 'recording exceeds the maximum duration')
   }
   return { samples, durationSeconds }

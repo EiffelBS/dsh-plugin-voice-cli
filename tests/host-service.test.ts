@@ -10,6 +10,7 @@ import {
   parseDevices,
   parseVersionOutput,
   resolveBackend,
+  transcriptionTimeoutMs,
   type CliProbe,
   type TranscribeRequest,
 } from '../src/host/cli.ts'
@@ -18,7 +19,7 @@ import { listPickerDirectory } from '../src/host/files.ts'
 import { pickNativeProgramFile } from '../src/host/native-file-picker.ts'
 import { VoiceCliService } from '../src/host/service.ts'
 import { makeVoiceCliRoutes } from '../src/host/routes.ts'
-import type { VoiceCliSettings, VoiceCliStatus } from '../src/protocol.ts'
+import { MAX_UPLOAD_BYTES, type VoiceCliSettings, type VoiceCliStatus } from '../src/protocol.ts'
 import { encodeWav } from '../src/client/recorder.ts'
 
 const cleanup: string[] = []
@@ -96,6 +97,7 @@ function baseSettings(fixture: ReturnType<typeof makeFixture>): VoiceCliSettings
     language: 'fr',
     pythonPath: 'python',
     modelManagerPath: '',
+    maxDurationSeconds: '120',
   }
 }
 
@@ -251,6 +253,13 @@ describe('VoiceCliService status and transcription', () => {
     expect(status.downloads.map(model => model.id)).toEqual(['beta_q8'])
     expect(status.editable).toBe(true)
     expect(status.manager).toEqual({ state: 'unavailable', reason: 'manager-missing' })
+    expect(status.maxDurationSeconds).toBe(120)
+    service.dispose()
+  })
+
+  it('reports the configured recording length in status', async () => {
+    const { service } = setup({ settings: { maxDurationSeconds: '600' } })
+    expect((await service.status(true)).maxDurationSeconds).toBe(600)
     service.dispose()
   })
 
@@ -343,6 +352,23 @@ describe('VoiceCliService status and transcription', () => {
     await expect(slow.service.transcribe(wav())).resolves.toBe('terminé')
     slow.service.dispose()
     service.dispose()
+  })
+
+  it('enforces the configured recording length and scales the transcription timeout with the audio', async () => {
+    expect(transcriptionTimeoutMs(1)).toBe(120000)
+    expect(transcriptionTimeoutMs(120)).toBe(480000)
+    expect(transcriptionTimeoutMs(600)).toBe(2400000)
+    const fiveMinutes = encodeWav(new Float32Array(16000 * 300).fill(0.1))
+
+    const atFive = setup({ settings: { maxDurationSeconds: '300' } })
+    expect(await atFive.service.transcribe(fiveMinutes)).toBe('Bonjour le monde')
+    expect(atFive.calls[0]?.timeoutMs).toBe(transcriptionTimeoutMs(300))
+    atFive.service.dispose()
+
+    const atTwo = setup()
+    await expect(atTwo.service.transcribe(fiveMinutes)).rejects.toMatchObject({ code: 'audio-too-long' })
+    expect(atTwo.calls).toHaveLength(0)
+    atTwo.service.dispose()
   })
 
   it('maps unexpected transcription failures and cleans up on dispose', async () => {
@@ -762,6 +788,35 @@ describe('Voice CLI HTTP routes', () => {
       }
     } finally {
       await api.close()
+    }
+  })
+
+  it('lets the longest recording option through the HTTP upload bound', async () => {
+    const fixture = makeFixture()
+    const tenMinutes = encodeWav(new Float32Array(16000 * 600).fill(0.1))
+    expect(tenMinutes.byteLength).toBeLessThanOrEqual(MAX_UPLOAD_BYTES)
+    const spy = vi.fn(async (_request: TranscribeRequest) => 'texte reconnu')
+    const service = new VoiceCliService({
+      getSettings: () => ({ ...baseSettings(fixture), maxDurationSeconds: '600' }),
+      isEditable: () => true,
+      probeCli: async () => readyProbe,
+      probeManager: async () => ({ state: 'unavailable', reason: 'manager-missing' }),
+      transcribe: spy,
+    })
+    const api = await startServer(service)
+    try {
+      const response = await fetch(`${api.base}/api/voice-cli/transcribe`, {
+        method: 'POST',
+        headers: { origin: api.base, 'content-type': 'audio/wav' },
+        body: tenMinutes,
+      })
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({ ok: true, text: 'texte reconnu' })
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect(spy.mock.calls[0]?.[0]?.timeoutMs).toBe(transcriptionTimeoutMs(600))
+    } finally {
+      await api.close()
+      service.dispose()
     }
   })
 })

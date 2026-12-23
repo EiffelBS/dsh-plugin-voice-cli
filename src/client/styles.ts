@@ -19,6 +19,7 @@ export const CLIENT_CSS = `
 .vc-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--dsw-alias-state-error-primary); animation: vc-pulse 1.4s ease-in-out infinite; }
 .vc-spinner { width: 13px; height: 13px; flex: none; box-sizing: border-box; border: 2px solid var(--dsw-alias-border-l1); border-top-color: var(--dsw-alias-label-secondary); border-radius: 50%; animation: vc-spin .8s linear infinite; }
 .vc-statusText { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.4; color: var(--dsw-alias-label-secondary); }
+.vc-statusText[data-ending="true"] { color: var(--dsw-alias-state-error-primary); font-weight: 600; }
 .vc-message { flex: 1 1 180px; min-width: 0; margin: 0; font-size: 12px; line-height: 1.45; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
 .vc-message[data-tone="error"] { color: var(--dsw-alias-state-error-primary); }
 .vc-feedbackActions { display: flex; align-items: center; gap: 6px; margin-left: auto; flex: none; }

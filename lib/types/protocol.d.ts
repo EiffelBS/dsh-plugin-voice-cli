@@ -4,15 +4,24 @@
  */
 export declare const PACKAGE_NAME = "dsh-plugin-voice-cli";
 export declare const API_PREFIX = "/api/voice-cli";
-/** Longest recording the Host accepts or the Client records. */
-export declare const MAX_RECORDING_SECONDS = 120;
-/** Raw HTTP upload bound for one WAV recording. */
+/** Recording lengths offered in settings, in seconds (2, 5, and 10 minutes). */
+export declare const RECORDING_DURATION_OPTIONS: readonly [120, 300, 600];
+export type RecordingDurationSeconds = (typeof RECORDING_DURATION_OPTIONS)[number];
+/** Default maximum recording length: two minutes, the historical behaviour. */
+export declare const DEFAULT_RECORDING_SECONDS: RecordingDurationSeconds;
+/** Absolute ceiling: the longest option a recording may reach, whatever the setting. */
+export declare const MAX_RECORDING_SECONDS: RecordingDurationSeconds;
+/**
+ * Raw HTTP upload bound for one WAV recording. Ten minutes of 16 kHz mono
+ * PCM16 is 600 * 32000 + 44 = 19,200,044 bytes (about 18.3 MiB), so 20 MiB
+ * covers the longest option with headroom while staying bounded.
+ */
 export declare const MAX_UPLOAD_BYTES: number;
 /** Wire format produced by the browser capture pipeline. */
 export declare const AUDIO_SAMPLE_RATE = 16000;
 /** Longest configuration value accepted by the Host. */
 export declare const MAX_PATH_LENGTH = 2048;
-export declare const SETTINGS_KEYS: readonly ["cliPath", "modelsRoot", "model", "backend", "language", "pythonPath", "modelManagerPath"];
+export declare const SETTINGS_KEYS: readonly ["cliPath", "modelsRoot", "model", "backend", "language", "pythonPath", "modelManagerPath", "maxDurationSeconds"];
 export type SettingsKey = (typeof SETTINGS_KEYS)[number];
 /** Persisted plugin configuration with every field resolved to a string. */
 export interface VoiceCliSettings {
@@ -23,7 +32,15 @@ export interface VoiceCliSettings {
     language: string;
     pythonPath: string;
     modelManagerPath: string;
+    /** Maximum recording length in seconds, stored as one of '120', '300', '600'. */
+    maxDurationSeconds: string;
 }
+/**
+ * Resolve a stored setting (number or numeric string) to one of the offered
+ * recording lengths. Anything else — including a missing value — falls back
+ * to the two-minute default, so a hand-edited config cannot wedge dictation.
+ */
+export declare function normalizeMaxDurationSeconds(value: unknown): RecordingDurationSeconds;
 export type VoiceCliErrorCode = 'not-configured' | 'cli-missing' | 'cli-failed' | 'catalog-missing' | 'model-missing' | 'backend-unavailable' | 'invalid-audio' | 'audio-too-long' | 'empty' | 'busy' | 'timeout' | 'cancelled' | 'download-unavailable' | 'download-busy' | 'unknown-package' | 'invalid-request' | 'request-too-large' | 'forbidden' | 'method-not-allowed' | 'config-unavailable' | 'config-save-failed' | 'internal';
 export interface ApiError {
     ok: false;

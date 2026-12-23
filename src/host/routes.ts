@@ -189,6 +189,10 @@ export function makeVoiceCliRoutes(service: VoiceCliService, saveSettings: SaveS
       }
       let audio: Buffer
       try {
+        // Bounded global upload cap (see protocol.ts): sized so the longest
+        // recording option (10 minutes, about 18.3 MiB of PCM16) fits, while
+        // the per-recording duration check in the service enforces the
+        // configured 2/5/10-minute limit with an intelligible error.
         audio = await readRequestBody(req, MAX_UPLOAD_BYTES)
       } catch (error) {
         if (error instanceof BodyTooLargeError) return writeApiError(res, 413, 'request-too-large')

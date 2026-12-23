@@ -34,6 +34,7 @@ brew install audio-cpp
 ## Features
 
 - **Push-to-talk dictation in the composer.** Click the microphone, speak, click Stop. The transcript lands at the cursor position when you started recording.
+- **Recording length you choose.** Dictations run two minutes by default. Under **Advanced** in settings you can allow five or ten minutes instead: the composer shows the elapsed and remaining time, warns as the limit approaches, and stops cleanly at the limit — what was recorded is still transcribed.
 - **Review before sending.** The transcript is plain editable text in the draft. If the draft changed while you were speaking, the plugin offers **Insert** or discard instead of overwriting your text.
 - **Keyboard shortcuts, editable in DSH.** Start or stop dictation from the keyboard and undo the last transcript with another shortcut. Both commands appear in DSH's keyboard shortcuts dialog and can be rebound or cleared there. The plugin settings include an **Open keyboard shortcuts** link that opens this dialog directly.
 - **One-step undo for the last transcript.** After insertion, an undo icon appears beside the microphone. It undoes that dictation in the draft's own history and puts the caret back in the editor. The offer disappears as soon as you make a newer draft edit, so later text is never undone by mistake.
@@ -108,7 +109,7 @@ If you prefer editing the profile configuration directly, the same settings are 
 
 1. Click the microphone button in the composer toolbar, between the model picker and Send.
 2. Allow microphone access the first time your browser or desktop app asks.
-3. Speak, then click the stop button (or press **Escape** to cancel and discard the recording). Recording stops automatically after two minutes.
+3. Speak, then click the stop button (or press **Escape** to cancel and discard the recording). The counter shows the time already recorded and the time remaining; recording stops automatically at the maximum length (two minutes unless you raised it under **Advanced** in settings) and transcribes what was recorded.
 4. While the local model runs, the toolbar shows **Transcribing…**. The transcript is inserted into the draft and focus returns to the editor when recognition finishes.
 5. To revert that dictation, click the undo icon beside the microphone (or press the undo shortcut below). The icon is available only while the dictation is still the latest draft edit.
 6. Review and edit the text, then send the message normally.
@@ -142,7 +143,7 @@ To change them, open **Plugins → Voice CLI** and select **Open keyboard shortc
 - The Host launches `audiocpp_cli` directly with argument arrays — there is no shell. The CLI path must point to an existing file before the plugin will run it.
 - Automatic detection only runs `--version`, without a shell, on executable files that already exist in the searched folders, and only a candidate that reports an audio.cpp version is ever offered. Nothing is saved until you click **Save settings**.
 - The plugin's HTTP routes are restricted to loopback sockets with a loopback Host header, and browser same-origin signals are required. The settings routes are not exposed to remote browsers or LAN clients.
-- Transcribe requests are limited to 12 MiB of canonical 16 kHz mono PCM16 WAV and two minutes of audio. Only one dictation runs at a time; a disconnect or **Cancel** terminates the child process.
+- Transcribe requests are limited to 20 MiB of canonical 16 kHz mono PCM16 WAV (ten minutes at that format is about 18.3 MiB, so the bound covers the longest recording option with headroom) and to the configured maximum recording length: 2, 5, or 10 minutes. Only one dictation runs at a time; a disconnect or **Cancel** terminates the child process.
 - Model downloads run only after an explicit click, only for package IDs in the current audio.cpp catalog, and never overwrite an installed model. The plugin does not bundle the audio.cpp binary or model weights.
 - The transcript stays in your DSH draft. Sending it to an LLM happens only when you press Send and is governed by your DSH model settings.
 
@@ -159,6 +160,7 @@ To change them, open **Plugins → Voice CLI** and select **Open keyboard shortc
 | `language` | `auto` | Language hint passed as `--language` only to models whose spec declares a `language` request option. |
 | `pythonPath` | empty | Python 3 executable for in-app downloads, used only when no native model manager is found. Empty probes `python3` and `python` (and `py` on Windows). |
 | `modelManagerPath` | empty | Path to the model manager: either the native `audiocpp_model_manager` program or `model_manager_v2.py`. Empty prefers the native program beside the CLI (then in `tools/`), and falls back to `tools/model_manager_v2.py`. |
+| `maxDurationSeconds` | `120` | Maximum recording length in seconds: `120` (2 minutes), `300` (5 minutes), or `600` (10 minutes). Recording stops cleanly at this length and transcribes what was recorded; values outside the set fall back to `120`. |
 
 Settings are volatile: saving them applies immediately without restarting the Host plugin.
 
@@ -193,7 +195,7 @@ If in-app downloads are unavailable, the settings page explains which prerequisi
 - Completed recordings only. There is no streaming captions, wake word, OS-wide global hotkey, auto-send, or browser-only fallback.
 - Undo of the last transcript is a single draft-history step. It is offered only until a newer draft edit or Session change; otherwise use DSH's normal editor undo.
 - Only ASR packages with one GGUF file are supported in this release.
-- Recording stops at two minutes.
+- Recording stops at the configured maximum length (two minutes by default, up to ten). Very long recordings take proportionally longer to transcribe, and some speech models work less accurately on them or fail; when that happens the error message names the limit instead of a generic failure.
 - DSH updates can change client slot or service contracts. If the plugin does not load after a DSH upgrade, check the Plugins page for errors before enabling version exemptions.
 
 ## Troubleshooting
@@ -207,7 +209,7 @@ If in-app downloads are unavailable, the settings page explains which prerequisi
 | `The audio.cpp model catalog was not found` (Homebrew) | Point the program at `<prefix>/bin/audiocpp_cli` (for example `/opt/homebrew/bin/audiocpp_cli`) rather than at a file inside the Cellar, then check that `brew list audio-cpp` shows the install: the plugin resolves `libexec/model_specs` inside the current keg from that path. |
 | No compatible speech model is listed | Install or download an ASR model packaged as a single GGUF file in the configured models folder. |
 | Microphone access failed | Allow microphone permission for DSH in the browser or operating system. Use `localhost`, `127.0.0.1`, or HTTPS. |
-| Transcription fails or times out | Try another backend (**Automatic** or **CPU**), check free memory, or inspect the DSH Host log. Very large models take longer to load. |
+| Transcription fails or times out | Try another backend (**Automatic** or **CPU**), check free memory, or inspect the DSH Host log. Very large models take longer to load, and transcription time grows with the recording length. |
 | Download button is disabled | Check the prerequisite message under **Get a speech model**; the native model manager, or Python plus `model_manager_v2.py`, is needed. |
 | Plugins page reports that Voice CLI could not sync | Reload the DSH page once to clear browser-side plugin state; the Host enablement is unchanged. If it repeats, check the DSH Host log and confirm the DSH version matches the plugin's supported engine range. |
 

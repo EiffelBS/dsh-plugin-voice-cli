@@ -4,6 +4,7 @@ export declare const en: {
     readonly dictate: "Dictate with Voice CLI";
     readonly starting: "Preparing the microphone…";
     readonly recording: "Recording…";
+    readonly recordingLeft: "{time} left";
     readonly transcribing: "Transcribing…";
     readonly cancel: "Cancel";
     readonly stop: "Stop and transcribe";
@@ -34,8 +35,10 @@ export declare const en: {
     readonly busy: "Another dictation is already running.";
     readonly empty: "No speech was recognized. Try again.";
     readonly tooShort: "That was too short. Hold on a little longer, then stop.";
-    readonly tooLong: "That recording was too long. Keep dictations under two minutes.";
+    readonly tooLong: "That recording was too long. Keep dictations under {minutes} minutes.";
+    readonly timeout: "Transcription took too long and was stopped. Try a shorter dictation, or a faster model or backend in settings.";
     readonly failed: "Transcription failed. Check the voice settings and try again.";
+    readonly failedLong: "Transcription failed. Some speech models cannot handle recordings this long; try a shorter dictation or another model in settings.";
     readonly modelMissing: "The selected speech model is no longer available. Choose it again in settings.";
     readonly backendMissing: "The chosen compute backend is not available. Pick another one in settings.";
     readonly permission: "Microphone access was blocked. Allow microphone access for DeepSeek Harness in the browser or system settings, then try again.";
@@ -91,6 +94,11 @@ export declare const en: {
     readonly 'settings.backendAutoCurrent': "Currently using {backend}.";
     readonly 'settings.backendHelp': "Where the model runs. Automatic prefers the fastest available device.";
     readonly 'settings.advanced': "Advanced";
+    readonly 'settings.maxDurationLabel': "Maximum recording length";
+    readonly 'settings.maxDurationHelp': "How long one dictation may run. Recording stops cleanly at this length and transcribes what was recorded. Longer dictations take proportionally longer to transcribe, and some models work less accurately on very long recordings.";
+    readonly 'settings.maxDuration2Minutes': "2 minutes";
+    readonly 'settings.maxDuration5Minutes': "5 minutes";
+    readonly 'settings.maxDuration10Minutes': "10 minutes";
     readonly 'settings.pythonLabel': "Python for downloads";
     readonly 'settings.pythonPlaceholder': "python";
     readonly 'settings.pythonHelp': "Optional Python 3 program used only for downloading models, when the native model manager is not present.";

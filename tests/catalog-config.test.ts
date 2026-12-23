@@ -6,6 +6,11 @@ import { parseSettingsPatch, readSettings, type Config } from '../src/host/confi
 import { VoiceCliError } from '../src/host/errors.ts'
 import { validateWav } from '../src/host/wav.ts'
 import {
+  MAX_UPLOAD_BYTES,
+  RECORDING_DURATION_OPTIONS,
+  normalizeMaxDurationSeconds,
+} from '../src/protocol.ts'
+import {
   chooseAutomaticModel,
   findSpecsDir,
   parseSpec,
@@ -129,11 +134,25 @@ describe('configuration', () => {
       language: 'fr',
       pythonPath: '',
       modelManagerPath: '',
+      maxDurationSeconds: '120',
     })
     state.cliPath = 'C:/second/audiocpp_cli.exe'
     state.language = 'auto'
     expect(readSettings(config).cliPath).toBe('C:/second/audiocpp_cli.exe')
     expect(readSettings(config).language).toBe('auto')
+  })
+
+  it('normalizes the recording length to the offered options, defaulting to two minutes', () => {
+    expect(RECORDING_DURATION_OPTIONS).toEqual([120, 300, 600])
+    expect(normalizeMaxDurationSeconds('300')).toBe(300)
+    expect(normalizeMaxDurationSeconds(600)).toBe(600)
+    expect(normalizeMaxDurationSeconds('999')).toBe(120)
+    expect(normalizeMaxDurationSeconds('abc')).toBe(120)
+    expect(normalizeMaxDurationSeconds(undefined)).toBe(120)
+    expect(readSettings({ maxDurationSeconds: '600' }).maxDurationSeconds).toBe('600')
+    expect(readSettings({ maxDurationSeconds: '42' }).maxDurationSeconds).toBe('120')
+    expect(parseSettingsPatch({ maxDurationSeconds: '300' })).toEqual({ ok: true, patch: { maxDurationSeconds: '300' } })
+    expect(parseSettingsPatch({ maxDurationSeconds: '240' }).ok).toBe(false)
   })
 
   it('accepts and normalizes known settings patches', () => {
@@ -249,5 +268,23 @@ describe('WAV validation and encoding', () => {
       expect((error as VoiceCliError).code).toBe('audio-too-long')
     }
     expect(() => validateWav(encodeWav(new Float32Array(16000 * 121)))).toThrowError(VoiceCliError)
+  })
+
+  it('scales the duration ceiling with the configured limit and keeps the two-minute default', () => {
+    const fiveMinutes = encodeWav(new Float32Array(16000 * 300).fill(0.1))
+    expect(validateWav(fiveMinutes, 300)).toEqual({ samples: 16000 * 300, durationSeconds: 300 })
+    try { validateWav(fiveMinutes, 120) } catch (error) {
+      expect((error as VoiceCliError).code).toBe('audio-too-long')
+    }
+    // The no-argument default stays at two minutes for existing callers.
+    expect(() => validateWav(fiveMinutes)).toThrowError(VoiceCliError)
+  })
+
+  it('bounds the upload cap so the longest option fits with headroom', () => {
+    // 10 minutes of 16 kHz mono PCM16 plus the 44-byte WAV header.
+    expect(MAX_UPLOAD_BYTES).toBeGreaterThanOrEqual(600 * 32000 + 44)
+    expect(MAX_UPLOAD_BYTES).toBeLessThanOrEqual(24 * 1024 * 1024)
+    const fiveMinutes = encodeWav(new Float32Array(16000 * 300).fill(0.1))
+    expect(fiveMinutes.byteLength).toBeLessThanOrEqual(MAX_UPLOAD_BYTES)
   })
 })

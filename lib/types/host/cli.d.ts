@@ -59,6 +59,13 @@ export interface TranscribeRequest {
     tempBase?: string;
 }
 /**
+ * Transcription time budget for one recording: at least two minutes (slow
+ * machines still load the model for a short clip), otherwise four times the
+ * audio length. Callers pass the actual recording length so a two-minute
+ * dictation keeps today's budget while a ten-minute one gets its own.
+ */
+export declare function transcriptionTimeoutMs(durationSeconds: number): number;
+/**
  * Run one transcription through audiocpp_cli with a temporary WAV and text file.
  * All files and the child process are cleaned up before this settles.
  */

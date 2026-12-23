@@ -60,7 +60,7 @@ const t: Translate = (key, params) => {
 
 function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
   return {
-    settings: { cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: 'C:/models', model: '', backend: 'auto', language: 'fr', pythonPath: '', modelManagerPath: '' },
+    settings: { cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: 'C:/models', model: '', backend: 'auto', language: 'fr', pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120' },
     editable: true,
     maxDurationSeconds: 120,
     cli: { state: 'ready', version: '0.9.7', backends: ['cpu', 'cuda'] },
@@ -264,6 +264,7 @@ describe('VoiceButton', () => {
     ['empty', en.empty],
     ['busy', en.busy],
     ['failed', en.failed],
+    ['timeout', en.timeout],
     ['network', en.noConnection],
   ])('maps transcription error %s to a friendly message', async (code, message) => {
     apiMocks.transcribeWav.mockRejectedValue(new ApiFailure(code, 500))
@@ -273,6 +274,53 @@ describe('VoiceButton', () => {
     fireEvent.click(screen.getByRole('button', { name: en.stop }))
     await waitFor(() => expect(screen.getByText(message)).toBeTruthy())
     expect(screen.getByRole('button', { name: en.retry })).toBeTruthy()
+  })
+
+  it('shows elapsed and remaining time for the configured limit and stops the recorder at that limit', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({
+      maxDurationSeconds: 300,
+      settings: { ...status().settings, maxDurationSeconds: '300' },
+    }))
+    renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.dictate }))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    expect(screen.getByText(/0:00 · 5:00 left/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en.stop }))
+    await waitFor(() => expect(apiMocks.transcribeWav).toHaveBeenCalledTimes(1))
+    expect(recorderMocks.instances[0]?.stop).toHaveBeenCalledWith(300)
+  })
+
+  it('stops cleanly at the configured limit and transcribes what was recorded', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({ maxDurationSeconds: 1 }))
+    const button = renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.dictate }))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    await waitFor(() => expect(apiMocks.transcribeWav).toHaveBeenCalledTimes(1), { timeout: 4000 })
+    expect(recorderMocks.instances[0]?.stop).toHaveBeenCalledWith(1)
+    await waitForIdleWithTranscript(button)
+  })
+
+  it('names the configured limit when a recording is too long', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({
+      maxDurationSeconds: 300,
+      settings: { ...status().settings, maxDurationSeconds: '300' },
+    }))
+    apiMocks.transcribeWav.mockRejectedValue(new ApiFailure('audio-too-long', 400))
+    renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.dictate }))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: en.stop }))
+    await waitFor(() => expect(screen.getByText(t('tooLong', { minutes: 5 }))).toBeTruthy())
+  })
+
+  it('explains that a model may not handle a very long recording when it fails', async () => {
+    recorderMocks.stopImpl = async () => new Blob([new Uint8Array(44 + 32000 * 121)], { type: 'audio/wav' })
+    apiMocks.transcribeWav.mockRejectedValue(new ApiFailure('cli-failed', 503))
+    renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.dictate }))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: en.stop }))
+    await waitFor(() => expect(screen.getByText(en.failedLong)).toBeTruthy())
   })
 
   it('treats an empty transcript as feedback without inserting text', async () => {

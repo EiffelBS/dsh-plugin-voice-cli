@@ -6,10 +6,19 @@
 export const PACKAGE_NAME = 'dsh-plugin-voice-cli'
 export const API_PREFIX = '/api/voice-cli'
 
-/** Longest recording the Host accepts or the Client records. */
-export const MAX_RECORDING_SECONDS = 120
-/** Raw HTTP upload bound for one WAV recording. */
-export const MAX_UPLOAD_BYTES = 12 * 1024 * 1024
+/** Recording lengths offered in settings, in seconds (2, 5, and 10 minutes). */
+export const RECORDING_DURATION_OPTIONS = [120, 300, 600] as const
+export type RecordingDurationSeconds = (typeof RECORDING_DURATION_OPTIONS)[number]
+/** Default maximum recording length: two minutes, the historical behaviour. */
+export const DEFAULT_RECORDING_SECONDS: RecordingDurationSeconds = 120
+/** Absolute ceiling: the longest option a recording may reach, whatever the setting. */
+export const MAX_RECORDING_SECONDS: RecordingDurationSeconds = 600
+/**
+ * Raw HTTP upload bound for one WAV recording. Ten minutes of 16 kHz mono
+ * PCM16 is 600 * 32000 + 44 = 19,200,044 bytes (about 18.3 MiB), so 20 MiB
+ * covers the longest option with headroom while staying bounded.
+ */
+export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 /** Wire format produced by the browser capture pipeline. */
 export const AUDIO_SAMPLE_RATE = 16000
 /** Longest configuration value accepted by the Host. */
@@ -23,6 +32,7 @@ export const SETTINGS_KEYS = [
   'language',
   'pythonPath',
   'modelManagerPath',
+  'maxDurationSeconds',
 ] as const
 
 export type SettingsKey = (typeof SETTINGS_KEYS)[number]
@@ -36,6 +46,24 @@ export interface VoiceCliSettings {
   language: string
   pythonPath: string
   modelManagerPath: string
+  /** Maximum recording length in seconds, stored as one of '120', '300', '600'. */
+  maxDurationSeconds: string
+}
+
+/**
+ * Resolve a stored setting (number or numeric string) to one of the offered
+ * recording lengths. Anything else — including a missing value — falls back
+ * to the two-minute default, so a hand-edited config cannot wedge dictation.
+ */
+export function normalizeMaxDurationSeconds(value: unknown): RecordingDurationSeconds {
+  const seconds = typeof value === 'number'
+    ? value
+    : typeof value === 'string'
+      ? Number(value.trim())
+      : Number.NaN
+  return (RECORDING_DURATION_OPTIONS as readonly number[]).includes(seconds)
+    ? seconds as RecordingDurationSeconds
+    : DEFAULT_RECORDING_SECONDS
 }
 
 export type VoiceCliErrorCode =

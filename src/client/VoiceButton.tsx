@@ -1,7 +1,7 @@
 /** Composer microphone activity: dictation, draft insertion, and undo of the last transcript. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
-import { MAX_RECORDING_SECONDS, type VoiceCliStatus } from '../protocol.ts'
+import { DEFAULT_RECORDING_SECONDS, type VoiceCliStatus } from '../protocol.ts'
 import { failureCode, fetchStatus, transcribeWav } from './api.ts'
 import {
   dispatchEditorUndo,
@@ -43,6 +43,7 @@ interface Feedback {
   key: string
   tone: 'error' | 'info'
   action: FeedbackAction
+  params?: Record<string, string | number>
 }
 
 interface LastUndo {
@@ -62,6 +63,9 @@ function formatElapsed(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds))
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`
 }
+
+/** Seconds of recording left at which the counter switches to its warning style. */
+const ENDING_SOON_SECONDS = 10
 
 function recorderFeedback(error: unknown): Feedback {
   if (error instanceof RecorderError) {
@@ -83,7 +87,7 @@ function recorderFeedback(error: unknown): Feedback {
   return { key: 'captureFailed', tone: 'error', action: 'retry' }
 }
 
-function transcriptionFeedback(code: string): Feedback {
+function transcriptionFeedback(code: string, context: { minutes: number; longAudio: boolean } = { minutes: DEFAULT_RECORDING_SECONDS / 60, longAudio: false }): Feedback {
   switch (code) {
     case 'model-missing':
       return { key: 'modelMissing', tone: 'error', action: 'settings' }
@@ -94,12 +98,20 @@ function transcriptionFeedback(code: string): Feedback {
     case 'cli-failed':
     case 'catalog-missing':
     case 'config-unavailable':
+      // A long recording that the model could not handle is usually a model
+      // limit, not a setup problem: say so instead of asking for setup checks.
+      if (code === 'cli-failed' && context.longAudio) {
+        return { key: 'failedLong', tone: 'error', action: 'settings' }
+      }
       return { key: 'setupNeeded', tone: 'error', action: 'settings' }
     case 'empty':
+      if (context.longAudio) return { key: 'failedLong', tone: 'error', action: 'settings' }
       return { key: 'empty', tone: 'error', action: 'retry' }
     case 'audio-too-long':
     case 'request-too-large':
-      return { key: 'tooLong', tone: 'error', action: 'retry' }
+      return { key: 'tooLong', tone: 'error', action: 'retry', params: { minutes: context.minutes } }
+    case 'timeout':
+      return { key: 'timeout', tone: 'error', action: 'retry' }
     case 'busy':
       return { key: 'busy', tone: 'error', action: 'retry' }
     case 'invalid-audio':
@@ -133,6 +145,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const [pending, setPending] = useState<string | undefined>(undefined)
   const [elapsed, setElapsed] = useState(0)
+  const [limitSeconds, setLimitSeconds] = useState<number>(DEFAULT_RECORDING_SECONDS)
   const [lastUndo, setLastUndo] = useState<LastUndo | null>(null)
   const [announcement, setAnnouncement] = useState<'' | 'undoDone'>('')
   const [, setDraftTick] = useState(0)
@@ -146,7 +159,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   const lastUndoRef = useRef<LastUndo | null>(null)
   const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
   const autoStopRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const maxDurationRef = useRef(MAX_RECORDING_SECONDS)
+  const maxDurationRef = useRef<number>(DEFAULT_RECORDING_SECONDS)
 
   const clearTimers = useCallback((): void => {
     if (timerRef.current !== undefined) {
@@ -291,7 +304,10 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
       if (error instanceof DOMException && error.name === 'AbortError') return
       const code = failureCode(error)
       if (code === 'cancelled') return
-      showFeedback(transcriptionFeedback(code))
+      showFeedback(transcriptionFeedback(code, {
+        minutes: Math.round(maxDurationRef.current / 60),
+        longAudio: wav.size > 44 + DEFAULT_RECORDING_SECONDS * 32000,
+      }))
     }
   }, [captureRevision, clearTimers, inputActions, locateEditor, rememberUndo, showFeedback])
 
@@ -321,7 +337,8 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
       showFeedback({ key: 'setupNeeded', tone: 'error', action: 'settings' })
       return
     }
-    maxDurationRef.current = status.maxDurationSeconds > 0 ? status.maxDurationSeconds : MAX_RECORDING_SECONDS
+    maxDurationRef.current = status.maxDurationSeconds > 0 ? status.maxDurationSeconds : DEFAULT_RECORDING_SECONDS
+    setLimitSeconds(maxDurationRef.current)
     editorRef.current = findDraftEditor(rootRef.current) ?? (editorRef.current?.isConnected ? editorRef.current : null)
     try {
       spanRef.current = inputActions.captureInsertion()
@@ -574,6 +591,8 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   )
 
   if (phase === 'recording') {
+    const remaining = Math.max(0, limitSeconds - elapsed)
+    const endingSoon = remaining <= ENDING_SOON_SECONDS
     return (
       <span ref={rootRef} className="vc-root vc-root--expanded" data-voice-cli-control="">
         {style}
@@ -581,7 +600,11 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
         <div className="vc-activity" role="group" aria-label={t('recording')}>
           {cancelButton}
           <span className="vc-dot" aria-hidden="true" />
-          <span className="vc-statusText" role="status">{`${t('recording')} ${formatElapsed(elapsed)}`}</span>
+          <span
+            className="vc-statusText"
+            role="status"
+            data-ending={endingSoon ? 'true' : undefined}
+          >{`${t('recording')} ${formatElapsed(elapsed)} · ${t('recordingLeft', { time: formatElapsed(remaining) })}`}</span>
           <button
             type="button"
             className="vc-round vc-round--stop"
@@ -605,7 +628,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
         <div className="vc-activity" data-feedback="true" role="group" aria-label={t('dictate')}>
           {cancelButton}
           <p className="vc-message" role={feedback.tone === 'error' ? 'alert' : 'status'} data-tone={feedback.tone === 'error' ? 'error' : undefined}>
-            {t(feedback.key)}
+            {t(feedback.key, feedback.params)}
           </p>
           {feedback.action !== 'none' && (
             <div className="vc-feedbackActions">

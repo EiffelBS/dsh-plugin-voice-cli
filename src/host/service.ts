@@ -14,7 +14,7 @@ import type {
   VoiceCliSettings,
   VoiceCliStatus,
 } from '../protocol.ts'
-import { MAX_RECORDING_SECONDS } from '../protocol.ts'
+import { normalizeMaxDurationSeconds } from '../protocol.ts'
 import {
   chooseAutomaticModel,
   readCatalog,
@@ -26,6 +26,7 @@ import {
   probeCli,
   resolveBackend,
   transcribeWithCli,
+  transcriptionTimeoutMs,
   type CliProbe,
   type TranscribeRequest,
 } from './cli.ts'
@@ -241,7 +242,7 @@ export class VoiceCliService {
     return {
       settings,
       editable: this.options.isEditable?.() ?? false,
-      maxDurationSeconds: MAX_RECORDING_SECONDS,
+      maxDurationSeconds: normalizeMaxDurationSeconds(settings.maxDurationSeconds),
       cli,
       ...(detected === undefined ? {} : { detectedCli: detected }),
       catalog: { state: catalog.specsDir === undefined ? 'missing' : 'ready' },
@@ -278,8 +279,8 @@ export class VoiceCliService {
     try {
       if (this.lifetime.signal.aborted) throw new VoiceCliError('cancelled')
       if (signal?.aborted) throw new VoiceCliError('cancelled')
-      validateWav(audio)
       const settings = this.options.getSettings()
+      const validated = validateWav(audio, normalizeMaxDurationSeconds(settings.maxDurationSeconds))
       const probe = await this.probeFor(settings.cliPath, false)
       if (probe.state === 'not-configured') throw new VoiceCliError('not-configured')
       if (probe.state === 'missing') throw new VoiceCliError('cli-missing')
@@ -308,6 +309,7 @@ export class VoiceCliService {
         language,
         audio,
         signal: combinedSignal,
+        timeoutMs: transcriptionTimeoutMs(validated.durationSeconds),
         tempBase: this.options.tempBase,
       })
     } catch (error) {

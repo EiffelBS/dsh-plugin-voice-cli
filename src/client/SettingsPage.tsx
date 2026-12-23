@@ -2,7 +2,9 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
+  RECORDING_DURATION_OPTIONS,
   SETTINGS_KEYS,
+  normalizeMaxDurationSeconds,
   type BackendView,
   type ConfigSaveRequest,
   type ManagerUnavailableReason,
@@ -74,6 +76,7 @@ function normalizeSettings(settings: VoiceCliSettings): VoiceCliSettings {
     language: settings.language.trim() || 'auto',
     pythonPath: settings.pythonPath.trim(),
     modelManagerPath: settings.modelManagerPath.trim(),
+    maxDurationSeconds: String(normalizeMaxDurationSeconds(settings.maxDurationSeconds)),
   }
 }
 
@@ -370,6 +373,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const backendValue = draft.backend === 'auto' || status.backends.some(backend => backend.id === draft.backend)
     ? draft.backend
     : 'auto'
+  const maxDurationValue = String(normalizeMaxDurationSeconds(draft.maxDurationSeconds))
   const modelValue = status.models.some(model => model.id === draft.model) ? draft.model : ''
   const currentModel = status.modelId === '' ? '' : (status.models.find(model => model.id === status.modelId)?.label ?? status.modelId)
   const explicitModelMissing = status.settings.model !== '' && status.models.length > 0 && status.modelId === ''
@@ -737,6 +741,25 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
           <details className="vc-advanced">
             <summary>{t('settings.advanced')}</summary>
             <div className="vc-advancedBody">
+              <div className="vc-field">
+                <label className="vc-fieldLabel" htmlFor={`${baseId}-max-duration`}>{t('settings.maxDurationLabel')}</label>
+                <div className="vc-fieldControl">
+                  <select
+                    id={`${baseId}-max-duration`}
+                    className="vc-select"
+                    value={maxDurationValue}
+                    onChange={(event) => updateField('maxDurationSeconds', event.target.value)}
+                    disabled={lockedForEdit}
+                  >
+                    {RECORDING_DURATION_OPTIONS.map(seconds => (
+                      <option key={seconds} value={String(seconds)}>
+                        {t(`settings.maxDuration${seconds / 60}Minutes`)}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="vc-help">{t('settings.maxDurationHelp')}</p>
+                </div>
+              </div>
               <div className="vc-field">
                 <label className="vc-fieldLabel" htmlFor={`${baseId}-python`}>{t('settings.pythonLabel')}</label>
                 <div className="vc-fieldControl">

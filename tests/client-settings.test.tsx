@@ -58,7 +58,7 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
   return {
     settings: {
       cliPath: 'E:/tools/audio/audiocpp_cli.exe', modelsRoot: 'E:/models', model: '', backend: 'auto', language: 'fr',
-      pythonPath: '', modelManagerPath: '',
+      pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120',
     },
     editable: true,
     maxDurationSeconds: 120,
@@ -368,6 +368,26 @@ describe('SettingsPage', () => {
     expect(save.disabled).toBe(false)
     fireEvent.click(save)
     await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ model: qwen.id }))
+    await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
+  })
+
+  it('saves the advanced maximum recording length', async () => {
+    const saved = status({
+      settings: { ...status().settings, maxDurationSeconds: '600' },
+      maxDurationSeconds: 600,
+    })
+    apiMocks.fetchStatus.mockReset().mockResolvedValueOnce(status()).mockResolvedValueOnce(saved)
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    const select = screen.getByLabelText(en['settings.maxDurationLabel']) as HTMLSelectElement
+    expect(select.value).toBe('120')
+    expect([...select.options].map(option => option.value)).toEqual(['120', '300', '600'])
+    expect(screen.getByText(en['settings.maxDurationHelp'])).toBeTruthy()
+    fireEvent.change(select, { target: { value: '600' } })
+    const save = screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    fireEvent.click(save)
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ maxDurationSeconds: '600' }))
     await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
   })
 

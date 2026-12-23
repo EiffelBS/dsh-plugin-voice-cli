@@ -1,6 +1,11 @@
 /** Plugin configuration schema and in-place readers for volatile fields. */
 import z from '@deepseek-ai/schemastery'
-import type { ConfigSaveRequest, VoiceCliSettings } from '../protocol.ts'
+import {
+  RECORDING_DURATION_OPTIONS,
+  normalizeMaxDurationSeconds,
+  type ConfigSaveRequest,
+  type VoiceCliSettings,
+} from '../protocol.ts'
 
 /** A volatile schemastery field exposes the latest committed value through get(). */
 export interface VolatileField<T> {
@@ -18,6 +23,7 @@ export interface Config {
   language?: ConfigValue<string>
   pythonPath?: ConfigValue<string>
   modelManagerPath?: ConfigValue<string>
+  maxDurationSeconds?: ConfigValue<string>
 }
 
 export const DEFAULT_SETTINGS: VoiceCliSettings = {
@@ -28,7 +34,11 @@ export const DEFAULT_SETTINGS: VoiceCliSettings = {
   language: 'auto',
   pythonPath: '',
   modelManagerPath: '',
+  maxDurationSeconds: '120',
 }
+
+/** Canonical string values accepted for the recording-length setting. */
+const RECORDING_DURATION_VALUES: ReadonlySet<string> = new Set(RECORDING_DURATION_OPTIONS.map(String))
 
 /** Schema exported to the DSH Loader. Every field is volatile so saving settings needs no restart. */
 export const Config = z.object({
@@ -46,6 +56,8 @@ export const Config = z.object({
     .description('Python 3 executable used by in-app model downloads. Empty probes python3 and python.'),
   modelManagerPath: z.string().default('').volatile()
     .description('Path to audio.cpp’s model manager (audiocpp_model_manager or model_manager_v2.py). Empty prefers the native manager beside the CLI, then tools/model_manager_v2.py.'),
+  maxDurationSeconds: z.string().default('120').volatile()
+    .description('Maximum recording length in seconds: 120 (2 minutes, default), 300 (5 minutes), or 600 (10 minutes). Values outside this set fall back to 120.'),
 })
 
 function readField(value: unknown, fallback: string): string {
@@ -70,6 +82,9 @@ export function readSettings(config?: Config): VoiceCliSettings {
     language: readField(config?.language, DEFAULT_SETTINGS.language).trim() || DEFAULT_SETTINGS.language,
     pythonPath: readField(config?.pythonPath, DEFAULT_SETTINGS.pythonPath).trim(),
     modelManagerPath: readField(config?.modelManagerPath, DEFAULT_SETTINGS.modelManagerPath).trim(),
+    maxDurationSeconds: String(normalizeMaxDurationSeconds(
+      readField(config?.maxDurationSeconds, DEFAULT_SETTINGS.maxDurationSeconds),
+    )),
   }
 }
 
@@ -87,6 +102,7 @@ export function parseSettingsPatch(input: unknown): { ok: true; patch: ConfigSav
     if (key === 'backend' && !/^(auto|[a-z0-9_-]{1,32})$/.test(value || 'auto')) return { ok: false }
     if (key === 'language' && !/^(auto|[A-Za-z0-9_-]{1,24})$/.test(value || 'auto')) return { ok: false }
     if (key === 'model' && value.length > 128) return { ok: false }
+    if (key === 'maxDurationSeconds' && !RECORDING_DURATION_VALUES.has(value)) return { ok: false }
     ;(patch as Record<string, string>)[key] = value
   }
   return { ok: true, patch }

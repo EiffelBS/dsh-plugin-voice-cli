@@ -224,6 +224,16 @@ function truncate(text: string, max = 4000): string {
 }
 
 /**
+ * Transcription time budget for one recording: at least two minutes (slow
+ * machines still load the model for a short clip), otherwise four times the
+ * audio length. Callers pass the actual recording length so a two-minute
+ * dictation keeps today's budget while a ten-minute one gets its own.
+ */
+export function transcriptionTimeoutMs(durationSeconds: number): number {
+  return Math.max(120000, Math.ceil(durationSeconds * 4000))
+}
+
+/**
  * Run one transcription through audiocpp_cli with a temporary WAV and text file.
  * All files and the child process are cleaned up before this settles.
  */
@@ -236,7 +246,8 @@ export async function transcribeWithCli(request: TranscribeRequest): Promise<str
   const workDir = mkdtempSync(join(base, 'dsh-voice-cli-'))
   const wavPath = join(workDir, 'recording.wav')
   const textPath = join(workDir, 'transcript.txt')
-  const timeoutMs = request.timeoutMs ?? Math.max(120000, MAX_RECORDING_SECONDS * 4000)
+  // Without an explicit budget, size it for the longest recording option.
+  const timeoutMs = request.timeoutMs ?? transcriptionTimeoutMs(MAX_RECORDING_SECONDS)
   try {
     writeFileSync(wavPath, request.audio, { mode: 0o600 })
     const args = [

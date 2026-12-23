@@ -7,6 +7,15 @@ Installation and setup guidance lives in [`README.md`](README.md).
 
 ### Added
 
+- **Adjustable maximum recording length.** Dictations still stop at two
+  minutes by default, but **Advanced** settings now offer five and ten
+  minutes too. The composer counter shows the elapsed and remaining time,
+  warns as the limit approaches, and stops cleanly at the limit, transcribing
+  what was recorded. The upload bound rose from 12 to 20 MiB (ten minutes of
+  16 kHz mono PCM16 is about 18.3 MiB) and the transcription time budget
+  scales with the recording length, so the longer options are not cut off by
+  the plugin's own ceilings; when a speech model cannot handle a very long
+  recording, the error message names that limit instead of failing generically.
 - **Three-operating-system CI and Homebrew install support.** Typecheck,
   tests, and build now run on Windows, macOS, and Linux for every push,
   pull request, and release tag, and a tag only publishes when all three
