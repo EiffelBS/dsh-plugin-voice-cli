@@ -1025,7 +1025,7 @@ describe('Voice CLI HTTP routes', () => {
       })
       expect(response.status).toBe(200)
       expect(await response.json()).toEqual({ ok: true })
-      expect(saveSettings).toHaveBeenCalledWith({ cliPath: 'D:/audio/audiocpp_cli.exe', backend: 'cpu' })
+      expect(saveSettings).toHaveBeenCalledWith({ cliPath: process.platform === 'win32' ? 'D:\\audio\\audiocpp_cli.exe' : 'D:/audio/audiocpp_cli.exe', backend: 'cpu' })
       expect((service as unknown as { refresh: ReturnType<typeof vi.fn> }).refresh).toHaveBeenCalled()
 
       const invalid = await fetch(`${api.base}/api/voice-cli/config`, {

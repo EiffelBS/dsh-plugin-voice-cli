@@ -170,8 +170,8 @@ describe('configuration', () => {
     }
     const first = readSettings(config)
     expect(first).toEqual({
-      cliPath: 'C:/first/audiocpp_cli.exe',
-      modelsRoot: 'C:/models',
+      cliPath: process.platform === 'win32' ? 'C:\\first\\audiocpp_cli.exe' : 'C:/first/audiocpp_cli.exe',
+      modelsRoot: process.platform === 'win32' ? 'C:\\models' : 'C:/models',
       model: '',
       backend: 'auto',
       language: 'fr',
@@ -183,7 +183,7 @@ describe('configuration', () => {
     })
     state.cliPath = 'C:/second/audiocpp_cli.exe'
     state.language = 'auto'
-    expect(readSettings(config).cliPath).toBe('C:/second/audiocpp_cli.exe')
+    expect(readSettings(config).cliPath).toBe(process.platform === 'win32' ? 'C:\\second\\audiocpp_cli.exe' : 'C:/second/audiocpp_cli.exe')
     expect(readSettings(config).language).toBe('auto')
   })
 
@@ -236,7 +236,7 @@ describe('configuration', () => {
 
   it('accepts and normalizes known settings patches', () => {
     const result = parseSettingsPatch({ cliPath: '  D:/audio/audiocpp_cli.exe ', backend: 'auto', language: 'fr-FR', model: '' })
-    expect(result).toEqual({ ok: true, patch: { cliPath: 'D:/audio/audiocpp_cli.exe', backend: 'auto', language: 'fr-FR', model: '' } })
+    expect(result).toEqual({ ok: true, patch: { cliPath: process.platform === 'win32' ? 'D:\\audio\\audiocpp_cli.exe' : 'D:/audio/audiocpp_cli.exe', backend: 'auto', language: 'fr-FR', model: '' } })
     expect(parseSettingsPatch({ backend: 'CUDA --evil' }).ok).toBe(false)
     expect(parseSettingsPatch({ language: 'fr;cmd' }).ok).toBe(false)
     expect(parseSettingsPatch({ unknown: 'x' }).ok).toBe(false)
