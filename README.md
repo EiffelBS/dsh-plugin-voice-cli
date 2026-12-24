@@ -61,7 +61,7 @@ brew install audio-cpp
 
 - DeepSeek Harness with the Web GUI. Developed and tested against DSH `0.3.0-rc.4`.
 - An installed audio.cpp release with `audiocpp_cli` (tested with audio.cpp `0.9.7`; see [Install audio.cpp first](#install-audiocpp-first)), its `model_specs` folder, and its `tools` folder for downloads.
-- Typecheck, tests, and build run on Windows, macOS, and Linux in CI for every release; the manual on-machine smoke checklist for macOS and Linux (native dialogs, dictation, downloads) is documented in [docs/platform-validation.md](docs/platform-validation.md) and is still to be ticked on real machines.
+- Typecheck, tests, and build run on Windows, macOS, and Linux in CI for every release; the manual on-machine smoke checklist (native dialogs, dictation, downloads) is documented in [docs/platform-validation.md](docs/platform-validation.md); macOS was smoke-tested on a real Mac in December 2026, Linux remains CI-only for now.
 - At least one installed audio.cpp speech-recognition model in GGUF format. Safetensors packages, non-speech-recognition families, and multi-GGUF packages whose spec does not declare how the runtime combines their files are not listed as compatible.
 - For read-aloud only: an installed text-to-speech (TTS) model in GGUF format from a mono-task `tts` family that reads from the text alone (such as Kokoro, Supertonic, Piper, or KittenTTS). Voice-cloning families are not offered as reading voices. Dictation works without one.
 - For in-app downloads only: an audio.cpp release that ships the native `audiocpp_model_manager` program needs nothing else. Releases without it (including the v0.9.9 Windows and Linux archives) need Python 3 and `tools/model_manager_v2.py`, both included in audio.cpp's full releases.

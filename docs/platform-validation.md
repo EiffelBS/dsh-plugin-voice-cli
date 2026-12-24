@@ -3,8 +3,10 @@
 Voice CLI is developed on Windows. Its host code also contains macOS and
 Linux branches — native file dialogs, Homebrew program detection, and
 POSIX executable handling in the test fixtures — which cannot be exercised
-by a Windows workstation. This page records what is automated, what still
-needs a human on a real machine, and what remains unverified until then.
+by a Windows workstation. A first manual smoke run on a real Mac was
+completed on 2026-12-24 (see the status below); Linux is still unverified.
+This page records what is automated, what still needs a human on a real
+machine, and what remains unverified until then.
 
 ## Status
 
@@ -15,11 +17,14 @@ needs a human on a real machine, and what remains unverified until then.
   matrix through `workflow_call` and publishes to npm only when all three
   operating systems pass, so a tag cannot ship a POSIX-only regression
   that Windows would never notice.
-- **Manual smoke on macOS and Linux: not done yet.** No real macOS or
-  Linux machine was available when the POSIX branches and the Homebrew
-  layout support were written. The checklists below are the acceptance
-  test for those platforms; until a human ticks them on real hardware,
-  the items under [Remaining risks](#remaining-risks) stay open.
+- **Manual smoke on macOS: done at the overall level (2026-12-24).** The
+  maintainer ran Voice CLI on a real Mac and reported that it works well.
+  The individual checklist items below were not separately recorded for
+  that run, so they stay unticked: dialog behaviour, the Homebrew layout,
+  and per-install-method downloads should still be confirmed item by item
+  when convenient. **Manual smoke on Linux: not done yet**, and the
+  maintainer does not use Linux, so that remains CI-only until someone
+  with a Linux desktop runs it.
 
 The CI runners have no desktop, no display server for the native dialogs,
 and no microphone. They prove that the code compiles, that the POSIX
@@ -139,6 +144,7 @@ the run. One row per machine and install method.
 
 | Date | Tester | OS and version | Arch | DSH | audio.cpp | Install | Dialogs | Download | Dictation | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-24 | Maintainer | macOS (version not recorded) | not recorded | current (not recorded) | not recorded | not recorded | not recorded item by item | not recorded item by item | ok (overall report: "works well on Mac") | First real-Mac smoke run; see Status above |
 | | | | | | | brew / archive | macOS native, Linux zenity/kdialog, fallback | native / Python / none | ok / failed | |
 
 ## Remaining risks (until the checklists are ticked)
