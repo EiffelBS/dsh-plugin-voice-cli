@@ -24,6 +24,7 @@ export interface Config {
     ttsVoice?: ConfigValue<string>;
     ttsLanguage?: ConfigValue<string>;
     autoReadAfterInsert?: ConfigValue<string>;
+    autoReadAssistantReplies?: ConfigValue<string>;
     readAloudScope?: ConfigValue<string>;
 }
 export declare const DEFAULT_SETTINGS: VoiceCliSettings;
@@ -45,6 +46,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     ttsVoice: z<string, string, "volatile-defined">;
     ttsLanguage: z<string, string, "volatile-defined">;
     autoReadAfterInsert: z<string, string, "volatile-defined">;
+    autoReadAssistantReplies: z<string, string, "volatile-defined">;
     readAloudScope: z<string, string, "volatile-defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
     cliPath: z<string, string, "volatile-defined">;
@@ -63,6 +65,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     ttsVoice: z<string, string, "volatile-defined">;
     ttsLanguage: z<string, string, "volatile-defined">;
     autoReadAfterInsert: z<string, string, "volatile-defined">;
+    autoReadAssistantReplies: z<string, string, "volatile-defined">;
     readAloudScope: z<string, string, "volatile-defined">;
 }>>, "plain">;
 /** Read every setting fresh from the volatile composition fields. */

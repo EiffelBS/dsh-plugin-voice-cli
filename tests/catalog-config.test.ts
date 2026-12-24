@@ -6,6 +6,7 @@ import { parseSettingsPatch, readSettings, type Config } from '../src/host/confi
 import { VoiceCliError } from '../src/host/errors.ts'
 import { validateWav } from '../src/host/wav.ts'
 import {
+  AUTO_READ_ASSISTANT_REPLIES_OPTIONS,
   AUTO_READ_AFTER_INSERT_OPTIONS,
   DICTATION_MODE_OPTIONS,
   IDLE_UNLOAD_OPTIONS_MS,
@@ -13,6 +14,7 @@ import {
   RECORDING_DURATION_OPTIONS,
   READ_ALOUD_SCOPE_OPTIONS,
   SILENCE_STOP_OPTIONS_SECONDS,
+  normalizeAutoReadAssistantReplies,
   normalizeAutoReadAfterInsert,
   normalizeDictationMode,
   normalizeIdleUnloadMs,
@@ -198,7 +200,7 @@ describe('configuration', () => {
       idleUnloadMs: '600000',
       dictationMode: 'toggle',
       silenceStopSeconds: '0',
-    ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off', readAloudScope: 'both',
+    ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off', autoReadAssistantReplies: 'off', readAloudScope: 'both',
     })
     state.cliPath = 'C:/second/audiocpp_cli.exe'
     state.language = 'auto'
@@ -281,6 +283,22 @@ describe('configuration', () => {
     expect(parseSettingsPatch({ autoReadAfterInsert: 'off' })).toEqual({ ok: true, patch: { autoReadAfterInsert: 'off' } })
     expect(parseSettingsPatch({ autoReadAfterInsert: 'yes' }).ok).toBe(false)
     expect(parseSettingsPatch({ autoReadAfterInsert: '' }).ok).toBe(false)
+  })
+
+  it('keeps automatic assistant-reply reading off unless explicitly enabled', () => {
+    expect(AUTO_READ_ASSISTANT_REPLIES_OPTIONS).toEqual(['off', 'on'])
+    expect(normalizeAutoReadAssistantReplies('on')).toBe('on')
+    expect(normalizeAutoReadAssistantReplies(' on ')).toBe('on')
+    expect(normalizeAutoReadAssistantReplies('off')).toBe('off')
+    expect(normalizeAutoReadAssistantReplies('yes')).toBe('off')
+    expect(normalizeAutoReadAssistantReplies(undefined)).toBe('off')
+    expect(readSettings({ autoReadAssistantReplies: 'on' }).autoReadAssistantReplies).toBe('on')
+    expect(readSettings({ autoReadAssistantReplies: 'banana' }).autoReadAssistantReplies).toBe('off')
+    expect(readSettings({}).autoReadAssistantReplies).toBe('off')
+    expect(parseSettingsPatch({ autoReadAssistantReplies: 'on' })).toEqual({ ok: true, patch: { autoReadAssistantReplies: 'on' } })
+    expect(parseSettingsPatch({ autoReadAssistantReplies: 'off' })).toEqual({ ok: true, patch: { autoReadAssistantReplies: 'off' } })
+    expect(parseSettingsPatch({ autoReadAssistantReplies: 'yes' }).ok).toBe(false)
+    expect(parseSettingsPatch({ autoReadAssistantReplies: '' }).ok).toBe(false)
   })
 
   it('keeps the read-aloud scope at both unless a bounded scope is chosen', () => {

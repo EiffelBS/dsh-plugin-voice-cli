@@ -7,6 +7,7 @@ import {
   RECORDING_DURATION_OPTIONS,
   SETTINGS_KEYS,
   SILENCE_STOP_OPTIONS_SECONDS,
+  normalizeAutoReadAssistantReplies,
   normalizeAutoReadAfterInsert,
   normalizeDictationMode,
   normalizeIdleUnloadMs,
@@ -122,6 +123,7 @@ function normalizeSettings(settings: VoiceCliSettings): VoiceCliSettings {
     ttsVoice: settings.ttsVoice.trim(),
     ttsLanguage: settings.ttsLanguage.trim() || 'auto',
     autoReadAfterInsert: normalizeAutoReadAfterInsert(settings.autoReadAfterInsert),
+    autoReadAssistantReplies: normalizeAutoReadAssistantReplies(settings.autoReadAssistantReplies),
     readAloudScope: normalizeReadAloudScope(settings.readAloudScope),
   }
 }
@@ -542,6 +544,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   // (but kept) instead of looking silently inert.
   const pushToTalk = dictationModeValue === 'push-to-talk'
   const autoReadAfterInsertValue = normalizeAutoReadAfterInsert(draft.autoReadAfterInsert)
+  const autoReadAssistantRepliesValue = normalizeAutoReadAssistantReplies(draft.autoReadAssistantReplies)
   const readAloudScopeValue = normalizeReadAloudScope(draft.readAloudScope)
   const vadDownload = status.vadDownloads[0]
   const vadDownloadRunning = running && vadDownloadRef.current !== '' && (status.download.packageId ?? '') === vadDownloadRef.current
@@ -1187,6 +1190,26 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                 </div>
               </div>
               <div className="vc-field">
+                <label className="vc-fieldLabel" htmlFor={`${baseId}-auto-read-assistant-replies`}>{t('settings.autoReadAssistantRepliesLabel')}</label>
+                <div className="vc-fieldControl">
+                  <select
+                    id={`${baseId}-auto-read-assistant-replies`}
+                    className="vc-select"
+                    value={autoReadAssistantRepliesValue}
+                    onChange={(event) => updateField('autoReadAssistantReplies', event.target.value)}
+                    disabled={lockedForEdit}
+                  >
+                    <option value="off">{t('settings.persistentServerOff')}</option>
+                    <option value="on">{t('settings.persistentServerOn')}</option>
+                  </select>
+                  {autoReadAssistantRepliesValue === 'on' && status.ttsModelId === '' ? (
+                    <p className="vc-help">{t('settings.autoReadAssistantRepliesHelpNoVoice')}</p>
+                  ) : (
+                    <p className="vc-help">{t('settings.autoReadAssistantRepliesHelp')}</p>
+                  )}
+                </div>
+              </div>
+              <div className="vc-field">
                 <label className="vc-fieldLabel" htmlFor={`${baseId}-server-idle-unload`}>{t('settings.idleUnloadLabel')}</label>
                 <div className="vc-fieldControl">
                   <select
@@ -1518,7 +1541,22 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
           )}
 
           {!running && !managerReady && (
-            <p className="vc-help">{t(managerUnavailableKey(status.manager.reason))}</p>
+            <p className="vc-help">
+              {t(managerUnavailableKey(status.manager.reason))}
+              {status.manager.reason === 'python-missing' && (
+                <>
+                  {' '}
+                  <a
+                    className="vc-linkAction"
+                    href="https://www.python.org/downloads/"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {t('settings.downloadPythonLink')}
+                  </a>
+                </>
+              )}
+            </p>
           )}
           {!running && managerReady && status.downloads.length === 0 && (
             <p className="vc-help">{t('settings.downloadNone')}</p>

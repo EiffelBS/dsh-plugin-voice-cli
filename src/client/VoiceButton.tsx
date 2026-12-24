@@ -3,6 +3,17 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import { DEFAULT_RECORDING_SECONDS, MAX_TTS_TEXT_CHARS, normalizeAutoReadAfterInsert, normalizeDictationMode, normalizeReadAloudScope, normalizeSilenceStopSeconds, type ConfigSaveRequest, type DictationMode, type ReadAloudScope, type VoiceCliStatus } from '../protocol.ts'
 import { failureCode, fetchStatus, saveSettings, speakText, transcribeWav } from './api.ts'
+import { AssistantFinalizationObserver } from './AssistantFinalizationObserver.tsx'
+import {
+  createReadingKey,
+  forceClaimAssistantReading,
+  notifyAssistantDictationStarted,
+  releaseAssistantReading,
+  setAssistantDictationBusy,
+  tryClaimAssistantReading,
+  type UseChatLike,
+  type UseSessionLike,
+} from './assistant-auto-read.ts'
 import {
   copyTextToClipboard,
   dispatchEditorUndo,
@@ -38,6 +49,10 @@ export interface VoiceButtonProps {
   sessionId?: string
   inputActions: ComposerInputActions
   useInput?: UseDraftState
+  /** Standard chat-store selector hook; drives the automatic assistant-reply reading. */
+  useChat?: UseChatLike
+  /** Standard session selector hook; its open state gates the finalization observer. */
+  useSession?: UseSessionLike
   locked?: boolean
   onActiveChange?: (active: boolean) => void
   openSettings?: () => boolean
@@ -165,7 +180,18 @@ export function VoiceButton(props: VoiceButtonProps): ReactNode {
 
 function VoiceButtonLive(props: VoiceButtonProps & { useInput: UseDraftState }): ReactNode {
   const liveDraftRevision = props.useInput(state => state.draftRev)
-  return <VoiceButtonView {...props} liveDraftRevision={liveDraftRevision} />
+  // The invisible finalization observer rides beside the composer activity:
+  // it needs the chat/session selector hooks the slot already provides, and
+  // stays absent (automatic reading off) wherever they are not offered.
+  const observer = typeof props.useChat === 'function' && typeof props.useSession === 'function'
+    ? <AssistantFinalizationObserver sessionId={props.sessionId} useChat={props.useChat} useSession={props.useSession} />
+    : null
+  return (
+    <>
+      {observer}
+      <VoiceButtonView {...props} liveDraftRevision={liveDraftRevision} />
+    </>
+  )
 }
 
 function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
@@ -258,6 +284,11 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   const listenGenerationRef = useRef(0)
   const listenAbortRef = useRef<AbortController | undefined>(undefined)
   const stopPlaybackRef = useRef<(() => void) | undefined>(undefined)
+  // This composer's key in the shared automatic-reading voice registry:
+  // composer readings claim it so an automatic assistant reading waits
+  // instead of interrupting, and release it on every terminal path.
+  const listenKeyRef = useRef<string | undefined>(undefined)
+  listenKeyRef.current ??= createReadingKey('composer')
 
   const clearTimers = useCallback((): void => {
     if (timerRef.current !== undefined) {
@@ -276,6 +307,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     listenAbortRef.current = undefined
     stopPlaybackRef.current?.()
     stopPlaybackRef.current = undefined
+    releaseAssistantReading(listenKeyRef.current as string)
     setListenPhase('idle')
   }, [])
 
@@ -419,6 +451,9 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     stopCurrentPlayback()
     stopPlaybackRef.current = undefined
     const run = ++listenGenerationRef.current
+    // A deliberate Listen click takes the shared voice outright; automatic
+    // assistant readings wait behind it instead of interrupting.
+    forceClaimAssistantReading(listenKeyRef.current as string)
     const editor = locateEditor()
     const text = draftTextOf(editor)
     if (text === '') {
@@ -444,10 +479,14 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
       listenAbortRef.current = undefined
       stopPlaybackRef.current = playAudioBlob(blob, {
         onStopped: () => {
-          if (run === listenGenerationRef.current) setListenPhase('idle')
+          if (run === listenGenerationRef.current) {
+            releaseAssistantReading(listenKeyRef.current as string)
+            setListenPhase('idle')
+          }
         },
         onError: () => {
           if (run !== listenGenerationRef.current) return
+          releaseAssistantReading(listenKeyRef.current as string)
           setListenPhase('idle')
           showFeedback({ key: 'listenFailed', tone: 'error', action: 'none' })
         },
@@ -461,6 +500,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     } catch (error) {
       if (run !== listenGenerationRef.current) return
       listenAbortRef.current = undefined
+      releaseAssistantReading(listenKeyRef.current as string)
       setListenPhase('idle')
       if (error instanceof DOMException && error.name === 'AbortError') return
       const code = failureCode(error)
@@ -495,6 +535,13 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
         listenAbortRef.current = undefined
         return
       }
+      // Two automatic readings never interrupt each other: while an
+      // assistant reply is being read the transcript stays unspoken, and
+      // the inserted text is already safely in the draft either way.
+      if (!tryClaimAssistantReading(listenKeyRef.current as string)) {
+        listenAbortRef.current = undefined
+        return
+      }
       stopCurrentPlayback()
       stopPlaybackRef.current = undefined
       setListenPhase('synthesizing')
@@ -503,10 +550,14 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
       listenAbortRef.current = undefined
       stopPlaybackRef.current = playAudioBlob(blob, {
         onStopped: () => {
-          if (run === listenGenerationRef.current) setListenPhase('idle')
+          if (run === listenGenerationRef.current) {
+            releaseAssistantReading(listenKeyRef.current as string)
+            setListenPhase('idle')
+          }
         },
         onError: () => {
           if (run !== listenGenerationRef.current) return
+          releaseAssistantReading(listenKeyRef.current as string)
           setListenPhase('idle')
           setAnnouncement('autoReadFailed')
         },
@@ -520,6 +571,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     } catch (error) {
       if (run !== listenGenerationRef.current) return
       listenAbortRef.current = undefined
+      releaseAssistantReading(listenKeyRef.current as string)
       setListenPhase('idle')
       if (error instanceof DOMException && error.name === 'AbortError') return
       const code = failureCode(error)
@@ -1145,6 +1197,27 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
       resetToIdle()
     }
   }, [sessionId, resetToIdle])
+
+  // Publish capture state to the automatic assistant-reading coordinator:
+  // while this composer is preparing, recording, or transcribing, a
+  // finalized reply waits instead of speaking over the microphone, and the
+  // rising edge stops an automatic reading already playing in this session.
+  const dictationBusy = phase === 'checking' || phase === 'starting'
+    || phase === 'recording' || phase === 'transcribing'
+  const dictationBusyRef = useRef(false)
+  useEffect(() => {
+    const sessionKey = sessionId ?? ''
+    const was = dictationBusyRef.current
+    dictationBusyRef.current = dictationBusy
+    setAssistantDictationBusy(sessionKey, dictationBusy)
+    if (dictationBusy && !was) notifyAssistantDictationStarted(sessionKey)
+  }, [dictationBusy, sessionId])
+  useEffect(() => {
+    const sessionKey = sessionId ?? ''
+    return () => {
+      setAssistantDictationBusy(sessionKey, false)
+    }
+  }, [sessionId])
 
   useEffect(() => {
     if (locked && phase !== 'idle') resetToIdle()

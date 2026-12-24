@@ -233,6 +233,19 @@ export function assistantTextForAction(anchor: HTMLElement | null): string {
 }
 
 /**
+ * The turn number of the rendered turn tail carrying `anchor`, from the
+ * shell's `data-turn-tail` marker. Used to match a finalized-turn hint from
+ * the conversation store to the Listen action rendered for that turn.
+ * Returns null outside a turn tail or when the marker carries no number.
+ */
+export function assistantTurnOf(anchor: Element | null): number | null {
+  const tail = anchor?.closest('[data-turn-tail]')
+  if (tail === null || tail === undefined) return null
+  const turn = Number(tail.getAttribute('data-turn-tail'))
+  return Number.isInteger(turn) && turn >= 0 ? turn : null
+}
+
+/**
  * Sibling subtrees of this turn that precede its tail inside the first
  * ancestor holding several turn tails (the timeline column), stopping at
  * the previous turn's tail. These carry the markdown reply body and the

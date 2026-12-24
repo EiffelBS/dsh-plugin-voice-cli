@@ -1,6 +1,7 @@
 /** Plugin configuration schema and in-place readers for volatile fields. */
 import z from '@deepseek-ai/schemastery'
 import {
+  AUTO_READ_ASSISTANT_REPLIES_OPTIONS,
   AUTO_READ_AFTER_INSERT_OPTIONS,
   DICTATION_MODE_OPTIONS,
   IDLE_UNLOAD_OPTIONS_MS,
@@ -8,6 +9,7 @@ import {
   READ_ALOUD_SCOPE_OPTIONS,
   RECORDING_DURATION_OPTIONS,
   SILENCE_STOP_OPTIONS_SECONDS,
+  normalizeAutoReadAssistantReplies,
   normalizeAutoReadAfterInsert,
   normalizeDictationMode,
   normalizeIdleUnloadMs,
@@ -44,6 +46,7 @@ export interface Config {
   ttsVoice?: ConfigValue<string>
   ttsLanguage?: ConfigValue<string>
   autoReadAfterInsert?: ConfigValue<string>
+  autoReadAssistantReplies?: ConfigValue<string>
   readAloudScope?: ConfigValue<string>
 }
 
@@ -64,6 +67,7 @@ export const DEFAULT_SETTINGS: VoiceCliSettings = {
   ttsVoice: '',
   ttsLanguage: 'auto',
   autoReadAfterInsert: 'off',
+  autoReadAssistantReplies: 'off',
   readAloudScope: 'both',
 }
 
@@ -79,6 +83,8 @@ const DICTATION_MODE_VALUES: ReadonlySet<string> = new Set(DICTATION_MODE_OPTION
 const SILENCE_STOP_VALUES: ReadonlySet<string> = new Set(SILENCE_STOP_OPTIONS_SECONDS.map(String))
 /** Canonical string values accepted for the automatic read-after-insert setting. */
 const AUTO_READ_AFTER_INSERT_VALUES: ReadonlySet<string> = new Set(AUTO_READ_AFTER_INSERT_OPTIONS)
+/** Canonical string values accepted for the automatic assistant-reply reading setting. */
+const AUTO_READ_ASSISTANT_REPLIES_VALUES: ReadonlySet<string> = new Set(AUTO_READ_ASSISTANT_REPLIES_OPTIONS)
 /** Canonical string values accepted for the read-aloud scope setting. */
 const READ_ALOUD_SCOPE_VALUES: ReadonlySet<string> = new Set(READ_ALOUD_SCOPE_OPTIONS)
 
@@ -116,6 +122,8 @@ export const Config = z.object({
     .description('Reading language code for read-aloud, or auto (default) to let the selected voice/model decide. A code the selected model does not declare is ignored.'),
   autoReadAfterInsert: z.string().default('off').volatile()
     .description('Automatic read-aloud of the inserted transcript: off (default) or on. When on and a reading voice is installed, the browser half reads back only the text that was just inserted, in the background after a successful insertion; a missing voice or a synthesis failure never affects dictation. Only the exact value "on" enables it.'),
+  autoReadAssistantReplies: z.string().default('off').volatile()
+    .description('Automatic read-aloud of finalized assistant replies: off (default) or on. When on, the read-aloud scope includes assistant replies, and a reading voice is installed, the browser half reads a reply aloud as soon as its turn finishes while the conversation is open — final reply text only, never history reached by scrolling, never while dictating or while another reading plays. Only the exact value "on" enables it.'),
   readAloudScope: z.string().default('both').volatile()
     .description('Which texts read-aloud may read: both (default, composer draft Listen buttons, automatic read-after-insert, and per-message Listen actions on assistant replies), draft (composer surfaces only), or assistant (per-message actions only). Values outside this set fall back to both.'),
 })
@@ -176,6 +184,9 @@ export function readSettings(config?: Config): VoiceCliSettings {
     autoReadAfterInsert: normalizeAutoReadAfterInsert(
       readField(config?.autoReadAfterInsert, DEFAULT_SETTINGS.autoReadAfterInsert),
     ),
+    autoReadAssistantReplies: normalizeAutoReadAssistantReplies(
+      readField(config?.autoReadAssistantReplies, DEFAULT_SETTINGS.autoReadAssistantReplies),
+    ),
     readAloudScope: normalizeReadAloudScope(
       readField(config?.readAloudScope, DEFAULT_SETTINGS.readAloudScope),
     ),
@@ -205,6 +216,7 @@ export function parseSettingsPatch(input: unknown): { ok: true; patch: ConfigSav
     if (key === 'dictationMode' && !DICTATION_MODE_VALUES.has(value)) return { ok: false }
     if (key === 'silenceStopSeconds' && !SILENCE_STOP_VALUES.has(value)) return { ok: false }
     if (key === 'autoReadAfterInsert' && !AUTO_READ_AFTER_INSERT_VALUES.has(value)) return { ok: false }
+    if (key === 'autoReadAssistantReplies' && !AUTO_READ_ASSISTANT_REPLIES_VALUES.has(value)) return { ok: false }
     if (key === 'readAloudScope' && !READ_ALOUD_SCOPE_VALUES.has(value)) return { ok: false }
     ;(patch as Record<string, string>)[key] = value
   }

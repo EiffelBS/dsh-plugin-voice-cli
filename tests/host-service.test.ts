@@ -154,7 +154,7 @@ function baseSettings(fixture: ReturnType<typeof makeFixture>): VoiceCliSettings
     idleUnloadMs: '0',
     dictationMode: 'toggle',
     silenceStopSeconds: '0',
-  ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off', readAloudScope: 'both',
+  ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off', autoReadAssistantReplies: 'off', readAloudScope: 'both',
   }
 }
 

@@ -7,6 +7,17 @@ Installation and setup guidance lives in [`README.md`](README.md).
 
 ### Added
 
+- **Optional automatic reading of assistant replies.** Under **Advanced**,
+  **Read assistant replies aloud automatically** (off by default) reads
+  each reply aloud as soon as it finishes while you are on the page — no
+  click, final reply text only, never the thinking or tool calls above
+  it. Replies already in the conversation and older replies reached by
+  scrolling are never read; reloading the page never reads anything
+  either. The reading needs the read-aloud scope to include assistant
+  replies and an installed reading voice, never speaks while you are
+  dictating or while another reading is playing (a new dictation stops
+  it), and stays completely silent when it cannot read. The copyable
+  diagnostic reports the choice.
 - **Read-aloud scope.** Under the reading voice settings, **Read-aloud
   scope** chooses what the local Listen buttons may read: **Both** (the
   default — composer Listen buttons, automatic read-after-insert, and the

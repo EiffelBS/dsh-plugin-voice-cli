@@ -28,6 +28,11 @@ vi.mock('../src/client/player.ts', () => ({
 
 import { ListenMessageButton } from '../src/client/ListenMessageButton.tsx'
 import { assistantTextForAction, draftTextOf } from '../src/client/controls.ts'
+import {
+  emitAssistantFinalized,
+  resetAssistantAutoReadState,
+  setAssistantDictationBusy,
+} from '../src/client/assistant-auto-read.ts'
 
 const t: Translate = (key, params) => {
   let value: string = (en as Record<string, string>)[key] ?? key
@@ -43,7 +48,7 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     settings: {
       cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: '', model: '', backend: 'auto', language: 'fr',
       pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0',
-      dictationMode: 'toggle', silenceStopSeconds: '0', ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off', readAloudScope: 'both',
+      dictationMode: 'toggle', silenceStopSeconds: '0', ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off', autoReadAssistantReplies: 'off', readAloudScope: 'both',
     },
     editable: true,
     maxDurationSeconds: 120,
@@ -75,7 +80,7 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
 }
 
 /** A turn container shaped like the chat: assistant prose, then the turn tail carrying the action. */
-function renderMessageButton(): { host: HTMLElement; openSettings: ReturnType<typeof vi.fn> } {
+function renderMessageButton(sessionId?: string): { host: HTMLElement; openSettings: ReturnType<typeof vi.fn> } {
   const host = document.createElement('div')
   const turn = document.createElement('div')
   const process = document.createElement('div')
@@ -106,11 +111,12 @@ function renderMessageButton(): { host: HTMLElement; openSettings: ReturnType<ty
   const mount = document.createElement('div')
   tail.append(mount)
   const openSettings = vi.fn(() => true)
-  render(<ListenMessageButton t={t} messageId="msg-1" openSettings={openSettings} />, { container: mount })
+  render(<ListenMessageButton t={t} messageId="msg-1" sessionId={sessionId} openSettings={openSettings} />, { container: mount })
   return { host, openSettings }
 }
 
 beforeEach(() => {
+  resetAssistantAutoReadState()
   apiMocks.fetchStatus.mockReset().mockResolvedValue(status())
   apiMocks.speakText.mockReset().mockResolvedValue(new Blob([new Uint8Array(44)], { type: 'audio/wav' }))
   playerMocks.playAudioBlob.mockReset().mockImplementation(() => {
@@ -261,5 +267,84 @@ describe('ListenMessageButton', () => {
     // Let the mount fetch settle into its scope decision.
     await waitFor(() => expect(screen.queryByRole('button', { name: en.listenMessage })).toBeNull())
     expect(apiMocks.speakText).not.toHaveBeenCalled()
+  })
+
+  it('reads a reply aloud on its own when the turn just finalized and the setting is on', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({
+      settings: { ...status().settings, autoReadAssistantReplies: 'on' },
+      ttsModelId: 'kokoro_82m_q8_0',
+    }))
+    renderMessageButton('session-1')
+    await screen.findByRole('button', { name: en.listenMessage })
+    emitAssistantFinalized('session-1', 3)
+    await waitFor(() => expect(apiMocks.speakText).toHaveBeenCalledWith('Bonjour le monde', expect.any(AbortSignal)))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stopListening })).toBeTruthy())
+  })
+
+  it('honors a finalization emitted just before the action mounted, but not a stale one', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({
+      settings: { ...status().settings, autoReadAssistantReplies: 'on' },
+      ttsModelId: 'kokoro_82m_q8_0',
+    }))
+    emitAssistantFinalized('session-1', 3, Date.now() - 31_000)
+    renderMessageButton('session-1')
+    await screen.findByRole('button', { name: en.listenMessage })
+    // Give the mount attempt its chance; a stale hint must stay silent.
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(apiMocks.speakText).not.toHaveBeenCalled()
+  })
+
+  it('stays silent by default, without a session, and while the scope is draft-only', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({ ttsModelId: 'kokoro_82m_q8_0' }))
+    renderMessageButton('session-1')
+    await screen.findByRole('button', { name: en.listenMessage })
+    emitAssistantFinalized('session-1', 3)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(apiMocks.speakText).not.toHaveBeenCalled()
+  })
+
+  it('waits out a dictation instead of speaking over the microphone', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({
+      settings: { ...status().settings, autoReadAssistantReplies: 'on' },
+      ttsModelId: 'kokoro_82m_q8_0',
+    }))
+    renderMessageButton('session-1')
+    await screen.findByRole('button', { name: en.listenMessage })
+    setAssistantDictationBusy('session-1', true)
+    emitAssistantFinalized('session-1', 3)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(apiMocks.speakText).not.toHaveBeenCalled()
+    setAssistantDictationBusy('session-1', false)
+    await waitFor(() => expect(apiMocks.speakText).toHaveBeenCalledWith('Bonjour le monde', expect.any(AbortSignal)))
+  })
+
+  it('stays silent without a reading voice and shows no notice when synthesis fails', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({
+      settings: { ...status().settings, autoReadAssistantReplies: 'on' },
+      ttsModelId: 'kokoro_82m_q8_0',
+    }))
+    apiMocks.speakText.mockRejectedValue(new Error('synthesis exploded'))
+    renderMessageButton('session-1')
+    await screen.findByRole('button', { name: en.listenMessage })
+    emitAssistantFinalized('session-1', 3)
+    await waitFor(() => expect(apiMocks.speakText).toHaveBeenCalled())
+    await waitFor(() => expect(screen.getByRole('button', { name: en.listenMessage })).toBeTruthy())
+    expect(screen.queryByText(en.listenFailed)).toBeNull()
+    expect(screen.queryByText(en.listenNoModel)).toBeNull()
+  })
+
+  it('reads only once when a click already superseded the automatic hint', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({
+      settings: { ...status().settings, autoReadAssistantReplies: 'on' },
+      ttsModelId: 'kokoro_82m_q8_0',
+    }))
+    setAssistantDictationBusy('session-1', true)
+    emitAssistantFinalized('session-1', 3)
+    renderMessageButton('session-1')
+    fireEvent.click(await screen.findByRole('button', { name: en.listenMessage }))
+    await waitFor(() => expect(apiMocks.speakText).toHaveBeenCalledTimes(1))
+    setAssistantDictationBusy('session-1', false)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(apiMocks.speakText).toHaveBeenCalledTimes(1)
   })
 })

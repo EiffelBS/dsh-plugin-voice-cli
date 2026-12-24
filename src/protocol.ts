@@ -56,6 +56,7 @@ export const SETTINGS_KEYS = [
   'ttsVoice',
   'ttsLanguage',
   'autoReadAfterInsert',
+  'autoReadAssistantReplies',
   'readAloudScope',
 ] as const
 
@@ -132,6 +133,16 @@ export interface VoiceCliSettings {
    * historical insertion-only behaviour.
    */
   autoReadAfterInsert: string
+  /**
+   * Automatic read-aloud of a freshly finalized assistant reply, stored as
+   * 'off' (default) or 'on'. Only the exact opt-in value 'on' enables it,
+   * and the browser half additionally requires the read-aloud scope to
+   * include assistant replies plus an installed reading voice before it
+   * speaks. A reply finalized before the page opened, or reached only by
+   * scrolling back through history, is never read: only a reply whose turn
+   * closes while the conversation is open.
+   */
+  autoReadAssistantReplies: string
   /**
    * Which texts read-aloud may read, stored as 'both' (the default), 'draft',
    * or 'assistant'. 'draft' keeps the composer Listen button and the
@@ -242,6 +253,20 @@ export type AutoReadAfterInsertMode = (typeof AUTO_READ_AFTER_INSERT_OPTIONS)[nu
  * stored string can never start speaking a transcript by surprise.
  */
 export function normalizeAutoReadAfterInsert(value: unknown): AutoReadAfterInsertMode {
+  return typeof value === 'string' && value.trim() === 'on' ? 'on' : 'off'
+}
+
+/** Canonical values accepted for the automatic assistant-reply reading setting. */
+export const AUTO_READ_ASSISTANT_REPLIES_OPTIONS = ['off', 'on'] as const
+export type AutoReadAssistantRepliesMode = (typeof AUTO_READ_ASSISTANT_REPLIES_OPTIONS)[number]
+
+/**
+ * Resolve a stored automatic assistant-reply reading setting. Only the exact
+ * opt-in value 'on' enables the automatic reading; anything else (including
+ * a missing value) keeps replies silent until Listen is clicked, so an
+ * unknown stored string can never start speaking a reply by surprise.
+ */
+export function normalizeAutoReadAssistantReplies(value: unknown): AutoReadAssistantRepliesMode {
   return typeof value === 'string' && value.trim() === 'on' ? 'on' : 'off'
 }
 

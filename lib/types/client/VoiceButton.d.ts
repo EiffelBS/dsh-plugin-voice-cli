@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { type UseChatLike, type UseSessionLike } from './assistant-auto-read.ts';
 export type Translate = (key: string, params?: Record<string, string | number>) => string;
 export interface ComposerInputActions {
     /** Capture the current draft cursor and revision for a later insertText call. */
@@ -14,6 +15,10 @@ export interface VoiceButtonProps {
     sessionId?: string;
     inputActions: ComposerInputActions;
     useInput?: UseDraftState;
+    /** Standard chat-store selector hook; drives the automatic assistant-reply reading. */
+    useChat?: UseChatLike;
+    /** Standard session selector hook; its open state gates the finalization observer. */
+    useSession?: UseSessionLike;
     locked?: boolean;
     onActiveChange?: (active: boolean) => void;
     openSettings?: () => boolean;

@@ -65,7 +65,7 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     settings: {
       cliPath: 'E:/tools/audio/audiocpp_cli.exe', modelsRoot: 'E:/models', model: '', backend: 'auto', language: 'fr',
       pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle', silenceStopSeconds: '0',
-    ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off', readAloudScope: 'both',
+    ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off', autoReadAssistantReplies: 'off', readAloudScope: 'both',
     },
     editable: true,
     maxDurationSeconds: 120,
@@ -521,6 +521,28 @@ describe('SettingsPage', () => {
     await screen.findByText(en['settings.ready'])
     expect(screen.getByText(en['settings.autoReadAfterInsertHelp'])).toBeTruthy()
     expect(screen.queryByText(en['settings.autoReadAfterInsertHelpNoVoice'])).toBeNull()
+  })
+
+  it('saves the advanced automatic assistant-reply reading choice, off by default', async () => {
+    const saved = status({
+      settings: { ...status().settings, autoReadAssistantReplies: 'on' },
+    })
+    apiMocks.fetchStatus.mockReset().mockResolvedValueOnce(status()).mockResolvedValueOnce(saved)
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    const select = screen.getByLabelText(en['settings.autoReadAssistantRepliesLabel']) as HTMLSelectElement
+    expect(select.value).toBe('off')
+    expect([...select.options].map(option => option.value)).toEqual(['off', 'on'])
+    expect(screen.getByText(en['settings.autoReadAssistantRepliesHelp'])).toBeTruthy()
+    fireEvent.change(select, { target: { value: 'on' } })
+    // No reading voice is installed in this fixture, so the choice says
+    // plainly that nothing will be read aloud yet.
+    expect(screen.getByText(en['settings.autoReadAssistantRepliesHelpNoVoice'])).toBeTruthy()
+    const save = screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    fireEvent.click(save)
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ autoReadAssistantReplies: 'on' }))
+    await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
   })
 
   it('offers the speech-detection download while the silence stop is on without a model', async () => {
