@@ -203,6 +203,35 @@ describe('ListenMessageButton', () => {
     expect(assistantTextForAction(anchor)).toBe('Salut ! Ça va super, merci — et toi, comment ça va de ton côté ?')
   })
 
+  it('reads the reply flow item before the tail inside a multi-turn column', () => {
+    const host = document.createElement('div')
+    const column = document.createElement('div')
+    const previousTail = document.createElement('div')
+    previousTail.setAttribute('data-turn-tail', '5')
+    const previousReply = document.createElement('p')
+    previousReply.textContent = 'Réponse précédente à ne pas lire'
+    previousTail.append(previousReply)
+    const process = document.createElement('button')
+    process.setAttribute('data-turn-process', '6')
+    process.textContent = 'Terminé en 7s'
+    const markdown = document.createElement('div')
+    markdown.innerHTML = '<p>Salut ! 👋 Ça va ?</p><ul><li><strong>Coder</strong> : lire et écrire des fichiers.</li><li>Explorer le projet.</li></ul>'
+    const tail = document.createElement('div')
+    tail.setAttribute('data-turn-tail', '6')
+    const actions = document.createElement('div')
+    actions.className = 'x_actions'
+    const usage = document.createElement('span')
+    usage.textContent = 'Utilisation Jeton 18.6K 13:56'
+    const anchor = document.createElement('span')
+    anchor.className = 'vc-listenAction'
+    actions.append(usage, anchor)
+    tail.append(actions)
+    column.append(previousTail, process, markdown, tail)
+    host.append(column)
+    document.body.append(host)
+    expect(assistantTextForAction(anchor)).toBe('Salut ! 👋 Ça va ?\nCoder : lire et écrire des fichiers.\nExplorer le projet.')
+  })
+
   it('explains the missing reading voice and offers the settings', async () => {
     const { openSettings } = renderMessageButton()
     fireEvent.click(await screen.findByRole('button', { name: en.listenMessage }))

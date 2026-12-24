@@ -209,6 +209,15 @@ export function assistantTextForAction(anchor: HTMLElement | null): string {
     if (text !== '') return text
     container = container.parentElement
   }
+  // In the live chat the reply body is a preceding sibling of the tail
+  // inside the multi-turn timeline column: the climb above stops at that
+  // column, so read the sibling region between the previous turn's tail
+  // and this one as its own scope.
+  const siblings = precedingTurnSiblings(tail)
+  if (siblings.length > 0) {
+    const siblingText = proseOfRoots(siblings, anchor)
+    if (siblingText !== '') return siblingText
+  }
   // Bare-text replies (no prose elements) can sit either inside the tail
   // or in the markdown body beside it, while the tail's own action row
   // carries metadata text (usage, clock time) that must never be read.
@@ -216,18 +225,63 @@ export function assistantTextForAction(anchor: HTMLElement | null): string {
     const plainText = plainTextOf(plainRoot, anchor, tail)
     if (plainText !== '') return plainText
   }
+  if (siblings.length > 0) {
+    const plainText = plainTextOfRoots([...siblings, tail], anchor, tail)
+    if (plainText !== '') return plainText
+  }
   return ''
+}
+
+/**
+ * Sibling subtrees of this turn that precede its tail inside the first
+ * ancestor holding several turn tails (the timeline column), stopping at
+ * the previous turn's tail. These carry the markdown reply body and the
+ * process narration in document order.
+ */
+function precedingTurnSiblings(tail: Element): Element[] {
+  let child: Element = tail
+  let parent: Element | null = tail.parentElement
+  while (parent !== null && parent !== tail.ownerDocument.body
+    && parent.querySelectorAll('[data-turn-tail]').length <= 1) {
+    child = parent
+    parent = parent.parentElement
+  }
+  if (parent === null || parent === tail.ownerDocument.body) return []
+  const siblings: Element[] = []
+  let previous: Element | null = child.previousElementSibling
+  while (previous !== null) {
+    if (previous.hasAttribute('data-turn-tail') || previous.querySelector('[data-turn-tail]') !== null) break
+    siblings.unshift(previous)
+    previous = previous.previousElementSibling
+  }
+  return siblings
+}
+
+function proseOfRoots(roots: readonly Element[], exclude: Element): string {
+  const candidates = roots.flatMap(root => [...root.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, blockquote')])
+    .filter(candidate => !exclude.contains(candidate) && !isProcessProse(candidate))
+  const blocks: string[] = []
+  for (const candidate of candidates) {
+    if (candidates.some(other => other !== candidate && other.contains(candidate))) continue
+    const text = (candidate.textContent ?? '').replace(/\s+/g, ' ').trim()
+    if (text !== '') blocks.push(text)
+  }
+  return blocks.join('\n').trim()
 }
 
 /**
  * Plain-text fallback for replies the shell renders without prose block
  * elements (a short greeting can be a bare text node beside the tail):
- * every text node of the turn container that is neither inside a button
- * nor inside a process subtree (thinking/tool calls) nor inside our own
+ * every text node of the given roots that is neither inside a button nor
+ * inside a process subtree (thinking/tool calls) nor inside our own
  * action span nor inside the tail's action row (whose usage/clock
  * metadata is not reply text), joined in document order.
  */
 function plainTextOf(container: Element, anchor: Element, tail: Element): string {
+  return plainTextOfRoots([container], anchor, tail)
+}
+
+function plainTextOfRoots(roots: readonly Element[], anchor: Element, tail: Element): string {
   const pieces: string[] = []
   // Our own action span (it carries a <style> block whose CSS text must
   // never be read) is skipped as a whole subtree.
@@ -252,7 +306,7 @@ function plainTextOf(container: Element, anchor: Element, tail: Element): string
       visit(element)
     }
   }
-  visit(container)
+  for (const root of roots) visit(root)
   return pieces.join(' ').replace(/\s+/g, ' ').trim()
 }
 
@@ -269,9 +323,9 @@ function isProcessProse(candidate: Element): boolean {
   }
   let ancestor: Element | null = candidate
   while (ancestor !== null) {
-    const className = typeof ancestor.className === 'string' ? ancestor.className.toLowerCase() : ''
-    if (className.includes('reasoning') || className.includes('thinking')
-      || className.includes('tool-call') || className.includes('toolcall') || className.includes('_tool')) {
+    const tokens = typeof ancestor.className === 'string' ? ancestor.className.toLowerCase().split(/\s+/) : []
+    if (tokens.some(token => token.includes('reasoning') || token.includes('thinking')
+      || token.includes('toolcall') || token.includes('tool-call'))) {
       return true
     }
     ancestor = ancestor.parentElement
