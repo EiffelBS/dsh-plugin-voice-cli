@@ -29,6 +29,15 @@ Installation and setup guidance lives in [`README.md`](README.md).
   is busy; a failed reading only announces itself discreetly and never
   blocks dictation, and a new dictation or listening elsewhere stops it. The
   copyable diagnostic reports the choice.
+- **Segmented dictation on silence.** With **Stop recording on silence** on,
+  a long dictation no longer waits for the end: each stretch of speech is
+  transcribed and inserted into the draft as you pause — in spoken order,
+  each segment with its own history entry and undo step, and no words lost
+  while a segment transcribes in the background — and the recording stops
+  by itself only after a second pause with no speech in between. A segment
+  that fails to transcribe is retried in its place when the capture ends
+  and reported if it still fails; nothing is dropped silently. Push-to-talk
+  dictation is unchanged.
 
 ## 0.3.0 - 2026-12-24
 

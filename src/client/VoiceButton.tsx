@@ -19,7 +19,7 @@ import { CloseIcon, GearIcon, MicrophoneIcon, SpeakerIcon, StopIcon, UndoIcon } 
 import { readingVoicePatch, speechModelPatch } from './model-selection.ts'
 import { QuickOptionsPanel } from './QuickOptionsPanel.tsx'
 import { playAudioBlob, stopCurrentPlayback } from './player.ts'
-import { RecorderError, VoiceRecorder } from './recorder.ts'
+import { encodeWav, hasApparentSpeech, MIN_SEGMENT_SAMPLES, RecorderError, segmentEndSample, VoiceRecorder } from './recorder.ts'
 import { CLIENT_CSS } from './styles.ts'
 
 export type Translate = (key: string, params?: Record<string, string | number>) => string
@@ -222,6 +222,26 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   const pushToTalkMainKeyRef = useRef<string | undefined>(undefined)
   const pushToTalkReleasedRef = useRef(false)
   const shortcutStartedRef = useRef(false)
+  // Segmented silence-stop run state (toggle mode with the silence stop
+  // on): flushed segments are transcribed and inserted in spoken order
+  // while the recording keeps running. segmentStartSampleRef is the
+  // sample where the next segment begins — segments tile the decoded
+  // recording exactly, so nothing is ever sent twice or skipped. A
+  // segment whose transcription failed blocks the queue (its WAV is
+  // kept for one retry when the capture ends) so later segments can
+  // never overtake it; a segment that transcribed but could not be
+  // inserted (the draft changed) is held in segmentHeldRef, in order,
+  // behind nothing else than the segments before it.
+  const segmentedRef = useRef(false)
+  const segmentStartSampleRef = useRef(0)
+  const segmentQueueRef = useRef<Array<{ speechEndedAtMs: number }>>([])
+  const segmentProcessingRef = useRef(0)
+  const segmentPumpPromiseRef = useRef<Promise<void> | undefined>(undefined)
+  const segmentFinalizingRef = useRef(false)
+  const segmentBlockedRef = useRef<{ wav: Blob | null } | null>(null)
+  const segmentHeldRef = useRef<string[]>([])
+  const segmentInsertedRef = useRef(0)
+  const segmentStartSpanUsedRef = useRef(false)
   // Read-aloud state, kept apart from the dictation phases above: listening
   // never records, and starting a dictation (or any reset) stops it.
   const [listenPhase, setListenPhase] = useState<'idle' | 'synthesizing' | 'playing'>('idle')
@@ -274,9 +294,24 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     shortcutStartedRef.current = false
   }, [])
 
+  /** Forget every piece of segmented-run state (queue, held texts, counters). */
+  const clearSegmentState = useCallback((): void => {
+    segmentedRef.current = false
+    segmentStartSampleRef.current = 0
+    segmentQueueRef.current = []
+    segmentProcessingRef.current = 0
+    segmentPumpPromiseRef.current = undefined
+    segmentFinalizingRef.current = false
+    segmentBlockedRef.current = null
+    segmentHeldRef.current = []
+    segmentInsertedRef.current = 0
+    segmentStartSpanUsedRef.current = false
+  }, [])
+
   const resetToIdle = useCallback((): void => {
     cancelActive()
     clearPushToTalk()
+    clearSegmentState()
     pendingRef.current = undefined
     spanRef.current = undefined
     setPending(undefined)
@@ -287,11 +322,12 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     setOptionsOpen(false)
     setConfirmClear(false)
     setPhase('idle')
-  }, [cancelActive, clearPushToTalk])
+  }, [cancelActive, clearPushToTalk, clearSegmentState])
 
   const showFeedback = useCallback((next: Feedback): void => {
     cancelActive()
     clearPushToTalk()
+    clearSegmentState()
     quickGenerationRef.current += 1
     setOptionsOpen(false)
     setConfirmClear(false)
@@ -300,7 +336,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     setElapsed(0)
     setFeedback(next)
     setPhase('feedback')
-  }, [cancelActive, clearPushToTalk])
+  }, [cancelActive, clearPushToTalk, clearSegmentState])
 
   const captureSpan = useCallback((): unknown => {
     try {
@@ -482,6 +518,40 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     }
   }, [])
 
+  /**
+   * Insert one flushed segment at the freshest draft span (or at the
+   * span captured when dictation started, for the very first segment).
+   * Success refreshes the per-segment undo offer exactly like a whole
+   * dictation insertion; the caller decides what a conflict means (hold
+   * the text behind earlier held segments, never insert out of order).
+   * The automatic reading is deliberately not started here: while the
+   * microphone is live, played-back audio could be captured again — the
+   * final drain reads back its last inserted segment once, after the
+   * capture has stopped.
+   */
+  const insertSegmentText = useCallback((text: string, startSpan: unknown): boolean => {
+    const editor = locateEditor()
+    focusDraftEditor(editor)
+    const span = startSpan !== undefined ? startSpan : resolveInsertionSpan(captureSpan(), editor)
+    if (!inputActions.insertText(text, span)) return false
+    const nextRevision = captureRevision()
+    focusDraftEditor(editor)
+    segmentInsertedRef.current += 1
+    rememberUndo(text, nextRevision)
+    return true
+  }, [captureRevision, captureSpan, inputActions, locateEditor, rememberUndo, resolveInsertionSpan])
+
+  /** Transcribe one segment WAV through the cancellable shared abort slot. */
+  const transcribeSegmentWav = useCallback(async (wav: Blob): Promise<string> => {
+    const abort = new AbortController()
+    abortRef.current = abort
+    try {
+      return await transcribeWav(wav, abort.signal)
+    } finally {
+      if (abortRef.current === abort) abortRef.current = undefined
+    }
+  }, [])
+
   const finishDictation = useCallback(async (expectedRun?: number): Promise<void> => {
     const run = expectedRun ?? generation.current
     if (run !== generation.current) return
@@ -562,9 +632,239 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     }
   }, [captureRevision, clearPushToTalk, clearTimers, inputActions, locateEditor, readInsertedTranscript, rememberUndo, showFeedback])
 
+  /**
+   * The segment line: transcribe and insert flushed segments in spoken
+   * order while the recording keeps running. Each job decodes a snapshot
+   * of everything captured so far and slices its segment out by sample
+   * boundaries, so nothing spoken during a background transcription is
+   * ever lost. A transcription failure blocks the line (the segment WAV
+   * is retained for the final drain's retry) so later segments never
+   * overtake it; an insertion conflict holds the text, in order, behind
+   * segmentHeldRef until the capture ends and the Insert offer shows.
+   */
+  const pumpSegments = useCallback((run: number): void => {
+    if (segmentProcessingRef.current !== 0) return
+    segmentProcessingRef.current = run
+    segmentPumpPromiseRef.current = (async (): Promise<void> => {
+      try {
+        while (run === generation.current) {
+          if (segmentFinalizingRef.current || segmentBlockedRef.current !== null) break
+          const job = segmentQueueRef.current.shift()
+          if (job === undefined) break
+          const recorder = recorderRef.current
+          if (recorder === undefined) {
+            segmentQueueRef.current.unshift(job)
+            break
+          }
+          let samples: Float32Array
+          try {
+            samples = await recorder.snapshotSamples(maxDurationRef.current)
+          } catch {
+            if (run !== generation.current) break
+            // Keep the boundary queued and block the line: the final
+            // drain slices it out of the stopped recording instead.
+            segmentQueueRef.current.unshift(job)
+            segmentBlockedRef.current = { wav: null }
+            break
+          }
+          if (run !== generation.current) break
+          const fromSample = segmentStartSampleRef.current
+          const toSample = segmentEndSample(job.speechEndedAtMs, recorder.startedAtMs ?? 0, samples.length, fromSample)
+          segmentStartSampleRef.current = toSample
+          if (toSample - fromSample < MIN_SEGMENT_SAMPLES) continue
+          const wav = new Blob([encodeWav(samples.slice(fromSample, toSample))], { type: 'audio/wav' })
+          let raw: string
+          try {
+            raw = await transcribeSegmentWav(wav)
+          } catch (error) {
+            if (run !== generation.current) break
+            if (error instanceof DOMException && error.name === 'AbortError') break
+            if (failureCode(error) === 'cancelled') break
+            segmentBlockedRef.current = { wav }
+            break
+          }
+          if (run !== generation.current) break
+          const trimmed = raw.trim()
+          if (trimmed === '') continue
+          setHistoryEntries(addToHistory(trimmed))
+          if (segmentHeldRef.current.length > 0) {
+            segmentHeldRef.current.push(trimmed)
+            continue
+          }
+          const useStartSpan = !segmentStartSpanUsedRef.current && segmentInsertedRef.current === 0
+          if (useStartSpan) segmentStartSpanUsedRef.current = true
+          if (!insertSegmentText(trimmed, useStartSpan ? spanRef.current : undefined)) {
+            segmentHeldRef.current.push(trimmed)
+          }
+        }
+      } finally {
+        if (segmentProcessingRef.current === run) segmentProcessingRef.current = 0
+      }
+    })()
+  }, [insertSegmentText, transcribeSegmentWav])
+
+  /**
+   * End a segmented dictation: stop the capture, retry a blocked segment
+   * in its spoken place, drain queued flushes and (unless the silence
+   * stop ended the run) the tail since the last boundary, then conclude
+   * exactly like a whole dictation — inserted segments stand with their
+   * own history entries and undo steps, held texts get the Insert offer,
+   * and a persistent transcription failure is reported, never silent.
+   */
+  const finalizeSegmentedDictation = useCallback(async (reason: 'manual' | 'max' | 'empty-stop', expectedRun?: number): Promise<void> => {
+    const run = expectedRun ?? generation.current
+    if (run !== generation.current || segmentFinalizingRef.current) return
+    if (!segmentedRef.current) {
+      await finishDictation(run)
+      return
+    }
+    const recorder = recorderRef.current
+    if (recorder === undefined) return
+    segmentFinalizingRef.current = true
+    // Let the segment line finish the job it is on — that segment heads
+    // the order — then drain everything behind it from the stopped
+    // recording, so no segment is ever transcribed twice.
+    await segmentPumpPromiseRef.current?.catch(() => undefined)
+    if (run !== generation.current) return
+    clearTimers()
+    setPhase('transcribing')
+    let samples: Float32Array
+    try {
+      samples = await recorder.stopSamples(maxDurationRef.current)
+    } catch (error) {
+      if (run !== generation.current) return
+      recorderRef.current = undefined
+      if (error instanceof RecorderError && error.kind === 'cancelled') {
+        clearPushToTalk()
+        return
+      }
+      if (error instanceof RecorderError && error.kind === 'empty'
+        && (segmentInsertedRef.current > 0 || segmentHeldRef.current.length > 0)) {
+        // Segments already inserted stand; held texts keep their offer.
+        const held = [...segmentHeldRef.current]
+        generation.current += 1
+        spanRef.current = undefined
+        clearPushToTalk()
+        clearSegmentState()
+        if (held.length > 0) {
+          const text = held.join(' ')
+          pendingRef.current = text
+          setPending(text)
+          setFeedback({ key: 'conflict', tone: 'info', action: 'insert' })
+          setPhase('feedback')
+        } else {
+          setFeedback(null)
+          setPhase('idle')
+        }
+        return
+      }
+      showFeedback(error instanceof RecorderError && error.kind === 'empty'
+        ? { key: 'captureFailed', tone: 'error', action: 'retry' }
+        : recorderFeedback(error))
+      return
+    }
+    recorderRef.current = undefined
+    if (run !== generation.current) return
+    const startedAtMs = recorder.startedAtMs ?? 0
+    const totalSamples = samples.length
+    let failure: Feedback | null = null
+    let lastInsertedText: string | undefined
+    const drainSegment = async (wav: Blob): Promise<void> => {
+      let raw: string
+      try {
+        raw = await transcribeSegmentWav(wav)
+      } catch (error) {
+        if (run !== generation.current) return
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        const code = failureCode(error)
+        if (code === 'cancelled') return
+        failure ??= transcriptionFeedback(code, {
+          minutes: Math.round(maxDurationRef.current / 60),
+          longAudio: wav.size > 44 + DEFAULT_RECORDING_SECONDS * 32000,
+        })
+        return
+      }
+      if (run !== generation.current) return
+      const trimmed = raw.trim()
+      if (trimmed === '') return
+      setHistoryEntries(addToHistory(trimmed))
+      if (failure !== null || segmentHeldRef.current.length > 0) {
+        segmentHeldRef.current.push(trimmed)
+        return
+      }
+      const useStartSpan = !segmentStartSpanUsedRef.current && segmentInsertedRef.current === 0
+      if (useStartSpan) segmentStartSpanUsedRef.current = true
+      if (insertSegmentText(trimmed, useStartSpan ? spanRef.current : undefined)) {
+        lastInsertedText = trimmed
+      } else {
+        segmentHeldRef.current.push(trimmed)
+      }
+    }
+    // The blocked segment first, retried in its spoken place.
+    const blocked = segmentBlockedRef.current
+    segmentBlockedRef.current = null
+    if (blocked?.wav != null) await drainSegment(blocked.wav)
+    if (run !== generation.current) return
+    // Flushes queued behind it, sliced from the stopped recording.
+    for (;;) {
+      const job = segmentQueueRef.current.shift()
+      if (job === undefined) break
+      const fromSample = segmentStartSampleRef.current
+      const toSample = segmentEndSample(job.speechEndedAtMs, startedAtMs, totalSamples, fromSample)
+      segmentStartSampleRef.current = toSample
+      if (toSample - fromSample >= MIN_SEGMENT_SAMPLES) {
+        await drainSegment(new Blob([encodeWav(samples.slice(fromSample, toSample))], { type: 'audio/wav' }))
+      }
+      if (run !== generation.current) return
+    }
+    // The tail since the last flushed boundary. After a second silent
+    // expiry it is dropped — unless speech actually resumed while the
+    // last segments were in flight, which the samples themselves prove.
+    const tail = samples.slice(segmentStartSampleRef.current)
+    if (tail.length >= MIN_SEGMENT_SAMPLES
+      && (reason !== 'empty-stop' || hasApparentSpeech(tail))) {
+      await drainSegment(new Blob([encodeWav(tail)], { type: 'audio/wav' }))
+    }
+    if (run !== generation.current) return
+    const held = [...segmentHeldRef.current]
+    const insertedCount = segmentInsertedRef.current
+    const lastText = lastInsertedText
+    generation.current += 1
+    spanRef.current = undefined
+    clearPushToTalk()
+    clearSegmentState()
+    if (failure !== null) {
+      // Transcribed segments are safe in the history; the failure is
+      // reported instead of silently dropping what was held behind it.
+      showFeedback(failure)
+      return
+    }
+    if (held.length > 0) {
+      const text = held.join(' ')
+      pendingRef.current = text
+      setPending(text)
+      setFeedback({ key: 'conflict', tone: 'info', action: 'insert' })
+      setPhase('feedback')
+      return
+    }
+    if (insertedCount === 0) {
+      showFeedback(totalSamples < MIN_SEGMENT_SAMPLES
+        ? { key: 'tooShort', tone: 'error', action: 'retry' }
+        : { key: 'empty', tone: 'error', action: 'retry' })
+      return
+    }
+    setAnnouncement('')
+    setFeedback(null)
+    setPhase('idle')
+    // The microphone is stopped now, so reading back the last inserted
+    // segment cannot be captured again.
+    if (lastText !== undefined) void readInsertedTranscript(lastText)
+  }, [clearPushToTalk, clearSegmentState, clearTimers, finishDictation, insertSegmentText, readInsertedTranscript, showFeedback, transcribeSegmentWav])
+
   const beginDictation = useCallback(async (): Promise<void> => {
     if (locked) return
     cancelActive()
+    clearSegmentState()
     const run = ++generation.current
     pendingRef.current = undefined
     spanRef.current = undefined
@@ -611,15 +911,29 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     // The silence stop belongs to toggle runs: push-to-talk already stops
     // on the key release, and cutting a held press mid-thought would fight
     // the gesture. Off (the default) leaves recording exactly as before.
+    // When it is on, the run is segmented: each hangover expiry inserts
+    // the segment spoken so far while recording continues, and only a
+    // second consecutive expiry without speech stops the capture.
     const silenceStopSeconds = pushToTalkRef.current ? 0 : normalizeSilenceStopSeconds(status.settings?.silenceStopSeconds)
+    const segmented = silenceStopSeconds > 0
+    segmentedRef.current = segmented
     const recorder = new VoiceRecorder(() => {
       if (run !== generation.current) return
       recorderRef.current = undefined
       showFeedback({ key: 'interrupted', tone: 'error', action: 'retry' })
     }, {
       silenceStopSeconds,
+      segmentedSilence: segmented,
       onSilenceStop: () => {
         if (run === generation.current) void finishDictation(run)
+      },
+      onSilenceSegment: ({ speechEndedAtMs }) => {
+        if (run !== generation.current) return
+        segmentQueueRef.current.push({ speechEndedAtMs })
+        pumpSegments(run)
+      },
+      onSilenceEmptyStop: () => {
+        if (run === generation.current) void finalizeSegmentedDictation('empty-stop', run)
       },
     })
     recorderRef.current = recorder
@@ -643,7 +957,8 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
       if (run === generation.current) setElapsed(Math.floor((Date.now() - startedAt) / 1000))
     }, 250)
     autoStopRef.current = setTimeout(() => {
-      void finishDictation(run)
+      if (segmentedRef.current) void finalizeSegmentedDictation('max', run)
+      else void finishDictation(run)
     }, Math.max(1, maxDurationRef.current) * 1000)
     // The key may already have come up while setup was running: finish now
     // instead of waiting for a release that will never be seen again.
@@ -651,7 +966,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
       pushToTalkReleasedRef.current = false
       void finishDictation(run)
     }
-  }, [cancelActive, finishDictation, inputActions, locked, resolveInsertionSpan, showFeedback])
+  }, [cancelActive, clearSegmentState, finalizeSegmentedDictation, finishDictation, inputActions, locked, pumpSegments, resolveInsertionSpan, showFeedback])
 
   const insertPending = useCallback((): void => {
     const text = pendingRef.current
@@ -729,7 +1044,10 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
         shortcutStartedRef.current = true
         void beginDictation()
       }
-      else if (phase === 'recording') void finishDictation()
+      else if (phase === 'recording') {
+        if (segmentedRef.current) void finalizeSegmentedDictation('manual')
+        else void finishDictation()
+      }
       else if (phase === 'checking' || phase === 'starting') resetToIdle()
     },
     pressDictation: (mainKeyCode?: string) => {
@@ -1213,7 +1531,10 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
             aria-label={t('stop')}
             title={t('stop')}
             onMouseDown={keepComposerFocus}
-            onClick={() => { void finishDictation() }}
+            onClick={() => {
+              if (segmentedRef.current) void finalizeSegmentedDictation('manual')
+              else void finishDictation()
+            }}
           >
             <StopIcon size={14} />
           </button>

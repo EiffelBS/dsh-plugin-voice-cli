@@ -96,11 +96,13 @@ export interface VoiceCliSettings {
   dictationMode: string
   /**
    * Automatic stop on silence, stored as '0' (off, the default), '1', '2',
-   * '3', or '5' (seconds). When set, a toggle-mode recording stops and
-   * transcribes by itself after that long without speech; the Host also
-   * trims leading/trailing silence with an audio.cpp speech-detection
-   * model when one is installed. Push-to-talk runs are unaffected: their
-   * release still stops the recording.
+   * '3', or '5' (seconds). When set, a toggle-mode recording transcribes
+   * and inserts each stretch of speech as the user pauses and stops by
+   * itself after a second consecutive stretch without speech; the Host
+   * also trims leading/trailing silence with an audio.cpp
+   * speech-detection model when one is installed, per transcribed
+   * segment. Push-to-talk runs are unaffected: their release still stops
+   * the recording.
    */
   silenceStopSeconds: string
   /**

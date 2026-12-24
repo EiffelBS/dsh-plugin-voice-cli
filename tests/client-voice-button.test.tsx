@@ -31,12 +31,22 @@ const recorderMocks = vi.hoisted(() => ({
   instances: [] as Array<{
     start: ReturnType<typeof vi.fn>
     stop: ReturnType<typeof vi.fn>
+    stopSamples: ReturnType<typeof vi.fn>
+    snapshotSamples: ReturnType<typeof vi.fn>
     cancel: ReturnType<typeof vi.fn>
     onInterrupted?: () => void
-    options?: { silenceStopSeconds?: number; onSilenceStop?: () => void }
+    startedAtMs: number
+    options?: {
+      silenceStopSeconds?: number
+      segmentedSilence?: boolean
+      onSilenceStop?: () => void
+      onSilenceSegment?: (event: { speechEndedAtMs: number }) => void
+      onSilenceEmptyStop?: () => void
+    }
   }>,
   startImpl: undefined as undefined | (() => Promise<void>),
   stopImpl: undefined as undefined | (() => Promise<Blob>),
+  segmentSamplesLength: 960000,
 }))
 
 vi.mock('../src/client/recorder.ts', async (importOriginal) => {
@@ -49,10 +59,19 @@ vi.mock('../src/client/recorder.ts', async (importOriginal) => {
       if (recorderMocks.stopImpl !== undefined) return await recorderMocks.stopImpl()
       return new Blob([new Uint8Array(44 + 8000)], { type: 'audio/wav' })
     })
+    stopSamples = vi.fn(async () => new Float32Array(recorderMocks.segmentSamplesLength))
+    snapshotSamples = vi.fn(async () => new Float32Array(recorderMocks.segmentSamplesLength))
     cancel = vi.fn(async () => undefined)
     onInterrupted?: () => void
-    options?: { silenceStopSeconds?: number; onSilenceStop?: () => void }
-    constructor(onInterrupted?: () => void, options?: { silenceStopSeconds?: number; onSilenceStop?: () => void }) {
+    startedAtMs = 0
+    options?: {
+      silenceStopSeconds?: number
+      segmentedSilence?: boolean
+      onSilenceStop?: () => void
+      onSilenceSegment?: (event: { speechEndedAtMs: number }) => void
+      onSilenceEmptyStop?: () => void
+    }
+    constructor(onInterrupted?: () => void, options?: MockVoiceRecorder['options']) {
       this.onInterrupted = onInterrupted
       this.options = options
       recorderMocks.instances.push(this)
@@ -225,6 +244,14 @@ function visibleControlFor(button: ReturnType<typeof renderButton>): VoiceContro
 
 function pushToTalkStatus(): VoiceCliStatus {
   return status({ settings: { ...status().settings, dictationMode: 'push-to-talk' } })
+}
+
+/** Toggle dictation with the silence stop on (segmented flushes). */
+function silenceStatus(): VoiceCliStatus {
+  return status({
+    settings: { ...status().settings, silenceStopSeconds: '2' },
+    silenceStopSeconds: 2,
+  })
 }
 
 /** Automatic read-after-insert on, with a reading voice installed. */
@@ -885,20 +912,128 @@ describe('VoiceButton', () => {
     expect(apiMocks.transcribeWav).not.toHaveBeenCalled()
   })
 
-  it('passes the silence stop to the recorder and stops on its signal', async () => {
-    apiMocks.fetchStatus.mockResolvedValue(status({
-      settings: { ...status().settings, silenceStopSeconds: '2' },
-      silenceStopSeconds: 2,
-    }))
+  it('passes the segmented silence stop to the recorder: a flush inserts without stopping, the second expiry ends capture', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(silenceStatus())
     const button = renderButton()
     fireEvent.click(screen.getByRole('button', { name: en.dictate }))
     await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
     const options = recorderMocks.instances[0]?.options
     expect(options?.silenceStopSeconds).toBe(2)
-    expect(typeof options?.onSilenceStop).toBe('function')
-    act(() => { options?.onSilenceStop?.() })
-    await waitForIdleWithTranscript(button)
+    expect(options?.segmentedSilence).toBe(true)
+    expect(typeof options?.onSilenceSegment).toBe('function')
+    expect(typeof options?.onSilenceEmptyStop).toBe('function')
+    // First expiry: the segment is transcribed and inserted, recording continues.
+    act(() => { options?.onSilenceSegment?.({ speechEndedAtMs: 5000 }) })
+    await waitFor(() => expect(button.state.text).toBe('Bonjour le monde'))
     expect(apiMocks.transcribeWav).toHaveBeenCalledTimes(1)
+    expect(recorderMocks.instances[0]?.stopSamples).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: en.stop })).toBeTruthy()
+    // Second consecutive expiry without speech: capture stops for good,
+    // with no extra (silent-tail) transcription.
+    act(() => { options?.onSilenceEmptyStop?.() })
+    await waitFor(() => expect(screen.getByRole('button', { name: en.dictate })).toBeTruthy())
+    expect(recorderMocks.instances[0]?.stopSamples).toHaveBeenCalledTimes(1)
+    expect(apiMocks.transcribeWav).toHaveBeenCalledTimes(1)
+    expect(button.state.text).toBe('Bonjour le monde')
+  })
+
+  it('segmented: inserts each flushed segment in spoken order while recording continues', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(silenceStatus())
+    apiMocks.transcribeWav.mockReset()
+      .mockResolvedValueOnce('Premier segment')
+      .mockResolvedValueOnce('Deuxième segment')
+    const button = renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.dictate }))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    const options = recorderMocks.instances[0]?.options
+    act(() => { options?.onSilenceSegment?.({ speechEndedAtMs: 5000 }) })
+    await waitFor(() => expect(button.state.text).toBe('Premier segment'))
+    expect(screen.getByRole('button', { name: en.stop })).toBeTruthy()
+    act(() => { options?.onSilenceSegment?.({ speechEndedAtMs: 20000 }) })
+    await waitFor(() => expect(button.state.text).toBe('Premier segmentDeuxième segment'))
+    expect(button.insertText.mock.calls.map(call => call[0])).toEqual(['Premier segment', 'Deuxième segment'])
+    // Each segment kept its own history entry.
+    const stored = JSON.parse(window.localStorage.getItem('dsh-plugin-voice-cli:transcriptions:v1') ?? '[]') as Array<{ text: string }>
+    expect(stored.map(entry => entry.text)).toEqual(['Deuxième segment', 'Premier segment'])
+    act(() => { options?.onSilenceEmptyStop?.() })
+    await waitFor(() => expect(screen.getByRole('button', { name: en.dictate })).toBeTruthy())
+    expect(apiMocks.transcribeWav).toHaveBeenCalledTimes(2)
+  })
+
+  it('segmented: a slow first transcription cannot let a later segment overtake it', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(silenceStatus())
+    let releaseFirst!: (text: string) => void
+    const first = new Promise<string>((resolve) => { releaseFirst = resolve })
+    apiMocks.transcribeWav.mockReset()
+      .mockImplementationOnce(() => first)
+      .mockResolvedValueOnce('Deuxième segment')
+    const button = renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.dictate }))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    const options = recorderMocks.instances[0]?.options
+    act(() => { options?.onSilenceSegment?.({ speechEndedAtMs: 5000 }) })
+    act(() => { options?.onSilenceSegment?.({ speechEndedAtMs: 20000 }) })
+    await waitFor(() => expect(apiMocks.transcribeWav).toHaveBeenCalledTimes(1))
+    expect(button.state.text).toBe('')
+    await act(async () => { releaseFirst('Premier segment') })
+    await waitFor(() => expect(button.state.text).toBe('Premier segmentDeuxième segment'))
+    expect(button.insertText.mock.calls.map(call => call[0])).toEqual(['Premier segment', 'Deuxième segment'])
+  })
+
+  it('segmented: the stop button transcribes the tail after the last flushed segment', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(silenceStatus())
+    apiMocks.transcribeWav.mockReset()
+      .mockResolvedValueOnce('Premier segment')
+      .mockResolvedValueOnce('Segment final')
+    const button = renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.dictate }))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    const options = recorderMocks.instances[0]?.options
+    act(() => { options?.onSilenceSegment?.({ speechEndedAtMs: 5000 }) })
+    await waitFor(() => expect(button.state.text).toBe('Premier segment'))
+    fireEvent.click(screen.getByRole('button', { name: en.stop }))
+    await waitFor(() => expect(button.state.text).toBe('Premier segmentSegment final'))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.dictate })).toBeTruthy())
+    expect(apiMocks.transcribeWav).toHaveBeenCalledTimes(2)
+  })
+
+  it('segmented: a failed segment blocks the line and is retried in its spoken place when stopping', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(silenceStatus())
+    apiMocks.transcribeWav.mockReset()
+      .mockRejectedValueOnce(new ApiFailure('network', 0))
+      .mockResolvedValueOnce('Premier segment')
+      .mockResolvedValueOnce('Deuxième segment')
+      .mockResolvedValueOnce('Segment final')
+    const button = renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.dictate }))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    const options = recorderMocks.instances[0]?.options
+    act(() => { options?.onSilenceSegment?.({ speechEndedAtMs: 5000 }) })
+    await waitFor(() => expect(apiMocks.transcribeWav).toHaveBeenCalledTimes(1))
+    // The second flush queues behind the failed segment: no new call, no insert.
+    act(() => { options?.onSilenceSegment?.({ speechEndedAtMs: 20000 }) })
+    await waitFor(() => expect(recorderMocks.instances[0]?.snapshotSamples).toHaveBeenCalledTimes(1))
+    expect(apiMocks.transcribeWav).toHaveBeenCalledTimes(1)
+    expect(button.state.text).toBe('')
+    expect(screen.getByRole('button', { name: en.stop })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en.stop }))
+    await waitFor(() => expect(button.state.text).toBe('Premier segmentDeuxième segmentSegment final'))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.dictate })).toBeTruthy())
+  })
+
+  it('segmented: a segment that keeps failing is reported when stopping, never lost silently', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(silenceStatus())
+    apiMocks.transcribeWav.mockReset().mockRejectedValue(new ApiFailure('network', 0))
+    const button = renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.dictate }))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    const options = recorderMocks.instances[0]?.options
+    act(() => { options?.onSilenceSegment?.({ speechEndedAtMs: 5000 }) })
+    await waitFor(() => expect(apiMocks.transcribeWav).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole('button', { name: en.stop }))
+    await waitFor(() => expect(screen.getByText(en.noConnection)).toBeTruthy())
+    expect(button.state.text).toBe('')
+    expect(apiMocks.transcribeWav.mock.calls.length).toBeGreaterThanOrEqual(2)
   })
 
   it('leaves the silence stop at zero by default', async () => {
@@ -906,6 +1041,7 @@ describe('VoiceButton', () => {
     fireEvent.click(screen.getByRole('button', { name: en.dictate }))
     await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
     expect(recorderMocks.instances[0]?.options?.silenceStopSeconds).toBe(0)
+    expect(recorderMocks.instances[0]?.options?.segmentedSilence).toBe(false)
   })
 
   it('never arms the silence stop for a push-to-talk run', async () => {
@@ -918,6 +1054,7 @@ describe('VoiceButton', () => {
     act(() => { control.pressDictation?.('Space') })
     await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
     expect(recorderMocks.instances[0]?.options?.silenceStopSeconds).toBe(0)
+    expect(recorderMocks.instances[0]?.options?.segmentedSilence).toBe(false)
   })
 })
 
