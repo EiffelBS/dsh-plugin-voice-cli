@@ -10,7 +10,7 @@
  * its prerequisites, in the user's language, so the person sharing
  * the report can read the preview and check the paths before pasting it.
  */
-import { PLUGIN_VERSION, type BackendView, type VoiceCliStatus } from '../protocol.ts'
+import { PLUGIN_VERSION, normalizeSilenceStopSeconds, type BackendView, type VoiceCliStatus } from '../protocol.ts'
 import type { Translate } from './VoiceButton.tsx'
 
 function backendLabel(backend: BackendView): string {
@@ -121,6 +121,19 @@ export function buildDiagnosticReport(status: VoiceCliStatus, t: Translate): str
     failed: 'settings.diagnosticServerFailed',
   }[status.server.state]
   lines.push(t('settings.diagnosticServer', { value: t(serverKey) }))
+  const silenceSeconds = normalizeSilenceStopSeconds(status.silenceStopSeconds)
+  const silenceKey = silenceSeconds === 0
+    ? 'settings.silenceStopOff'
+    : silenceSeconds === 1
+      ? 'settings.silenceStop1Second'
+      : `settings.silenceStop${silenceSeconds}Seconds`
+  lines.push(t('settings.diagnosticSilenceStop', { value: t(silenceKey) }))
+  if (status.vadModelId === '') {
+    lines.push(t('settings.diagnosticVadModel', { value: none }))
+  } else {
+    const vadLabel = status.vadDownloads.find(model => model.id === status.vadModelId)?.label ?? status.vadModelId
+    lines.push(t('settings.diagnosticVadModel', { value: vadLabel }))
+  }
   lines.push(managerLine(status, t))
   lines.push(t('settings.diagnosticSetupIssue', { value: setupIssueText(status, t) }))
   return lines.join('\n')

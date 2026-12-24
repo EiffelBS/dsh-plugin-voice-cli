@@ -44,6 +44,10 @@ export interface Catalog {
     models: InstalledModel[];
     /** Default downloadable package per family when it is not installed yet. */
     downloads: ModelView[];
+    /** Installed speech-detection (VAD) packages, in trim-preference order. */
+    vadModels: InstalledModel[];
+    /** Default downloadable VAD package per VAD family, in trim-preference order. */
+    vadDownloads: ModelView[];
 }
 /**
  * Find the model_specs directory from the folder beside the program.
@@ -60,21 +64,26 @@ export declare function findSpecsDir(cliDir: string, modelsRoot: string): string
  * locations.
  */
 export declare function findSpecsDirForCli(cliPath: string, modelsRoot: string): string | undefined;
-/**
- * Parse one family spec into compatible packages. Exported for unit tests.
- *
- * A package is compatible when it declares the GGUF format (or, with no format
- * declared, ships at least one `.gguf` file) and every file it declares is a
- * safe relative path the model manager can install under `target_directory`
- * after `strip_prefix`. A package with several GGUF files additionally needs
- * a mono-task ASR family and a spec `sources` declaration that resolves its
- * entry GGUF (see declaredEntryPoint); otherwise it stays unlisted.
- */
 export declare function parseSpec(raw: unknown): SpecFamily | undefined;
-/** Read all specs in a directory, ignoring malformed entries. */
+/**
+ * Parse one speech-detection (VAD) family spec into compatible packages.
+ * Same installability rules as ASR packages; a multi-GGUF package needs a
+ * spec `sources` declaration resolving its entry GGUF. The families the
+ * current catalog ships (PulseVAD, FireRed VAD, GigaAM VAD) are all
+ * single-GGUF, offline-readable through `--task vad --segments-out`.
+ */
+export declare function parseVadSpec(raw: unknown): SpecFamily | undefined;
+/** Read all ASR family specs in a directory, ignoring malformed entries. */
 export declare function readSpecs(specsDir: string): SpecFamily[];
+/** Read all speech-detection (VAD) family specs in a directory, ignoring malformed entries. */
+export declare function readVadSpecs(specsDir: string): SpecFamily[];
 /** Build installed models and downloadable packages for the current folders. */
 export declare function readCatalog(cliPath: string, modelsRootSetting: string): Catalog;
+/**
+ * Pick the speech-detection model for silence trimming: preferred family
+ * first (the tiny PulseVAD student), then the smallest installed package.
+ */
+export declare function chooseVadModel(models: readonly InstalledModel[]): InstalledModel | undefined;
 /** Pick a recommended installed model: preferred family first, then the smallest package. */
 export declare function chooseAutomaticModel(models: readonly InstalledModel[]): InstalledModel | undefined;
 /** Public helper used by the service to map protocol views back to files. */

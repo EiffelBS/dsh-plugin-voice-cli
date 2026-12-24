@@ -29,10 +29,13 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     pluginVersion: PLUGIN_VERSION,
     settings: {
       cliPath: 'E:/tools/audio/audiocpp_cli.exe', modelsRoot: '', model: '', backend: 'auto', language: 'fr',
-      pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle',
+      pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle', silenceStopSeconds: '0',
     },
     editable: true,
     maxDurationSeconds: 120,
+    silenceStopSeconds: 0,
+    vadModelId: '',
+    vadDownloads: [],
     server: { state: 'off' },
     cli: { state: 'ready', version: '0.9.7', backends: ['cpu', 'cuda'] },
     catalog: { state: 'ready' },
@@ -80,6 +83,8 @@ describe('buildDiagnosticReport', () => {
       'Model in use: Parakeet-TDT 0.6B v3 Q8_0 GGUF (chosen automatically)',
       'Models folder: E:/tools/audio/models (default folder beside the program)',
       'Persistent audio.cpp server: off (audiocpp_cli is launched for each dictation)',
+      'Stop on silence: Off (stop manually)',
+      'Speech-detection model: none',
       'Model manager: ready (Python script at E:/tools/audio/tools/model_manager_v2.py; Python: python, version 3.13.15)',
       'Setup problem: none (ready to dictate)',
     ])
@@ -204,6 +209,6 @@ describe('buildDiagnosticReport', () => {
     expect(report).not.toContain('5_000_000_000')
     expect(report).not.toContain('5000000000')
     expect(report).not.toContain('transcription text')
-    expect(report.split('\n')).toHaveLength(13)
+    expect(report.split('\n')).toHaveLength(15)
   })
 })

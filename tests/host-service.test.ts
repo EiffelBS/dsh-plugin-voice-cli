@@ -9,11 +9,14 @@ import { VoiceCliError } from '../src/host/errors.ts'
 import {
   captureCommand,
   parseDevices,
+  parseVadSegments,
   parseVersionOutput,
   resolveBackend,
   transcriptionTimeoutMs,
+  vadDetectionTimeoutMs,
   type CliProbe,
   type TranscribeRequest,
+  type VadDetectionRequest,
 } from '../src/host/cli.ts'
 import { candidateCliPaths, detectCli, probeCliVersion, type DetectedCli } from '../src/host/detect-cli.ts'
 import { listPickerDirectory } from '../src/host/files.ts'
@@ -72,6 +75,17 @@ function makeFixture(options: { withDownload?: boolean; betaSizeBytes?: number }
       files: ['Auto-ASR-GGUF/auto-q8.gguf'],
     }],
   })
+  write('pulsevad.json', {
+    family: 'pulsevad', display_name: 'PulseVAD', category: 'audio_tools', status: 'supported', tasks: ['vad'],
+    languages: ['language_agnostic'],
+    packages: [{
+      id: 'pulsevad_2_1k_f32', display_name: 'PulseVAD 2.1K GGUF F32', precision: 'f32', format: 'gguf',
+      target_directory: 'PulseVAD-GGUF', strip_prefix: 'PulseVAD-GGUF', default: true,
+      files: ['PulseVAD-GGUF/pulsevad-2.1k-f32.gguf'],
+    }],
+  })
+  mkdirSync(join(modelsRoot, 'PulseVAD-GGUF'), { recursive: true })
+  writeFileSync(join(modelsRoot, 'PulseVAD-GGUF', 'pulsevad-2.1k-f32.gguf'), 'vad weights')
   mkdirSync(join(modelsRoot, 'Qwen3-ASR-0.6B-GGUF'), { recursive: true })
   writeFileSync(join(modelsRoot, 'Qwen3-ASR-0.6B-GGUF', 'qwen3-asr-0.6b-q8_0.gguf'), 'qwen weights')
   mkdirSync(join(modelsRoot, 'Auto-ASR-GGUF'), { recursive: true })
@@ -104,6 +118,7 @@ function baseSettings(fixture: ReturnType<typeof makeFixture>): VoiceCliSettings
     persistentServer: 'off',
     idleUnloadMs: '0',
     dictationMode: 'toggle',
+    silenceStopSeconds: '0',
   }
 }
 
@@ -222,7 +237,7 @@ describe('audio.cpp CLI detection', () => {
 })
 
 describe('VoiceCliService status and transcription', () => {
-  function setup(overrides: { settings?: Partial<VoiceCliSettings>; probe?: CliProbe; transcribe?: (request: TranscribeRequest) => Promise<string>; detect?: () => Promise<DetectedCli | undefined>; serverDeps?: AudioServerDeps } = {}) {
+  function setup(overrides: { settings?: Partial<VoiceCliSettings>; probe?: CliProbe; transcribe?: (request: TranscribeRequest) => Promise<string>; detect?: () => Promise<DetectedCli | undefined>; serverDeps?: AudioServerDeps; detectSpeech?: (request: VadDetectionRequest) => Promise<Array<{ startSample: number; endSample: number }>> } = {}) {
     const fixture = makeFixture()
     const settings = { ...baseSettings(fixture), ...overrides.settings }
     const calls: TranscribeRequest[] = []
@@ -238,6 +253,7 @@ describe('VoiceCliService status and transcription', () => {
       detectCli: overrides.detect,
       probeManager: async () => ({ state: 'unavailable', reason: 'manager-missing' }),
       transcribe: spy,
+      ...(overrides.detectSpeech === undefined ? {} : { detectSpeech: overrides.detectSpeech }),
       audioServerDeps: overrides.serverDeps,
     })
     return { fixture, settings, calls, spy, service }
@@ -273,6 +289,73 @@ describe('VoiceCliService status and transcription', () => {
     const { service } = setup({ settings: { maxDurationSeconds: '600' } })
     expect((await service.status(true)).maxDurationSeconds).toBe(600)
     service.dispose()
+  })
+
+  it('reports the silence stop and the installed speech-detection model in status', async () => {
+    const on = setup({ settings: { silenceStopSeconds: '2' } })
+    const onStatus = await on.service.status(true)
+    expect(onStatus.silenceStopSeconds).toBe(2)
+    expect(onStatus.vadModelId).toBe('pulsevad_2_1k_f32')
+    expect(onStatus.vadDownloads).toEqual([])
+    on.service.dispose()
+    const off = setup()
+    const offStatus = await off.service.status(true)
+    expect(offStatus.silenceStopSeconds).toBe(0)
+    expect(offStatus.vadModelId).toBe('pulsevad_2_1k_f32')
+    off.service.dispose()
+  })
+
+  it('trims silence before transcription only when the silence stop is on', async () => {
+    const detectSpeech = vi.fn(async (_request: VadDetectionRequest) => [{ startSample: 1600, endSample: 4800 }])
+    const { service, calls } = setup({ settings: { silenceStopSeconds: '2' }, detectSpeech })
+    const audio = encodeWav(new Float32Array(16000).fill(0.1))
+    expect(await service.transcribe(audio)).toBe('Bonjour le monde')
+    expect(detectSpeech).toHaveBeenCalledTimes(1)
+    const vadRequest = detectSpeech.mock.calls[0]![0]
+    expect(vadRequest.family).toBe('pulsevad')
+    expect(vadRequest.modelPath.endsWith(join('PulseVAD-GGUF', 'pulsevad-2.1k-f32.gguf'))).toBe(true)
+    expect(vadRequest.audio).toBe(audio)
+    // 250 ms of padding on each side: samples [0, 8800) of the 1 s clip.
+    expect(calls[0]?.audio.byteLength).toBe(44 + 8800 * 2)
+    service.dispose()
+
+    const offDetect = vi.fn(async (_request: VadDetectionRequest) => [{ startSample: 1600, endSample: 4800 }])
+    const off = setup({ detectSpeech: offDetect })
+    expect(await off.service.transcribe(audio)).toBe('Bonjour le monde')
+    expect(offDetect).not.toHaveBeenCalled()
+    expect(off.calls[0]?.audio).toBe(audio)
+    off.service.dispose()
+  })
+
+  it('transcribes untrimmed when detection fails or hears nothing', async () => {
+    const audio = encodeWav(new Float32Array(16000).fill(0.1))
+    const failing = setup({
+      settings: { silenceStopSeconds: '3' },
+      detectSpeech: async () => { throw new Error('detector exploded') },
+    })
+    expect(await failing.service.transcribe(audio)).toBe('Bonjour le monde')
+    expect(failing.calls[0]?.audio).toBe(audio)
+    failing.service.dispose()
+
+    const deaf = setup({
+      settings: { silenceStopSeconds: '3' },
+      detectSpeech: async () => [],
+    })
+    expect(await deaf.service.transcribe(audio)).toBe('Bonjour le monde')
+    expect(deaf.calls[0]?.audio).toBe(audio)
+    deaf.service.dispose()
+  })
+
+  it('parses VAD segment lists and bounds the detection budget', () => {
+    expect(parseVadSegments('[{"start_sample":4800,"end_sample":44800,"confidence":0}]'))
+      .toEqual([{ startSample: 4800, endSample: 44800 }])
+    expect(parseVadSegments('{"segments":[{"start_sample":10,"end_sample":20},{"start_sample":5,"end_sample":8},{"bad":1},{"start_sample":9,"end_sample":9}]}'))
+      .toEqual([{ startSample: 5, endSample: 8 }, { startSample: 10, endSample: 20 }])
+    expect(parseVadSegments('not json')).toEqual([])
+    expect(parseVadSegments('[]')).toEqual([])
+    expect(vadDetectionTimeoutMs(0)).toBe(15_000)
+    expect(vadDetectionTimeoutMs(120)).toBe(30_000)
+    expect(vadDetectionTimeoutMs(600)).toBe(60_000)
   })
 
   it('reports missing setup pieces with a stable setup issue', async () => {
@@ -888,6 +971,9 @@ describe('Voice CLI HTTP routes', () => {
       settings: baseSettings(makeFixture()),
       editable: true,
       maxDurationSeconds: 120,
+      silenceStopSeconds: 0,
+      vadModelId: '',
+      vadDownloads: [],
       server: { state: 'off' },
       cli: { state: 'ready', version: '0.9.7', backends: ['cpu'] },
       catalog: { state: 'ready' },

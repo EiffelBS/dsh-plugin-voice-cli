@@ -16,9 +16,10 @@ import type {
   VoiceCliSettings,
   VoiceCliStatus,
 } from '../protocol.ts'
-import { PLUGIN_VERSION, normalizeIdleUnloadMs, normalizeMaxDurationSeconds, normalizePersistentServer } from '../protocol.ts'
+import { PLUGIN_VERSION, normalizeIdleUnloadMs, normalizeMaxDurationSeconds, normalizePersistentServer, normalizeSilenceStopSeconds } from '../protocol.ts'
 import {
   chooseAutomaticModel,
+  chooseVadModel,
   deleteInstalledPackageFiles,
   freeSpaceBytesForPath,
   readCatalog,
@@ -27,12 +28,15 @@ import {
   type InstalledModel,
 } from './catalog.ts'
 import {
+  detectSpeechWithCli,
   probeCli,
   resolveBackend,
   transcribeWithCli,
   transcriptionTimeoutMs,
+  vadDetectionTimeoutMs,
   type CliProbe,
   type TranscribeRequest,
+  type VadDetectionRequest,
 } from './cli.ts'
 import { detectCli, type DetectedCli } from './detect-cli.ts'
 import { defaultModelsRootForCli } from './install-layout.ts'
@@ -47,7 +51,7 @@ import {
 } from './download.ts'
 import { VoiceCliError } from './errors.ts'
 import { AudioServerError, PersistentAudioServer, type AudioServerDeps } from './server.ts'
-import { validateWav } from './wav.ts'
+import { trimWavToSpeech, validateWav, type SpeechSegment } from './wav.ts'
 
 const PROBE_TTL_MS = 15_000
 const MANAGER_TTL_MS = 30_000
@@ -65,6 +69,8 @@ export interface VoiceCliServiceOptions {
   readCatalog?: (cliPath: string, modelsRoot: string) => Catalog
   probeManager?: (requestedPython: string, resolution: ManagerResolution | undefined, specsDir: string | undefined) => Promise<ManagerInfo>
   transcribe?: (request: TranscribeRequest) => Promise<string>
+  /** Test seam for the offline speech-detection pass used to trim silence. */
+  detectSpeech?: (request: VadDetectionRequest) => Promise<SpeechSegment[]>
   /** Test seams for the persistent audio.cpp server transport. */
   audioServerDeps?: AudioServerDeps
   /** Free-space probe for the models volume; production uses statfs. */
@@ -241,6 +247,7 @@ export class VoiceCliService {
     const catalog = this.catalogFor(settings.cliPath, settings.modelsRoot, force)
     const manager = await this.managerFor(settings, probe, catalog, force)
     const selected = this.resolveSelectedModel(settings, catalog)
+    const vadModel = chooseVadModel(catalog.vadModels)
     const backends = probe.state === 'ready' ? this.backendsFromProbe(probe) : []
     let activeBackend: BackendView | null = null
     let backendOk = true
@@ -282,6 +289,9 @@ export class VoiceCliService {
       settings,
       editable: this.options.isEditable?.() ?? false,
       maxDurationSeconds: normalizeMaxDurationSeconds(settings.maxDurationSeconds),
+      silenceStopSeconds: normalizeSilenceStopSeconds(settings.silenceStopSeconds),
+      vadModelId: vadModel?.id ?? '',
+      vadDownloads: catalog.vadDownloads,
       server,
       cli,
       ...(detected === undefined ? {} : { detectedCli: detected }),
@@ -348,6 +358,38 @@ export class VoiceCliService {
       const combinedSignal = signal === undefined
         ? this.lifetime.signal
         : AbortSignal.any([signal, this.lifetime.signal])
+      // Optional silence trim: with the silence stop enabled and a speech-
+      // detection model installed, drop leading/trailing silence before
+      // recognition. Detection is advisory only — any failure (or no
+      // detected speech) transcribes the recording exactly as uploaded,
+      // and a caller cancellation still cancels.
+      let uploadAudio: Uint8Array = audio
+      if (normalizeSilenceStopSeconds(settings.silenceStopSeconds) > 0) {
+        const vadModel = chooseVadModel(catalog.vadModels)
+        if (vadModel !== undefined) {
+          try {
+            const segments = await (this.options.detectSpeech ?? detectSpeechWithCli)({
+              cliPath: settings.cliPath,
+              modelPath: vadModel.path,
+              family: vadModel.family,
+              ...(vadModel.entryDeclaredBySpec ? { modelSpecDir: catalog.specsDir } : {}),
+              backendArgs: backend.args,
+              audio,
+              signal: combinedSignal,
+              timeoutMs: vadDetectionTimeoutMs(validated.durationSeconds),
+              tempBase: this.options.tempBase,
+            })
+            uploadAudio = trimWavToSpeech(audio, segments)
+            if (uploadAudio !== audio) {
+              console.log(`[dsh-plugin-voice-cli] silence trim: ${segments.length} speech segment(s), ${audio.byteLength} -> ${uploadAudio.byteLength} bytes before transcription`)
+            }
+          } catch (error) {
+            if (combinedSignal.aborted) throw new VoiceCliError('cancelled')
+            const detail = error instanceof Error ? error.message : String(error)
+            console.warn(`[dsh-plugin-voice-cli] speech detection failed; transcribing the recording untrimmed: ${detail.slice(-2000)}`)
+          }
+        }
+      }
       const run = this.options.transcribe ?? transcribeWithCli
       const request: TranscribeRequest = {
         cliPath: settings.cliPath,
@@ -361,7 +403,7 @@ export class VoiceCliService {
           : {}),
         backendArgs: backend.args,
         language,
-        audio,
+        audio: uploadAudio,
         signal: combinedSignal,
         timeoutMs: transcriptionTimeoutMs(validated.durationSeconds),
         tempBase: this.options.tempBase,
@@ -408,7 +450,10 @@ export class VoiceCliService {
     const settings = this.options.getSettings()
     const probe = await this.probeFor(settings.cliPath, false)
     const catalog = this.catalogFor(settings.cliPath, settings.modelsRoot, false)
+    // ASR downloads and speech-detection downloads share the manager flow;
+    // a VAD package id resolves against the VAD list, never the ASR picker.
     const target = catalog.downloads.find(option => option.id === packageId)
+      ?? catalog.vadDownloads.find(option => option.id === packageId)
     if (target === undefined) throw new VoiceCliError('unknown-package')
     if (catalog.specsDir === undefined) throw new VoiceCliError('download-unavailable')
     const manager = await this.managerFor(settings, probe, catalog, true)

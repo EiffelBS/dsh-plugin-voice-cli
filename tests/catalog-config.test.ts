@@ -10,17 +10,21 @@ import {
   IDLE_UNLOAD_OPTIONS_MS,
   MAX_UPLOAD_BYTES,
   RECORDING_DURATION_OPTIONS,
+  SILENCE_STOP_OPTIONS_SECONDS,
   normalizeDictationMode,
   normalizeIdleUnloadMs,
   normalizeMaxDurationSeconds,
   normalizePersistentServer,
+  normalizeSilenceStopSeconds,
 } from '../src/protocol.ts'
 import {
   chooseAutomaticModel,
+  chooseVadModel,
   deleteInstalledPackageFiles,
   findSpecsDir,
   freeSpaceBytesForPath,
   parseSpec,
+  parseVadSpec,
   readCatalog,
   readSpecs,
   type Catalog,
@@ -183,6 +187,7 @@ describe('configuration', () => {
       persistentServer: 'off',
       idleUnloadMs: '600000',
       dictationMode: 'toggle',
+      silenceStopSeconds: '0',
     })
     state.cliPath = 'C:/second/audiocpp_cli.exe'
     state.language = 'auto'
@@ -232,6 +237,23 @@ describe('configuration', () => {
     expect(parseSettingsPatch({ dictationMode: 'push-to-talk' })).toEqual({ ok: true, patch: { dictationMode: 'push-to-talk' } })
     expect(parseSettingsPatch({ dictationMode: 'hold' }).ok).toBe(false)
     expect(parseSettingsPatch({ dictationMode: '' }).ok).toBe(false)
+  })
+
+  it('keeps the silence stop off unless a bounded length is chosen', () => {
+    expect(SILENCE_STOP_OPTIONS_SECONDS).toEqual([0, 1, 2, 3, 5])
+    expect(normalizeSilenceStopSeconds('0')).toBe(0)
+    expect(normalizeSilenceStopSeconds('2')).toBe(2)
+    expect(normalizeSilenceStopSeconds(5)).toBe(5)
+    expect(normalizeSilenceStopSeconds('4')).toBe(0)
+    expect(normalizeSilenceStopSeconds('banana')).toBe(0)
+    expect(normalizeSilenceStopSeconds(undefined)).toBe(0)
+    expect(readSettings({ silenceStopSeconds: '3' }).silenceStopSeconds).toBe('3')
+    expect(readSettings({ silenceStopSeconds: '42' }).silenceStopSeconds).toBe('0')
+    expect(readSettings({}).silenceStopSeconds).toBe('0')
+    expect(parseSettingsPatch({ silenceStopSeconds: '2' })).toEqual({ ok: true, patch: { silenceStopSeconds: '2' } })
+    expect(parseSettingsPatch({ silenceStopSeconds: '0' })).toEqual({ ok: true, patch: { silenceStopSeconds: '0' } })
+    expect(parseSettingsPatch({ silenceStopSeconds: '4' }).ok).toBe(false)
+    expect(parseSettingsPatch({ silenceStopSeconds: '' }).ok).toBe(false)
   })
 
   it('defaults the idle unload to ten minutes unless a bounded step is chosen', () => {
@@ -444,6 +466,81 @@ describe('model catalog', () => {
     ]
     const picked = chooseAutomaticModel(models)
     expect(picked?.id).toBe('parakeet_small')
+  })
+
+  it('parses VAD family specs with the same package rules, apart from ASR', () => {
+    const vadSpec = {
+      schema_version: 1,
+      family: 'pulsevad',
+      display_name: 'PulseVAD',
+      category: 'audio_tools',
+      status: 'supported',
+      tasks: ['vad'],
+      languages: ['language_agnostic'],
+      packages: [{
+        id: 'pulsevad_2_1k_f32', display_name: 'PulseVAD 2.1K GGUF F32', format: 'gguf', precision: 'f32',
+        target_directory: 'PulseVAD-GGUF', strip_prefix: 'PulseVAD-GGUF', default: true,
+        files: ['PulseVAD-GGUF/pulsevad-2.1k-f32.gguf'],
+      }],
+    }
+    const parsed = parseVadSpec(vadSpec)
+    expect(parsed?.family).toBe('pulsevad')
+    expect(parsed?.packages.map(pkg => pkg.id)).toEqual(['pulsevad_2_1k_f32'])
+    expect(parsed?.packages[0]?.modelRelativePath).toBe('pulsevad-2.1k-f32.gguf')
+    expect(parsed?.packages[0]?.entryDeclaredBySpec).toBe(false)
+    // An ASR spec is not a VAD spec and the reverse holds too.
+    expect(parseVadSpec(spec())).toBeUndefined()
+    expect(parseSpec(vadSpec)).toBeUndefined()
+    // Non-GGUF VAD packages stay unlisted, as for ASR.
+    expect(parseVadSpec({
+      ...vadSpec,
+      packages: [{ id: 'vad_st', format: 'safetensors', target_directory: 'VadST', files: ['model.safetensors'] }],
+    })?.packages).toEqual([])
+  })
+
+  it('reports installed VAD packages apart from ASR models and downloads', () => {
+    const root = tempDir()
+    const cliDir = join(root, 'release')
+    const modelsRoot = join(root, 'models')
+    const specsDir = join(cliDir, 'model_specs')
+    writeSpec(specsDir, 'pulsevad.json', {
+      family: 'pulsevad', display_name: 'PulseVAD', category: 'audio_tools', status: 'supported', tasks: ['vad'],
+      packages: [
+        { id: 'pulsevad_81k_f32', display_name: 'PulseVAD 81K GGUF F32', format: 'gguf', precision: 'f32', target_directory: 'PulseVAD-GGUF', strip_prefix: 'PulseVAD-GGUF', files: ['PulseVAD-GGUF/pulsevad-81k-f32.gguf'] },
+        { id: 'pulsevad_2_1k_f32', display_name: 'PulseVAD 2.1K GGUF F32', format: 'gguf', precision: 'f32', target_directory: 'PulseVAD-GGUF', strip_prefix: 'PulseVAD-GGUF', default: true, files: ['PulseVAD-GGUF/pulsevad-2.1k-f32.gguf'] },
+      ],
+    })
+    const cliPath = join(cliDir, 'audiocpp_cli.exe')
+    // Nothing installed: the spec default is the one download offered, and
+    // the VAD package never leaks into the ASR lists.
+    let catalog = readCatalog(cliPath, modelsRoot)
+    expect(catalog.vadModels).toEqual([])
+    expect(catalog.vadDownloads.map(model => model.id)).toEqual(['pulsevad_2_1k_f32'])
+    expect(catalog.models).toEqual([])
+    expect(catalog.downloads).toEqual([])
+    // Both precisions installed: the smaller student wins the trim choice.
+    const vadDir = join(modelsRoot, 'PulseVAD-GGUF')
+    mkdirSync(vadDir, { recursive: true })
+    writeFileSync(join(vadDir, 'pulsevad-2.1k-f32.gguf'), 'tiny!')
+    writeFileSync(join(vadDir, 'pulsevad-81k-f32.gguf'), 'a much larger teacher gguf file')
+    catalog = readCatalog(cliPath, modelsRoot)
+    expect(catalog.vadModels.map(model => model.id)).toEqual(['pulsevad_2_1k_f32', 'pulsevad_81k_f32'])
+    expect(catalog.vadDownloads).toEqual([])
+    expect(chooseVadModel(catalog.vadModels)?.id).toBe('pulsevad_2_1k_f32')
+    expect(chooseVadModel(catalog.vadModels)?.path).toBe(join(vadDir, 'pulsevad-2.1k-f32.gguf'))
+  })
+
+  it('prefers the PulseVAD family over other installed VAD families', () => {
+    const make = (id: string, family: string, sizeBytes: number): InstalledModel => ({
+      id, family, familyName: family, label: id, precision: 'f32', sizeBytes, languages: [], acceptsLanguage: false,
+      status: 'supported', path: `C:/models/${id}.gguf`, targetDirectory: 'pkg', packageFiles: ['model.gguf'], entryDeclaredBySpec: false,
+    })
+    expect(chooseVadModel([
+      make('gigaam_vad_f32', 'gigaam_vad', 10),
+      make('firered_vad_f32', 'firered_vad', 20),
+      make('pulsevad_81k_f32', 'pulsevad', 30),
+    ])?.id).toBe('pulsevad_81k_f32')
+    expect(chooseVadModel([])).toBeUndefined()
   })
 })
 

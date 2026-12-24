@@ -1,3 +1,4 @@
+import type { SpeechSegment } from './wav.ts';
 export interface CliDevice {
     backend: string;
     index: number;
@@ -76,5 +77,43 @@ export declare function transcriptionTimeoutMs(durationSeconds: number): number;
  * All files and the child process are cleaned up before this settles.
  */
 export declare function transcribeWithCli(request: TranscribeRequest): Promise<string>;
+/**
+ * Parse the `--segments-out` JSON of the audio.cpp VAD task: a bare array of
+ * `{start_sample, end_sample, confidence}` objects (sample indices at the
+ * 16 kHz input rate; measured identical for the PulseVAD, FireRed VAD, and
+ * GigaAM VAD families of audio.cpp 0.9.9). An object wrapping the array
+ * under `segments` is accepted too. Malformed entries are dropped; a text
+ * that is not a segment list at all yields no segments, which callers treat
+ * as "nothing detected" (never as a reason to discard audio).
+ */
+export declare function parseVadSegments(text: string): SpeechSegment[];
+/**
+ * Time budget for one VAD pass over a recording. Measured on audio.cpp
+ * 0.9.9 (PulseVAD 2.1K, CPU): about 10 ms of inference for 6 s of audio and
+ * about 150 ms for 120 s, plus roughly 100 ms of process start. The budget
+ * keeps orders of magnitude of headroom for slow machines while staying
+ * far below the transcription budget.
+ */
+export declare function vadDetectionTimeoutMs(durationSeconds: number): number;
+export interface VadDetectionRequest {
+    cliPath: string;
+    modelPath: string;
+    family: string;
+    /** Catalog folder for `--model-spec-override`, as in TranscribeRequest. */
+    modelSpecDir?: string;
+    backendArgs: string[];
+    audio: Uint8Array;
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    tempBase?: string;
+}
+/**
+ * Run one offline speech-detection pass (`--task vad`) through audiocpp_cli
+ * with a temporary WAV and segments file, and return the detected speech
+ * segments in samples. A recording with no detected speech produces no
+ * segments file at all upstream; that case resolves to an empty list. All
+ * files and the child process are cleaned up before this settles.
+ */
+export declare function detectSpeechWithCli(request: VadDetectionRequest): Promise<SpeechSegment[]>;
 /** Exposed for callers that only need to know whether a probe found a usable executable. */
 export declare function cliExists(path: string): boolean;

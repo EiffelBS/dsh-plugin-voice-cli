@@ -6,10 +6,12 @@ import {
   IDLE_UNLOAD_OPTIONS_MS,
   RECORDING_DURATION_OPTIONS,
   SETTINGS_KEYS,
+  SILENCE_STOP_OPTIONS_SECONDS,
   normalizeDictationMode,
   normalizeIdleUnloadMs,
   normalizeMaxDurationSeconds,
   normalizePersistentServer,
+  normalizeSilenceStopSeconds,
   type BackendView,
   type ConfigSaveRequest,
   type ManagerUnavailableReason,
@@ -112,6 +114,7 @@ function normalizeSettings(settings: VoiceCliSettings): VoiceCliSettings {
     persistentServer: normalizePersistentServer(settings.persistentServer),
     idleUnloadMs: String(normalizeIdleUnloadMs(settings.idleUnloadMs)),
     dictationMode: normalizeDictationMode(settings.dictationMode),
+    silenceStopSeconds: String(normalizeSilenceStopSeconds(settings.silenceStopSeconds)),
   }
 }
 
@@ -201,6 +204,9 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const diagnosticSectionRef = useRef<HTMLElement | null>(null)
   const diagnosticCopyRef = useRef<HTMLButtonElement | null>(null)
   const previousDownloadState = useRef<string>('idle')
+  // Package id of a speech-detection download started from the silence-stop
+  // field: finishing it must not select it as the speech-recognition model.
+  const vadDownloadRef = useRef<string>('')
   const baseId = useId()
   const localeId = ((): string => {
     try {
@@ -250,13 +256,21 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
       const finished = status?.download
       const packageId = finished?.packageId ?? ''
       const modelLabel = finished?.label ?? packageId
-      if (packageId !== '') {
-        setDraft(previousDraft => (previousDraft === null ? previousDraft : { ...previousDraft, model: packageId }))
+      if (packageId !== '' && packageId === vadDownloadRef.current) {
+        vadDownloadRef.current = ''
+        setDownloadNotice({ tone: 'ok', key: 'settings.silenceStopVadReady', model: modelLabel })
+      } else {
+        vadDownloadRef.current = ''
+        if (packageId !== '') {
+          setDraft(previousDraft => (previousDraft === null ? previousDraft : { ...previousDraft, model: packageId }))
+        }
+        setDownloadNotice({ tone: 'ok', key: 'settings.downloadDone', model: modelLabel })
       }
-      setDownloadNotice({ tone: 'ok', key: 'settings.downloadDone', model: modelLabel })
     } else if (current === 'failed') {
+      vadDownloadRef.current = ''
       setDownloadNotice({ tone: 'error', key: 'settings.downloadFailed' })
     } else if (current === 'cancelled') {
+      vadDownloadRef.current = ''
       setDownloadNotice({ tone: 'info', key: 'settings.downloadCancelled' })
     }
   }, [status?.download.state])
@@ -349,21 +363,23 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
     void submit()
   }, [submit])
 
-  const beginDownload = useCallback(async (): Promise<void> => {
-    if (downloadId === '' || downloadBusy || status === null) return
+  const startPackageDownload = useCallback(async (packageId: string): Promise<void> => {
+    if (packageId === '' || downloadBusy || status === null) return
     setDownloadBusy(true)
     setDownloadNotice(null)
     try {
-      await startDownload(downloadId)
+      await startDownload(packageId)
       await refresh(true, true)
     } catch (error) {
+      vadDownloadRef.current = ''
       const code = failureCode(error)
       let key = 'settings.downloadFailed'
       let params: Record<string, string> | undefined
       if (code === 'download-busy') key = 'settings.downloadAlreadyRunning'
       else if (code === 'insufficient-disk-space') {
         // The Host refused before starting; explain with the sizes it had.
-        const option = status.downloads.find(candidate => candidate.id === downloadId)
+        const option = status.downloads.find(candidate => candidate.id === packageId)
+          ?? status.vadDownloads.find(candidate => candidate.id === packageId)
         const size = option?.sizeBytes ?? null
         const free = status.modelsRootFreeBytes
         if (size !== null && free !== null) {
@@ -380,7 +396,17 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
     } finally {
       setDownloadBusy(false)
     }
-  }, [downloadBusy, downloadId, localeId, refresh, status])
+  }, [downloadBusy, localeId, refresh, status])
+
+  const beginDownload = useCallback(async (): Promise<void> => {
+    if (downloadId === '') return
+    await startPackageDownload(downloadId)
+  }, [downloadId, startPackageDownload])
+
+  const beginVadDownload = useCallback((packageId: string): void => {
+    vadDownloadRef.current = packageId
+    void startPackageDownload(packageId)
+  }, [startPackageDownload])
 
   const confirmRemove = useCallback(async (model: ModelView): Promise<void> => {
     if (removeBusyId !== '') return
@@ -472,6 +498,10 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const persistentServerValue = normalizePersistentServer(draft.persistentServer)
   const idleUnloadValue = String(normalizeIdleUnloadMs(draft.idleUnloadMs))
   const dictationModeValue = normalizeDictationMode(draft.dictationMode)
+  const silenceStopValue = String(normalizeSilenceStopSeconds(draft.silenceStopSeconds))
+  const silenceStopEnabled = silenceStopValue !== '0'
+  const vadDownload = status.vadDownloads[0]
+  const vadDownloadRunning = running && vadDownloadRef.current !== '' && (status.download.packageId ?? '') === vadDownloadRef.current
   const modelValue = status.models.some(model => model.id === draft.model) ? draft.model : ''
   const currentModel = status.modelId === '' ? '' : (status.models.find(model => model.id === status.modelId)?.label ?? status.modelId)
   const explicitModelMissing = status.settings.model !== '' && status.models.length > 0 && status.modelId === ''
@@ -944,6 +974,48 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                     ))}
                   </select>
                   <p className="vc-help">{t('settings.dictationModeHelp')}</p>
+                </div>
+              </div>
+              <div className="vc-field">
+                <label className="vc-fieldLabel" htmlFor={`${baseId}-silence-stop`}>{t('settings.silenceStopLabel')}</label>
+                <div className="vc-fieldControl">
+                  <select
+                    id={`${baseId}-silence-stop`}
+                    className="vc-select"
+                    value={silenceStopValue}
+                    onChange={(event) => updateField('silenceStopSeconds', event.target.value)}
+                    disabled={lockedForEdit}
+                  >
+                    <option value="0">{t('settings.silenceStopOff')}</option>
+                    {SILENCE_STOP_OPTIONS_SECONDS.filter(seconds => seconds > 0).map(seconds => (
+                      <option key={seconds} value={String(seconds)}>
+                        {t(seconds === 1 ? 'settings.silenceStop1Second' : `settings.silenceStop${seconds}Seconds`)}
+                      </option>
+                    ))}
+                  </select>
+                  {!silenceStopEnabled && <p className="vc-help">{t('settings.silenceStopHelp')}</p>}
+                  {silenceStopEnabled && status.vadModelId !== '' && (
+                    <p className="vc-help">{t('settings.silenceStopHelpVadReady')}</p>
+                  )}
+                  {silenceStopEnabled && status.vadModelId === '' && vadDownloadRunning && (
+                    <p className="vc-help" role="status">{t('settings.downloading', { model: status.download.label ?? vadDownload?.label ?? '' })}</p>
+                  )}
+                  {silenceStopEnabled && status.vadModelId === '' && !vadDownloadRunning && vadDownload !== undefined && (
+                    <>
+                      <p className="vc-help">{t('settings.silenceStopHelpVadMissing')}</p>
+                      <button
+                        type="button"
+                        className="vc-secondary"
+                        onClick={() => beginVadDownload(vadDownload.id)}
+                        disabled={!canEdit || running || downloadBusy}
+                      >
+                        {t('settings.silenceStopVadDownloadButton')}
+                      </button>
+                    </>
+                  )}
+                  {silenceStopEnabled && status.vadModelId === '' && vadDownload === undefined && (
+                    <p className="vc-help">{t('settings.silenceStopHelpVadUnavailable')}</p>
+                  )}
                 </div>
               </div>
               <div className="vc-field">

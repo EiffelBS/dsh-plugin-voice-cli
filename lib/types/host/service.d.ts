@@ -1,9 +1,10 @@
 import type { VoiceCliSettings, VoiceCliStatus } from '../protocol.ts';
 import { type Catalog } from './catalog.ts';
-import { type CliProbe, type TranscribeRequest } from './cli.ts';
+import { type CliProbe, type TranscribeRequest, type VadDetectionRequest } from './cli.ts';
 import { type DetectedCli } from './detect-cli.ts';
 import { type DownloadStartResult, type ManagerProbeInfo, type ManagerResolution } from './download.ts';
 import { type AudioServerDeps } from './server.ts';
+import { type SpeechSegment } from './wav.ts';
 type ManagerInfo = ManagerProbeInfo;
 export interface VoiceCliServiceOptions {
     getSettings: () => VoiceCliSettings;
@@ -15,6 +16,8 @@ export interface VoiceCliServiceOptions {
     readCatalog?: (cliPath: string, modelsRoot: string) => Catalog;
     probeManager?: (requestedPython: string, resolution: ManagerResolution | undefined, specsDir: string | undefined) => Promise<ManagerInfo>;
     transcribe?: (request: TranscribeRequest) => Promise<string>;
+    /** Test seam for the offline speech-detection pass used to trim silence. */
+    detectSpeech?: (request: VadDetectionRequest) => Promise<SpeechSegment[]>;
     /** Test seams for the persistent audio.cpp server transport. */
     audioServerDeps?: AudioServerDeps;
     /** Free-space probe for the models volume; production uses statfs. */

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { MAX_RECORDING_SECONDS } from '../protocol.ts'
 import { VoiceCliError } from './errors.ts'
+import type { SpeechSegment } from './wav.ts'
 
 export interface CliDevice {
   backend: string
@@ -339,6 +340,172 @@ export async function transcribeWithCli(request: TranscribeRequest): Promise<str
     const cleaned = transcript.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim()
     if (cleaned === '') throw new VoiceCliError('empty')
     return cleaned
+  } finally {
+    try {
+      rmSync(workDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 })
+    } catch {
+      // A leftover temp directory is harmless; the OS cleans it eventually.
+    }
+  }
+}
+
+/**
+ * Parse the `--segments-out` JSON of the audio.cpp VAD task: a bare array of
+ * `{start_sample, end_sample, confidence}` objects (sample indices at the
+ * 16 kHz input rate; measured identical for the PulseVAD, FireRed VAD, and
+ * GigaAM VAD families of audio.cpp 0.9.9). An object wrapping the array
+ * under `segments` is accepted too. Malformed entries are dropped; a text
+ * that is not a segment list at all yields no segments, which callers treat
+ * as "nothing detected" (never as a reason to discard audio).
+ */
+export function parseVadSegments(text: string): SpeechSegment[] {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return []
+  }
+  const list = Array.isArray(parsed)
+    ? parsed
+    : (typeof parsed === 'object' && parsed !== null && Array.isArray((parsed as { segments?: unknown }).segments)
+      ? (parsed as { segments: unknown[] }).segments
+      : [])
+  const segments: SpeechSegment[] = []
+  for (const entry of list) {
+    if (typeof entry !== 'object' || entry === null) continue
+    const start = (entry as { start_sample?: unknown }).start_sample
+    const end = (entry as { end_sample?: unknown }).end_sample
+    if (typeof start !== 'number' || typeof end !== 'number') continue
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue
+    segments.push({ startSample: Math.floor(start), endSample: Math.floor(end) })
+  }
+  segments.sort((a, b) => a.startSample - b.startSample)
+  return segments
+}
+
+/**
+ * Time budget for one VAD pass over a recording. Measured on audio.cpp
+ * 0.9.9 (PulseVAD 2.1K, CPU): about 10 ms of inference for 6 s of audio and
+ * about 150 ms for 120 s, plus roughly 100 ms of process start. The budget
+ * keeps orders of magnitude of headroom for slow machines while staying
+ * far below the transcription budget.
+ */
+export function vadDetectionTimeoutMs(durationSeconds: number): number {
+  const scaled = Math.ceil(Math.max(0, durationSeconds) * 250)
+  return Math.min(60_000, Math.max(15_000, scaled))
+}
+
+export interface VadDetectionRequest {
+  cliPath: string
+  modelPath: string
+  family: string
+  /** Catalog folder for `--model-spec-override`, as in TranscribeRequest. */
+  modelSpecDir?: string
+  backendArgs: string[]
+  audio: Uint8Array
+  signal?: AbortSignal
+  timeoutMs?: number
+  tempBase?: string
+}
+
+/**
+ * Run one offline speech-detection pass (`--task vad`) through audiocpp_cli
+ * with a temporary WAV and segments file, and return the detected speech
+ * segments in samples. A recording with no detected speech produces no
+ * segments file at all upstream; that case resolves to an empty list. All
+ * files and the child process are cleaned up before this settles.
+ */
+export async function detectSpeechWithCli(request: VadDetectionRequest): Promise<SpeechSegment[]> {
+  if (!isFile(request.cliPath)) throw new VoiceCliError('cli-missing')
+  if (!isFile(request.modelPath)) throw new VoiceCliError('model-missing')
+  if (request.signal?.aborted) throw new VoiceCliError('cancelled')
+  const base = request.tempBase ?? defaultTempBase()
+  mkdirSync(base, { recursive: true })
+  const workDir = mkdtempSync(join(base, 'dsh-voice-vad-'))
+  const wavPath = join(workDir, 'recording.wav')
+  const segmentsPath = join(workDir, 'segments.json')
+  const timeoutMs = request.timeoutMs ?? vadDetectionTimeoutMs(MAX_RECORDING_SECONDS)
+  try {
+    writeFileSync(wavPath, request.audio, { mode: 0o600 })
+    const args = [
+      '--task', 'vad',
+      '--family', request.family,
+      '--model', request.modelPath,
+      ...(request.modelSpecDir !== undefined && request.modelSpecDir !== ''
+        ? ['--model-spec-override', request.modelSpecDir]
+        : []),
+      ...request.backendArgs,
+      '--audio', wavPath,
+      '--segments-out', segmentsPath,
+    ]
+
+    let stdout = ''
+    let stderr = ''
+    const outcome = await new Promise<{ code: number | null; signal: NodeJS.Signals | null; timedOut: boolean; cancelled: boolean; spawnError?: NodeJS.ErrnoException }>((resolve) => {
+      let settled = false
+      let timedOut = false
+      let cancelled = false
+      let child: ReturnType<typeof spawn>
+      const finish = (value: { code: number | null; signal: NodeJS.Signals | null; timedOut: boolean; cancelled: boolean; spawnError?: NodeJS.ErrnoException }): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        request.signal?.removeEventListener('abort', onAbort)
+        resolve(value)
+      }
+      const kill = (): void => {
+        try { child.kill() } catch { /* already exited */ }
+      }
+      const onAbort = (): void => {
+        cancelled = true
+        kill()
+      }
+      try {
+        child = spawn(request.cliPath, args, {
+          cwd: dirname(request.cliPath),
+          env: process.env,
+          shell: false,
+          windowsHide: true,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+      } catch (error) {
+        resolve({ code: null, signal: null, timedOut: false, cancelled: false, spawnError: error as NodeJS.ErrnoException })
+        return
+      }
+      const timer = setTimeout(() => {
+        timedOut = true
+        kill()
+      }, timeoutMs)
+      timer.unref?.()
+      if (request.signal !== undefined) {
+        if (request.signal.aborted) onAbort()
+        else request.signal.addEventListener('abort', onAbort, { once: true })
+      }
+      child.stdout?.on('data', (chunk: Buffer) => { stdout = truncate(stdout + chunk.toString('utf8')) })
+      child.stderr?.on('data', (chunk: Buffer) => { stderr = truncate(stderr + chunk.toString('utf8')) })
+      child.on('error', (error: NodeJS.ErrnoException) => {
+        finish({ code: null, signal: null, timedOut, cancelled, spawnError: error })
+      })
+      child.on('close', (code, signal) => {
+        finish({ code, signal, timedOut, cancelled })
+      })
+    })
+
+    if (outcome.cancelled || request.signal?.aborted) throw new VoiceCliError('cancelled')
+    if (outcome.spawnError !== undefined) {
+      const code = outcome.spawnError.code === 'ENOENT' ? 'cli-missing' : 'cli-failed'
+      throw new VoiceCliError(code, 'could not start the audio.cpp CLI', truncate(String(outcome.spawnError)))
+    }
+    if (outcome.timedOut) throw new VoiceCliError('timeout', 'speech detection timed out')
+    if (outcome.code !== 0 || outcome.signal !== null) {
+      throw new VoiceCliError('cli-failed', 'audio.cpp speech detection returned an error', truncate(`${stderr}\n${stdout}`))
+    }
+    try {
+      return parseVadSegments(readFileSync(segmentsPath, 'utf8'))
+    } catch {
+      // Upstream writes no segments file when nothing was detected.
+      return []
+    }
   } finally {
     try {
       rmSync(workDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 })

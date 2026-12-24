@@ -19,6 +19,7 @@ export interface Config {
     persistentServer?: ConfigValue<string>;
     idleUnloadMs?: ConfigValue<string>;
     dictationMode?: ConfigValue<string>;
+    silenceStopSeconds?: ConfigValue<string>;
 }
 export declare const DEFAULT_SETTINGS: VoiceCliSettings;
 /** Schema exported to the DSH Loader. Every field is volatile so saving settings needs no restart. */
@@ -34,6 +35,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     persistentServer: z<string, string, "volatile-defined">;
     idleUnloadMs: z<string, string, "volatile-defined">;
     dictationMode: z<string, string, "volatile-defined">;
+    silenceStopSeconds: z<string, string, "volatile-defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
     cliPath: z<string, string, "volatile-defined">;
     modelsRoot: z<string, string, "volatile-defined">;
@@ -46,6 +48,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     persistentServer: z<string, string, "volatile-defined">;
     idleUnloadMs: z<string, string, "volatile-defined">;
     dictationMode: z<string, string, "volatile-defined">;
+    silenceStopSeconds: z<string, string, "volatile-defined">;
 }>>, "plain">;
 /** Read every setting fresh from the volatile composition fields. */
 export declare function readSettings(config?: Config): VoiceCliSettings;

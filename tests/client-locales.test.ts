@@ -24,7 +24,7 @@ function placeholders(text: string): string[] {
 describe('DSH interface locale coverage', () => {
   it('provides every English message key in all eight DSH languages', () => {
     const englishKeys = Object.keys(en).sort()
-    expect(englishKeys).toHaveLength(228)
+    expect(englishKeys).toHaveLength(242)
     for (const locale of localeIds) {
       const messages = locales[locale] as Record<string, string>
       expect(Object.keys(messages).sort(), locale).toEqual(englishKeys)

@@ -54,11 +54,78 @@ export function encodeWav(samples: Float32Array): Uint8Array<ArrayBuffer> {
   return bytes
 }
 
+/**
+ * Level (RMS, normalized to [-1, 1]) at or above which a frame counts as
+ * speech for the automatic silence stop. Deliberately cautious: quiet-room
+ * microphone noise after the browser's own noise suppression sits well
+ * below this, while even soft speech at a normal distance clears it.
+ */
+export const SILENCE_SPEECH_RMS_THRESHOLD = 0.02
+
+/** Loud time needed before the silence stop can fire, in milliseconds. */
+export const SILENCE_MIN_SPEECH_MS = 300
+
+/**
+ * Decides when a recording has been silent long enough to stop by itself.
+ * Pure level/timestamp logic (the recorder feeds it microphone levels), so
+ * the behaviour is unit-testable without Web Audio. Speech must accumulate
+ * before the stop arms — a click at microphone-open cannot end a recording
+ * nobody spoke into — and the silence that stops the recording is measured
+ * from the last loud frame, so pauses inside a slow phrase shorter than
+ * the configured hangover never cut it.
+ */
+export class SilenceStopDetector {
+  private readonly silenceMs: number
+  private readonly thresholdRms: number
+  private readonly minSpeechMs: number
+  private loudMs = 0
+  private lastLoudAtMs: number | undefined
+  private lastUpdateAtMs: number | undefined
+
+  constructor(silenceSeconds: number, thresholdRms: number = SILENCE_SPEECH_RMS_THRESHOLD, minSpeechMs: number = SILENCE_MIN_SPEECH_MS) {
+    this.silenceMs = Math.max(0, silenceSeconds * 1000)
+    this.thresholdRms = thresholdRms
+    this.minSpeechMs = minSpeechMs
+  }
+
+  /** Feed one measured level (RMS) at `nowMs`; true when recording should stop now. */
+  update(rms: number, nowMs: number): boolean {
+    const frameMs = this.lastUpdateAtMs === undefined
+      ? 0
+      : Math.max(0, Math.min(nowMs - this.lastUpdateAtMs, 1000))
+    this.lastUpdateAtMs = nowMs
+    if (rms >= this.thresholdRms) {
+      this.loudMs += frameMs
+      this.lastLoudAtMs = nowMs
+    }
+    return this.loudMs >= this.minSpeechMs
+      && this.lastLoudAtMs !== undefined
+      && nowMs - this.lastLoudAtMs >= this.silenceMs
+  }
+}
+
+/** RMS level of one analyser frame, normalized so full scale is 1. */
+export function rmsLevel(samples: ArrayLike<number>, centered: boolean): number {
+  let sum = 0
+  for (let i = 0; i < samples.length; i++) {
+    const value = centered ? (samples[i] ?? 0) : ((samples[i] ?? 128) - 128) / 128
+    sum += value * value
+  }
+  return samples.length === 0 ? 0 : Math.sqrt(sum / samples.length)
+}
+
 function errorKind(error: unknown): RecorderErrorKind {
   const name = typeof error === 'object' && error !== null ? (error as { name?: unknown }).name : undefined
   if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') return 'permission'
   if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') return 'device-missing'
   return 'unavailable'
+}
+
+export interface VoiceRecorderOptions {
+  /** Stop by itself after this many seconds without speech; omitted or 0 disables. */
+  silenceStopSeconds?: number
+  /** Called once when the silence stop fires; the recording is still running and stop() proceeds normally. */
+  onSilenceStop?: () => void
 }
 
 /** One microphone acquisition; cancel() invalidates pending permission grants. */
@@ -71,9 +138,17 @@ export class VoiceRecorder {
   private stopping = false
   private releasePromise: Promise<void> | undefined
   private readonly onInterrupted: (() => void) | undefined
+  private readonly silenceStopSeconds: number
+  private readonly onSilenceStop: (() => void) | undefined
+  private silenceTimer: ReturnType<typeof setInterval> | undefined
+  private silenceDetector: SilenceStopDetector | undefined
+  private silenceFired = false
+  private levelNodes: AudioNode[] = []
 
-  constructor(onInterrupted?: () => void) {
+  constructor(onInterrupted?: () => void, options: VoiceRecorderOptions = {}) {
     this.onInterrupted = onInterrupted
+    this.silenceStopSeconds = Math.max(0, options.silenceStopSeconds ?? 0)
+    this.onSilenceStop = options.onSilenceStop
   }
 
   async start(): Promise<void> {
@@ -121,6 +196,7 @@ export class VoiceRecorder {
       }
       if (this.aborted) throw new RecorderError('cancelled')
       recorder.start()
+      this.startSilenceMonitor()
     } catch (error) {
       await this.release()
       if (error instanceof RecorderError) throw error
@@ -190,6 +266,66 @@ export class VoiceRecorder {
     }
   }
 
+  /**
+   * Watch the microphone level and fire onSilenceStop once speech has been
+   * followed by the configured stretch of silence. Monitoring is a
+   * best-effort extra: when the platform cannot provide an analyser the
+   * recording simply keeps its manual stops. The tap is muted (gain 0), so
+   * listening never plays the microphone back.
+   */
+  private startSilenceMonitor(): void {
+    if (this.silenceStopSeconds <= 0 || this.onSilenceStop === undefined) return
+    const context = this.context
+    const stream = this.stream
+    if (context === undefined || stream === undefined) return
+    if (typeof context.createAnalyser !== 'function' || typeof context.createMediaStreamSource !== 'function') return
+    try {
+      const source = context.createMediaStreamSource(stream)
+      const analyser = context.createAnalyser()
+      analyser.fftSize = 2048
+      const mute = context.createGain()
+      mute.gain.value = 0
+      source.connect(analyser)
+      analyser.connect(mute)
+      mute.connect(context.destination)
+      this.levelNodes = [source, analyser, mute]
+      this.silenceDetector = new SilenceStopDetector(this.silenceStopSeconds)
+      const floatSamples = typeof analyser.getFloatTimeDomainData === 'function' ? new Float32Array(analyser.fftSize) : undefined
+      const byteSamples = floatSamples === undefined ? new Uint8Array(analyser.fftSize) : undefined
+      this.silenceTimer = setInterval(() => {
+        if (this.aborted || this.stopping || this.silenceFired || this.silenceDetector === undefined) return
+        let rms: number
+        if (floatSamples !== undefined) {
+          analyser.getFloatTimeDomainData(floatSamples)
+          rms = rmsLevel(floatSamples, true)
+        } else if (byteSamples !== undefined) {
+          analyser.getByteTimeDomainData(byteSamples)
+          rms = rmsLevel(byteSamples, false)
+        } else {
+          return
+        }
+        if (this.silenceDetector.update(rms, performance.now())) {
+          this.silenceFired = true
+          this.onSilenceStop?.()
+        }
+      }, 100)
+    } catch {
+      this.stopSilenceMonitor()
+    }
+  }
+
+  private stopSilenceMonitor(): void {
+    if (this.silenceTimer !== undefined) {
+      clearInterval(this.silenceTimer)
+      this.silenceTimer = undefined
+    }
+    for (const node of this.levelNodes) {
+      try { node.disconnect() } catch { /* already disconnected */ }
+    }
+    this.levelNodes = []
+    this.silenceDetector = undefined
+  }
+
   /** Stop tracks, close the audio context, and ignore late permission grants. */
   cancel(): Promise<void> {
     return this.release()
@@ -199,6 +335,7 @@ export class VoiceRecorder {
     if (this.releasePromise !== undefined) return this.releasePromise
     this.aborted = true
     this.stopping = true
+    this.stopSilenceMonitor()
     const recorder = this.recorder
     this.recorder = undefined
     if (recorder !== undefined && recorder.state === 'recording') {

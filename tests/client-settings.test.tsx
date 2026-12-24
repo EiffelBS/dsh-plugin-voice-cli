@@ -61,10 +61,13 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     pluginVersion: '0.1.1',
     settings: {
       cliPath: 'E:/tools/audio/audiocpp_cli.exe', modelsRoot: 'E:/models', model: '', backend: 'auto', language: 'fr',
-      pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle',
+      pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle', silenceStopSeconds: '0',
     },
     editable: true,
     maxDurationSeconds: 120,
+    silenceStopSeconds: 0,
+    vadModelId: '',
+    vadDownloads: [],
     server: { state: 'off' },
     cli: { state: 'ready', version: '0.9.7', backends: ['cpu', 'cuda'] },
     catalog: { state: 'ready' },
@@ -443,6 +446,59 @@ describe('SettingsPage', () => {
     fireEvent.click(save)
     await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ dictationMode: 'push-to-talk' }))
     await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
+  })
+
+  it('saves the advanced silence stop, off by default', async () => {
+    const saved = status({
+      settings: { ...status().settings, silenceStopSeconds: '2' },
+      silenceStopSeconds: 2,
+    })
+    apiMocks.fetchStatus.mockReset().mockResolvedValueOnce(status()).mockResolvedValueOnce(saved)
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    const select = screen.getByLabelText(en['settings.silenceStopLabel']) as HTMLSelectElement
+    expect(select.value).toBe('0')
+    expect([...select.options].map(option => option.value)).toEqual(['0', '1', '2', '3', '5'])
+    expect(screen.getByText(en['settings.silenceStopHelp'])).toBeTruthy()
+    fireEvent.change(select, { target: { value: '2' } })
+    const save = screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    fireEvent.click(save)
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ silenceStopSeconds: '2' }))
+    await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
+  })
+
+  it('offers the speech-detection download while the silence stop is on without a model', async () => {
+    const vad: ModelView = {
+      id: 'pulsevad_2_1k_f32', family: 'pulsevad', familyName: 'PulseVAD', label: 'PulseVAD 2.1K GGUF F32',
+      precision: 'f32', sizeBytes: 81408, languages: ['language_agnostic'], acceptsLanguage: false, status: 'supported',
+    }
+    apiMocks.fetchStatus.mockReset().mockResolvedValue(status({
+      settings: { ...status().settings, silenceStopSeconds: '2' },
+      silenceStopSeconds: 2,
+      vadModelId: '',
+      vadDownloads: [vad],
+    }))
+    apiMocks.startDownload.mockReset().mockResolvedValue({ ok: true })
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    expect(screen.getByText(en['settings.silenceStopHelpVadMissing'])).toBeTruthy()
+    const button = screen.getByRole('button', { name: en['settings.silenceStopVadDownloadButton'] })
+    fireEvent.click(button)
+    await waitFor(() => expect(apiMocks.startDownload).toHaveBeenCalledWith('pulsevad_2_1k_f32'))
+  })
+
+  it('says the speech-detection model is ready while the silence stop is on', async () => {
+    apiMocks.fetchStatus.mockReset().mockResolvedValue(status({
+      settings: { ...status().settings, silenceStopSeconds: '3' },
+      silenceStopSeconds: 3,
+      vadModelId: 'pulsevad_2_1k_f32',
+      vadDownloads: [],
+    }))
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    expect(screen.getByText(en['settings.silenceStopHelpVadReady'])).toBeTruthy()
+    expect(screen.queryByRole('button', { name: en['settings.silenceStopVadDownloadButton'] })).toBeNull()
   })
 
   it('says the speech model is ready while the warm server state is ready', async () => {

@@ -20,6 +20,7 @@ const recorderMocks = vi.hoisted(() => ({
     stop: ReturnType<typeof vi.fn>
     cancel: ReturnType<typeof vi.fn>
     onInterrupted?: () => void
+    options?: { silenceStopSeconds?: number; onSilenceStop?: () => void }
   }>,
   startImpl: undefined as undefined | (() => Promise<void>),
   stopImpl: undefined as undefined | (() => Promise<Blob>),
@@ -37,8 +38,10 @@ vi.mock('../src/client/recorder.ts', async (importOriginal) => {
     })
     cancel = vi.fn(async () => undefined)
     onInterrupted?: () => void
-    constructor(onInterrupted?: () => void) {
+    options?: { silenceStopSeconds?: number; onSilenceStop?: () => void }
+    constructor(onInterrupted?: () => void, options?: { silenceStopSeconds?: number; onSilenceStop?: () => void }) {
       this.onInterrupted = onInterrupted
+      this.options = options
       recorderMocks.instances.push(this)
     }
   }
@@ -62,9 +65,12 @@ const t: Translate = (key, params) => {
 function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
   return {
     pluginVersion: '0.1.1',
-    settings: { cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: 'C:/models', model: '', backend: 'auto', language: 'fr', pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle' },
+    settings: { cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: 'C:/models', model: '', backend: 'auto', language: 'fr', pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle', silenceStopSeconds: '0' },
     editable: true,
     maxDurationSeconds: 120,
+    silenceStopSeconds: 0,
+    vadModelId: '',
+    vadDownloads: [],
     server: { state: 'off' },
     cli: { state: 'ready', version: '0.9.7', backends: ['cpu', 'cuda'] },
     catalog: { state: 'ready' },
@@ -679,6 +685,41 @@ describe('VoiceButton', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: en.dictate })).toBeTruthy())
     expect(recorderMocks.instances[0]?.cancel).toHaveBeenCalled()
     expect(apiMocks.transcribeWav).not.toHaveBeenCalled()
+  })
+
+  it('passes the silence stop to the recorder and stops on its signal', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({
+      settings: { ...status().settings, silenceStopSeconds: '2' },
+      silenceStopSeconds: 2,
+    }))
+    const button = renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.dictate }))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    const options = recorderMocks.instances[0]?.options
+    expect(options?.silenceStopSeconds).toBe(2)
+    expect(typeof options?.onSilenceStop).toBe('function')
+    act(() => { options?.onSilenceStop?.() })
+    await waitForIdleWithTranscript(button)
+    expect(apiMocks.transcribeWav).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the silence stop at zero by default', async () => {
+    renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.dictate }))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    expect(recorderMocks.instances[0]?.options?.silenceStopSeconds).toBe(0)
+  })
+
+  it('never arms the silence stop for a push-to-talk run', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({
+      settings: { ...status().settings, dictationMode: 'push-to-talk', silenceStopSeconds: '2' },
+      silenceStopSeconds: 2,
+    }))
+    const button = renderButton()
+    const control = visibleControlFor(button)
+    act(() => { control.pressDictation?.('Space') })
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    expect(recorderMocks.instances[0]?.options?.silenceStopSeconds).toBe(0)
   })
 })
 

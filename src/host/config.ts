@@ -5,10 +5,12 @@ import {
   IDLE_UNLOAD_OPTIONS_MS,
   PERSISTENT_SERVER_OPTIONS,
   RECORDING_DURATION_OPTIONS,
+  SILENCE_STOP_OPTIONS_SECONDS,
   normalizeDictationMode,
   normalizeIdleUnloadMs,
   normalizeMaxDurationSeconds,
   normalizePersistentServer,
+  normalizeSilenceStopSeconds,
   type ConfigSaveRequest,
   type VoiceCliSettings,
 } from '../protocol.ts'
@@ -33,6 +35,7 @@ export interface Config {
   persistentServer?: ConfigValue<string>
   idleUnloadMs?: ConfigValue<string>
   dictationMode?: ConfigValue<string>
+  silenceStopSeconds?: ConfigValue<string>
 }
 
 export const DEFAULT_SETTINGS: VoiceCliSettings = {
@@ -47,6 +50,7 @@ export const DEFAULT_SETTINGS: VoiceCliSettings = {
   persistentServer: 'off',
   idleUnloadMs: '600000',
   dictationMode: 'toggle',
+  silenceStopSeconds: '0',
 }
 
 /** Canonical string values accepted for the recording-length setting. */
@@ -57,6 +61,8 @@ const PERSISTENT_SERVER_VALUES: ReadonlySet<string> = new Set(PERSISTENT_SERVER_
 const IDLE_UNLOAD_VALUES: ReadonlySet<string> = new Set(IDLE_UNLOAD_OPTIONS_MS.map(String))
 /** Canonical string values accepted for the dictation shortcut mode setting. */
 const DICTATION_MODE_VALUES: ReadonlySet<string> = new Set(DICTATION_MODE_OPTIONS)
+/** Canonical string values accepted for the silence-stop setting, in seconds. */
+const SILENCE_STOP_VALUES: ReadonlySet<string> = new Set(SILENCE_STOP_OPTIONS_SECONDS.map(String))
 
 /** Schema exported to the DSH Loader. Every field is volatile so saving settings needs no restart. */
 export const Config = z.object({
@@ -82,6 +88,8 @@ export const Config = z.object({
     .description('Idle unload for the persistent audio.cpp server, in milliseconds: 0 (never unload the model), 60000 (1 minute), 300000 (5 minutes), 600000 (10 minutes, default), or 1800000 (30 minutes). Passed to audiocpp_server as --idle-unload-ms together with --max-loaded-models 1; only applies while persistentServer is on. Values outside this set fall back to 600000.'),
   dictationMode: z.string().default('toggle').volatile()
     .description('Dictation shortcut mode: toggle (default, one press starts recording and the next press stops it) or push-to-talk (holding the shortcut records and releasing its main key stops and transcribes; a release that cannot be seen falls back to the stop button and the maximum recording length). Only the exact value "push-to-talk" enables hold-to-talk.'),
+  silenceStopSeconds: z.string().default('0').volatile()
+    .description('Automatic stop on silence, in seconds: 0 (off, default), 1, 2, 3, or 5. When set, a toggle-mode recording stops and transcribes by itself after that long without speech, and the Host trims leading/trailing silence with an installed audio.cpp speech-detection (VAD) model when one is available; any detection failure transcribes the recording untrimmed. Push-to-talk runs are unaffected. Values outside this set fall back to 0.'),
 })
 
 function readField(value: unknown, fallback: string): string {
@@ -131,6 +139,9 @@ export function readSettings(config?: Config): VoiceCliSettings {
     dictationMode: normalizeDictationMode(
       readField(config?.dictationMode, DEFAULT_SETTINGS.dictationMode),
     ),
+    silenceStopSeconds: String(normalizeSilenceStopSeconds(
+      readField(config?.silenceStopSeconds, DEFAULT_SETTINGS.silenceStopSeconds),
+    )),
   }
 }
 
@@ -152,6 +163,7 @@ export function parseSettingsPatch(input: unknown): { ok: true; patch: ConfigSav
     if (key === 'persistentServer' && !PERSISTENT_SERVER_VALUES.has(value)) return { ok: false }
     if (key === 'idleUnloadMs' && !IDLE_UNLOAD_VALUES.has(value)) return { ok: false }
     if (key === 'dictationMode' && !DICTATION_MODE_VALUES.has(value)) return { ok: false }
+    if (key === 'silenceStopSeconds' && !SILENCE_STOP_VALUES.has(value)) return { ok: false }
     ;(patch as Record<string, string>)[key] = value
   }
   return { ok: true, patch }

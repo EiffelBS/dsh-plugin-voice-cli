@@ -12,6 +12,11 @@
  * declared package files, never a guessed naming convention. A package is
  * detected as installed when every declared file is present, non-empty, at
  * the location described by the spec's target_directory.
+ *
+ * Speech-detection (VAD) families — specs whose tasks include `vad` — are
+ * parsed by the same package rules and tracked apart from ASR models
+ * (Catalog.vadModels/vadDownloads): they trim silence around dictations and
+ * are never offered as speech-recognition models.
  */
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, statfsSync, type Stats } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -97,6 +102,10 @@ export interface Catalog {
   models: InstalledModel[]
   /** Default downloadable package per family when it is not installed yet. */
   downloads: ModelView[]
+  /** Installed speech-detection (VAD) packages, in trim-preference order. */
+  vadModels: InstalledModel[]
+  /** Default downloadable VAD package per VAD family, in trim-preference order. */
+  vadDownloads: ModelView[]
 }
 
 /** Family preference for automatic selection; small, fast multilingual models first. */
@@ -369,14 +378,14 @@ export function findSpecsDirForCli(cliPath: string, modelsRoot: string): string 
  * a mono-task ASR family and a spec `sources` declaration that resolves its
  * entry GGUF (see declaredEntryPoint); otherwise it stays unlisted.
  */
-export function parseSpec(raw: unknown): SpecFamily | undefined {
-  if (typeof raw !== 'object' || raw === null) return undefined
-  const spec = raw as RawSpec
-  const family = text(spec.family)
-  if (family === '') return undefined
-  const tasks = stringList(spec.tasks)
-  if (!tasks.includes('asr') || text(spec.category) !== 'asr') return undefined
-  const monoTaskAsr = tasks.length === 1 && tasks[0] === 'asr'
+/**
+ * Compatible packages of one spec, shared by the ASR and VAD parsers. A
+ * package carrying several GGUF files is admitted only when the caller
+ * allows it (`allowMultiGguf`: mono-task ASR families, and VAD families,
+ * whose runtime entry point the spec `sources` declaration must still
+ * resolve in full — see declaredEntryPoint).
+ */
+function parseSpecPackages(spec: RawSpec, allowMultiGguf: boolean): SpecPackage[] | undefined {
   const packages: SpecPackage[] = []
   if (!Array.isArray(spec.packages)) return undefined
   for (const item of spec.packages) {
@@ -412,7 +421,7 @@ export function parseSpec(raw: unknown): SpecFamily | undefined {
     if (ggufs.length === 0) continue
     let entry = ggufs[0]!
     if (ggufs.length > 1) {
-      if (!monoTaskAsr) continue
+      if (!allowMultiGguf) continue
       const declared = declaredEntryPoint(spec, stripped)
       if (declared === undefined) continue
       entry = declared
@@ -430,6 +439,11 @@ export function parseSpec(raw: unknown): SpecFamily | undefined {
       sizeBytes: announcedSizeBytes(pkg),
     })
   }
+  return packages
+}
+
+function familyView(spec: RawSpec, packages: SpecPackage[]): SpecFamily {
+  const family = text(spec.family)
   const languages = stringList(spec.languages).filter(lang => lang !== 'auto')
   return {
     family,
@@ -440,6 +454,42 @@ export function parseSpec(raw: unknown): SpecFamily | undefined {
     acceptsLanguage: acceptsLanguageOption(spec.options),
     packages,
   }
+}
+
+export function parseSpec(raw: unknown): SpecFamily | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const spec = raw as RawSpec
+  if (text(spec.family) === '') return undefined
+  const tasks = stringList(spec.tasks)
+  if (!tasks.includes('asr') || text(spec.category) !== 'asr') return undefined
+  const monoTaskAsr = tasks.length === 1 && tasks[0] === 'asr'
+  const packages = parseSpecPackages(spec, monoTaskAsr)
+  return packages === undefined ? undefined : familyView(spec, packages)
+}
+
+/**
+ * Parse one speech-detection (VAD) family spec into compatible packages.
+ * Same installability rules as ASR packages; a multi-GGUF package needs a
+ * spec `sources` declaration resolving its entry GGUF. The families the
+ * current catalog ships (PulseVAD, FireRed VAD, GigaAM VAD) are all
+ * single-GGUF, offline-readable through `--task vad --segments-out`.
+ */
+export function parseVadSpec(raw: unknown): SpecFamily | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const spec = raw as RawSpec
+  if (text(spec.family) === '') return undefined
+  const tasks = stringList(spec.tasks)
+  if (!tasks.includes('vad')) return undefined
+  const packages = parseSpecPackages(spec, true)
+  return packages === undefined ? undefined : familyView(spec, packages)
+}
+
+/** VAD family preference for trim detection: the tiny PulseVAD student first. */
+const VAD_FAMILY_PREFERENCE = ['pulsevad', 'firered_vad', 'gigaam_vad']
+
+function vadFamilyRank(family: string): number {
+  const index = VAD_FAMILY_PREFERENCE.indexOf(family)
+  return index === -1 ? VAD_FAMILY_PREFERENCE.length : index
 }
 
 function labelFor(family: SpecFamily, pkg: SpecPackage): string {
@@ -480,8 +530,8 @@ function installedPackage(modelsRoot: string, pkg: SpecPackage): { path: string;
   return { path: entryPath, sizeBytes: total }
 }
 
-/** Read all specs in a directory, ignoring malformed entries. */
-export function readSpecs(specsDir: string): SpecFamily[] {
+/** Read all specs in a directory with one parser, ignoring malformed entries. */
+function readSpecsWith(specsDir: string, parse: (raw: unknown) => SpecFamily | undefined): SpecFamily[] {
   let entries: string[]
   try {
     entries = readdirSync(specsDir).filter(name => name.toLowerCase().endsWith('.json')).sort()
@@ -492,13 +542,23 @@ export function readSpecs(specsDir: string): SpecFamily[] {
   for (const entry of entries) {
     try {
       const raw: unknown = JSON.parse(readFileSync(join(specsDir, entry), 'utf8'))
-      const family = parseSpec(raw)
+      const family = parse(raw)
       if (family !== undefined) families.push(family)
     } catch {
       // A broken or unrelated spec never blocks the remaining catalog.
     }
   }
   return families
+}
+
+/** Read all ASR family specs in a directory, ignoring malformed entries. */
+export function readSpecs(specsDir: string): SpecFamily[] {
+  return readSpecsWith(specsDir, parseSpec)
+}
+
+/** Read all speech-detection (VAD) family specs in a directory, ignoring malformed entries. */
+export function readVadSpecs(specsDir: string): SpecFamily[] {
+  return readSpecsWith(specsDir, parseVadSpec)
 }
 
 function toView(model: InstalledModel | (ModelView & { path?: undefined })): ModelView {
@@ -523,7 +583,7 @@ export function readCatalog(cliPath: string, modelsRootSetting: string): Catalog
     : (cliPath === '' ? '' : defaultModelsRootForCli(cliPath))
   const specsDir = findSpecsDirForCli(cliPath, modelsRoot)
   if (specsDir === undefined) {
-    return { specsDir: undefined, families: [], models: [], downloads: [] }
+    return { specsDir: undefined, families: [], models: [], downloads: [], vadModels: [], vadDownloads: [] }
   }
   const families = readSpecs(specsDir)
   const installed: InstalledModel[] = []
@@ -583,12 +643,84 @@ export function readCatalog(cliPath: string, modelsRootSetting: string): Catalog
     if (frA !== frB) return frA - frB
     return a.familyName.localeCompare(b.familyName) || a.id.localeCompare(b.id)
   })
+  // Speech-detection (VAD) families share the same specs folder and package
+  // rules; they are tracked separately so they never appear as ASR models.
+  const vadFamilies = readVadSpecs(specsDir)
+  const vadInstalled: InstalledModel[] = []
+  const vadDownloads: ModelView[] = []
+  for (const family of vadFamilies) {
+    let familyInstalled = false
+    const compatible: SpecPackage[] = []
+    for (const pkg of family.packages) {
+      const found = installedPackage(modelsRoot, pkg)
+      if (found !== undefined) {
+        vadInstalled.push({
+          id: pkg.id,
+          family: family.family,
+          familyName: family.displayName,
+          label: labelFor(family, pkg),
+          precision: pkg.precision,
+          sizeBytes: found.sizeBytes,
+          languages: family.languages,
+          acceptsLanguage: family.acceptsLanguage,
+          status: family.status,
+          path: found.path,
+          targetDirectory: pkg.targetDirectory,
+          packageFiles: pkg.packageFiles,
+          entryDeclaredBySpec: pkg.entryDeclaredBySpec,
+        })
+        familyInstalled = true
+      } else {
+        compatible.push(pkg)
+      }
+    }
+    if (!familyInstalled && compatible.length > 0) {
+      const chosenDownload = compatible.find(pkg => pkg.isDefault) ?? compatible[0]!
+      vadDownloads.push({
+        id: chosenDownload.id,
+        family: family.family,
+        familyName: family.displayName,
+        label: labelFor(family, chosenDownload),
+        precision: chosenDownload.precision,
+        sizeBytes: chosenDownload.sizeBytes,
+        languages: family.languages,
+        acceptsLanguage: family.acceptsLanguage,
+        status: family.status,
+      })
+    }
+  }
+  vadInstalled.sort((a, b) => {
+    const rank = vadFamilyRank(a.family) - vadFamilyRank(b.family)
+    if (rank !== 0) return rank
+    const bySize = (a.sizeBytes ?? Number.MAX_SAFE_INTEGER) - (b.sizeBytes ?? Number.MAX_SAFE_INTEGER)
+    return bySize !== 0 ? bySize : a.id.localeCompare(b.id)
+  })
+  vadDownloads.sort((a, b) => {
+    const rank = vadFamilyRank(a.family) - vadFamilyRank(b.family)
+    return rank !== 0 ? rank : a.familyName.localeCompare(b.familyName) || a.id.localeCompare(b.id)
+  })
   return {
     specsDir,
     families,
     models: installed,
     downloads: downloads.map(view => toView(view)),
+    vadModels: vadInstalled,
+    vadDownloads: vadDownloads.map(view => toView(view)),
   }
+}
+
+/**
+ * Pick the speech-detection model for silence trimming: preferred family
+ * first (the tiny PulseVAD student), then the smallest installed package.
+ */
+export function chooseVadModel(models: readonly InstalledModel[]): InstalledModel | undefined {
+  const sorted = [...models].sort((a, b) => {
+    const rank = vadFamilyRank(a.family) - vadFamilyRank(b.family)
+    if (rank !== 0) return rank
+    const size = (a.sizeBytes ?? Number.MAX_SAFE_INTEGER) - (b.sizeBytes ?? Number.MAX_SAFE_INTEGER)
+    return size !== 0 ? size : a.id.localeCompare(b.id)
+  })
+  return sorted[0]
 }
 
 /** Pick a recommended installed model: preferred family first, then the smallest package. */

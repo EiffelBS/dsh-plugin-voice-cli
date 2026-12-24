@@ -1,7 +1,7 @@
 /** Composer microphone activity: dictation, draft insertion, and undo of the last transcript. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
-import { DEFAULT_RECORDING_SECONDS, normalizeDictationMode, type DictationMode, type VoiceCliStatus } from '../protocol.ts'
+import { DEFAULT_RECORDING_SECONDS, normalizeDictationMode, normalizeSilenceStopSeconds, type DictationMode, type VoiceCliStatus } from '../protocol.ts'
 import { failureCode, fetchStatus, transcribeWav } from './api.ts'
 import {
   copyTextToClipboard,
@@ -414,10 +414,19 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     } catch {
       spanRef.current = undefined
     }
+    // The silence stop belongs to toggle runs: push-to-talk already stops
+    // on the key release, and cutting a held press mid-thought would fight
+    // the gesture. Off (the default) leaves recording exactly as before.
+    const silenceStopSeconds = pushToTalkRef.current ? 0 : normalizeSilenceStopSeconds(status.settings?.silenceStopSeconds)
     const recorder = new VoiceRecorder(() => {
       if (run !== generation.current) return
       recorderRef.current = undefined
       showFeedback({ key: 'interrupted', tone: 'error', action: 'retry' })
+    }, {
+      silenceStopSeconds,
+      onSilenceStop: () => {
+        if (run === generation.current) void finishDictation(run)
+      },
     })
     recorderRef.current = recorder
     setPhase('starting')

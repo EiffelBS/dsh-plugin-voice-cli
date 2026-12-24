@@ -23,7 +23,7 @@ export declare const MAX_UPLOAD_BYTES: number;
 export declare const AUDIO_SAMPLE_RATE = 16000;
 /** Longest configuration value accepted by the Host. */
 export declare const MAX_PATH_LENGTH = 2048;
-export declare const SETTINGS_KEYS: readonly ["cliPath", "modelsRoot", "model", "backend", "language", "pythonPath", "modelManagerPath", "maxDurationSeconds", "persistentServer", "idleUnloadMs", "dictationMode"];
+export declare const SETTINGS_KEYS: readonly ["cliPath", "modelsRoot", "model", "backend", "language", "pythonPath", "modelManagerPath", "maxDurationSeconds", "persistentServer", "idleUnloadMs", "dictationMode", "silenceStopSeconds"];
 export type SettingsKey = (typeof SETTINGS_KEYS)[number];
 /** Persisted plugin configuration with every field resolved to a string. */
 export interface VoiceCliSettings {
@@ -59,6 +59,15 @@ export interface VoiceCliSettings {
      * and the maximum recording length keep working as manual fallbacks.
      */
     dictationMode: string;
+    /**
+     * Automatic stop on silence, stored as '0' (off, the default), '1', '2',
+     * '3', or '5' (seconds). When set, a toggle-mode recording stops and
+     * transcribes by itself after that long without speech; the Host also
+     * trims leading/trailing silence with an audio.cpp speech-detection
+     * model when one is installed. Push-to-talk runs are unaffected: their
+     * release still stops the recording.
+     */
+    silenceStopSeconds: string;
 }
 /**
  * Resolve a stored setting (number or numeric string) to one of the offered
@@ -98,6 +107,17 @@ export type DictationMode = (typeof DICTATION_MODE_OPTIONS)[number];
  * stored string can never change how the shortcut feels by surprise.
  */
 export declare function normalizeDictationMode(value: unknown): DictationMode;
+/** Silence lengths offered for the automatic stop, in seconds; 0 is off (the default). */
+export declare const SILENCE_STOP_OPTIONS_SECONDS: readonly [0, 1, 2, 3, 5];
+export type SilenceStopSeconds = (typeof SILENCE_STOP_OPTIONS_SECONDS)[number];
+/** Default silence stop: off, so recording behaviour is unchanged until opted in. */
+export declare const DEFAULT_SILENCE_STOP_SECONDS: SilenceStopSeconds;
+/**
+ * Resolve a stored silence-stop setting (number or numeric string) to one of
+ * the offered lengths. Anything else — including a missing value — falls
+ * back to off, so a hand-edited config cannot stop recordings by surprise.
+ */
+export declare function normalizeSilenceStopSeconds(value: unknown): SilenceStopSeconds;
 export type VoiceCliErrorCode = 'not-configured' | 'cli-missing' | 'cli-failed' | 'catalog-missing' | 'model-missing' | 'backend-unavailable' | 'invalid-audio' | 'audio-too-long' | 'empty' | 'busy' | 'timeout' | 'cancelled' | 'download-unavailable' | 'download-busy' | 'insufficient-disk-space' | 'model-active' | 'unknown-package' | 'invalid-request' | 'request-too-large' | 'forbidden' | 'method-not-allowed' | 'config-unavailable' | 'config-save-failed' | 'internal';
 export interface ApiError {
     ok: false;
@@ -192,6 +212,12 @@ export interface VoiceCliStatus {
     settings: VoiceCliSettings;
     editable: boolean;
     maxDurationSeconds: number;
+    /** Resolved silence-stop length in seconds; 0 means the automatic stop is off. */
+    silenceStopSeconds: number;
+    /** Installed speech-detection (VAD) package id the Host would trim with, or empty when none is installed. */
+    vadModelId: string;
+    /** Downloadable speech-detection packages (the catalog default per VAD family) while none is installed. */
+    vadDownloads: ModelView[];
     /** Persistent-server snapshot (see ServerView); never starts the server by itself. */
     server: ServerView;
     cli: CliView;
