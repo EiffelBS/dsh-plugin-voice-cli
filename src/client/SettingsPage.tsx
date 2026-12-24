@@ -27,6 +27,11 @@ import { cancelDownload, detectCli, failureCode, fetchStatus, pickProgramFile, r
 import { copyTextToClipboard } from './controls.ts'
 import { buildDiagnosticReport } from './diagnostic.ts'
 import { CopyIcon, FileIcon, FolderIcon, PasteIcon, StarIcon } from './icons.tsx'
+import {
+  buildGuidedInstallPrompt,
+  clientOsFromNavigator,
+  type GuidedInstallTopic,
+} from './install-guidance.ts'
 import { groupModelsByFamily, readingVoicePatch, speechModelPatch } from './model-selection.ts'
 import {
   AUDIO_CPP_CREATOR_AVATAR_URL,
@@ -50,6 +55,13 @@ export interface SettingsPageProps {
   renderFactorySlot?: RenderDirectoryPicker
   /** Whether DSH registered its adaptive directory picker factory. */
   canBrowseDirectories?: () => boolean
+  /**
+   * Open a new DSH session with `prompt` as its unsent draft, for a guided
+   * prerequisite installation. Returns false when this DSH composition has
+   * no session opener; the settings page then offers the same prompt as
+   * copyable text instead of a dead button.
+   */
+  startGuidedSession?: (prompt: string) => boolean
 }
 
 type Notice = { tone: 'ok' | 'info' | 'error'; key: string; model?: string; params?: Record<string, string> }
@@ -226,6 +238,11 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const [diagnosticText, setDiagnosticText] = useState('')
   const [diagnosticNotice, setDiagnosticNotice] = useState<'copied' | 'failed' | null>(null)
   const [diagnosticFingerprint, setDiagnosticFingerprint] = useState('')
+  // Guided-installation feedback, one topic at a time: the notice beside the
+  // button that was clicked, plus the prompt text itself when no session
+  // could be opened and the user pastes it into a new chat manually.
+  const [guidedNotice, setGuidedNotice] = useState<{ topic: GuidedInstallTopic; tone: 'ok' | 'info'; key: string } | null>(null)
+  const [guidedFallback, setGuidedFallback] = useState<{ topic: GuidedInstallTopic; text: string } | null>(null)
   const diagnosticSectionRef = useRef<HTMLElement | null>(null)
   const diagnosticCopyRef = useRef<HTMLButtonElement | null>(null)
   const previousDownloadState = useRef<string>('idle')
@@ -490,6 +507,36 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
     }
   }, [downloadBusy, refresh])
 
+  /**
+   * Open a guided-installation session for one missing prerequisite. The
+   * prompt lands as the new session's unsent draft — nothing is installed
+   * or executed until the user reviews the prompt and sends it, then every
+   * install action follows the normal DSH permission prompts. When this
+   * composition cannot open a session, the same prompt is copied to the
+   * clipboard and shown for manual pasting instead.
+   */
+  const openGuidedInstall = useCallback(async (topic: GuidedInstallTopic): Promise<void> => {
+    const prompt = buildGuidedInstallPrompt(topic, clientOsFromNavigator())
+    let opened = false
+    try {
+      opened = props.startGuidedSession?.(prompt) === true
+    } catch {
+      opened = false
+    }
+    if (opened) {
+      setGuidedFallback(null)
+      setGuidedNotice({ topic, tone: 'ok', key: 'settings.guidedSessionOpened' })
+      return
+    }
+    setGuidedFallback({ topic, text: prompt })
+    const copied = await copyTextToClipboard(prompt)
+    setGuidedNotice({
+      topic,
+      tone: copied ? 'ok' : 'info',
+      key: copied ? 'settings.guidedPromptCopied' : 'settings.guidedPromptReady',
+    })
+  }, [props.startGuidedSession])
+
   if (view !== 'page') return null
 
   const style = <style>{CLIENT_CSS}</style>
@@ -698,6 +745,44 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
     setPathNotice({ field: 'modelsRoot', key: 'settings.browseCliFailed' })
   }
 
+  // One button, its feedback and (only in the no-session-opener fallback)
+  // the prompt text itself, rendered beside the notice that reports the
+  // missing prerequisite this topic installs.
+  const renderGuidedInstall = (topic: GuidedInstallTopic): ReactNode => {
+    const buttonKey = topic === 'python' ? 'settings.guidedInstallPython' : 'settings.guidedInstallAudioCpp'
+    const notice = guidedNotice?.topic === topic ? guidedNotice : null
+    const fallback = guidedFallback?.topic === topic ? guidedFallback : null
+    return (
+      <div className="vc-guidedInstall">
+        <button
+          type="button"
+          className="vc-secondary"
+          onClick={() => { void openGuidedInstall(topic) }}
+        >
+          {t(buttonKey)}
+        </button>
+        {notice !== null && (
+          <p
+            className={notice.tone === 'ok' ? 'vc-successText' : 'vc-help'}
+            role="status"
+          >
+            {t(notice.key)}
+          </p>
+        )}
+        {fallback !== null && (
+          <textarea
+            className="vc-diagnosticText"
+            readOnly
+            value={fallback.text}
+            rows={Math.min(16, Math.max(6, fallback.text.split('\n').length))}
+            aria-label={t(buttonKey)}
+            spellCheck={false}
+          />
+        )}
+      </div>
+    )
+  }
+
   return (
     <>
       {style}
@@ -874,6 +959,9 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
               {status.cli.state !== 'ready' && status.cli.state !== 'not-configured' && <p className="vc-help">{t('settings.cliHelp')}</p>}
               {status.cli.state === 'not-configured' && !autoDetected && detectNotice === null && (
                 <p className="vc-help">{t('settings.cliDetectHelp')}</p>
+              )}
+              {(status.cli.state === 'missing' || status.cli.state === 'not-configured') && !autoDetected && (
+                renderGuidedInstall('audio-cpp')
               )}
             </div>
           </div>
@@ -1541,22 +1629,26 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
           )}
 
           {!running && !managerReady && (
-            <p className="vc-help">
-              {t(managerUnavailableKey(status.manager.reason))}
-              {status.manager.reason === 'python-missing' && (
-                <>
-                  {' '}
-                  <a
-                    className="vc-linkAction"
-                    href="https://www.python.org/downloads/"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {t('settings.downloadPythonLink')}
-                  </a>
-                </>
-              )}
-            </p>
+            <>
+              <p className="vc-help">
+                {t(managerUnavailableKey(status.manager.reason))}
+                {status.manager.reason === 'python-missing' && (
+                  <>
+                    {' '}
+                    <a
+                      className="vc-linkAction"
+                      href="https://www.python.org/downloads/"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {t('settings.downloadPythonLink')}
+                    </a>
+                  </>
+                )}
+              </p>
+              {status.manager.reason === 'python-missing' && renderGuidedInstall('python')}
+              {status.manager.reason === 'manager-missing' && renderGuidedInstall('audio-cpp')}
+            </>
           )}
           {!running && managerReady && status.downloads.length === 0 && (
             <p className="vc-help">{t('settings.downloadNone')}</p>

@@ -85,6 +85,24 @@ export function apply(ctx: ClientContext): void {
     inject: () => ({
       getLocaleId: () => activeLocale(ctx),
       openShortcuts: actions.openShortcuts,
+      // Guided prerequisite installation: open a blank session with the
+      // prepared prompt as its unsent draft. Resolved lazily and optionally
+      // (like pluginNavigation above) so compositions without the workspace
+      // UI keep the settings page working — the page then falls back to a
+      // copyable prompt. 'append' keeps any text the user already typed in
+      // the reused blank instead of replacing it.
+      startGuidedSession: (prompt: string): boolean => {
+        try {
+          const uiWorkspace = ctx.get('uiWorkspace') as {
+            startSession?: (workspaceId: unknown, options: { prompt: string; whenDraftExists: 'append' }) => void
+          } | undefined
+          if (typeof uiWorkspace?.startSession !== 'function') return false
+          uiWorkspace.startSession(undefined, { prompt, whenDraftExists: 'append' })
+          return true
+        } catch {
+          return false
+        }
+      },
       canBrowseDirectories: (): boolean => {
         try {
           const roots = ctx.slots.snapshot?.('factory:directory.browser')

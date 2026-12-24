@@ -232,6 +232,11 @@ export declare const en: {
     readonly 'settings.downloadUnavailableManager': "In-app downloads need audio.cpp’s model manager. Install the full audio.cpp release or set the manager location under Advanced.";
     readonly 'settings.downloadUnavailablePython': "In-app downloads need the native model manager or Python 3. Install one of them, or set Python’s location under Advanced.";
     readonly 'settings.downloadPythonLink': "Download Python from python.org";
+    readonly 'settings.guidedInstallPython': "Install Python with a guided session";
+    readonly 'settings.guidedInstallAudioCpp': "Install audio.cpp with a guided session";
+    readonly 'settings.guidedSessionOpened': "A new session opened with the installation instructions in its message box, ready to send. Review them, then send — nothing runs until you send.";
+    readonly 'settings.guidedPromptCopied': "A session could not be opened from here. The installation instructions were copied — paste them into a new chat to start.";
+    readonly 'settings.guidedPromptReady': "A session could not be opened from here. Copy the instructions below into a new chat to start.";
     readonly 'settings.downloadUnavailableCatalog': "Downloads need audio.cpp’s model catalog. Check that the model_specs folder is present beside the program.";
     readonly 'settings.installedHeading': "Installed speech models";
     readonly 'settings.installedIntro': "Speech models already on this computer. Removing one deletes its files and frees the space it uses.";

@@ -7,6 +7,16 @@ Installation and setup guidance lives in [`README.md`](README.md).
 
 ### Added
 
+- **Guided installation sessions.** When a prerequisite is missing — Python 3
+  for model downloads, or the audio.cpp program itself — the settings page
+  now offers to open a new DSH session with step-by-step installation
+  instructions ready in the message box, adapted to your operating system
+  and using official sources only (python.org, your OS package manager, the
+  audio.cpp GitHub releases). Nothing runs until you review the instructions
+  and send them, and the session asks your confirmation before installing
+  anything; the plugin never runs an installer itself. Where DSH cannot
+  open a session from the settings page, the same instructions are copied
+  for pasting into a new chat instead.
 - **Optional automatic reading of assistant replies.** Under **Advanced**,
   **Read assistant replies aloud automatically** (off by default) reads
   each reply aloud as soon as it finishes while you are on the page — no

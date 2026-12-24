@@ -701,6 +701,76 @@ describe('SettingsPage', () => {
     expect(button.disabled).toBe(true)
   })
 
+  it('opens a guided Python session from the downloads notice when Python is missing', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({
+      manager: { state: 'unavailable', reason: 'python-missing' },
+    }))
+    const startGuidedSession = vi.fn<(prompt: string) => boolean>(() => true)
+    renderPage({ startGuidedSession })
+    await screen.findByLabelText(en['settings.downloadLabel'])
+    // The direct python.org route stays available beside the guided session.
+    const link = screen.getByRole('link', { name: en['settings.downloadPythonLink'] }) as HTMLAnchorElement
+    expect(link.href).toBe('https://www.python.org/downloads/')
+    fireEvent.click(screen.getByRole('button', { name: en['settings.guidedInstallPython'] }))
+    expect(startGuidedSession).toHaveBeenCalledTimes(1)
+    const prompt = startGuidedSession.mock.calls[0]?.[0] ?? ''
+    expect(prompt).toContain('Help me install Python 3')
+    expect(prompt).toContain('--version')
+    expect(prompt).toContain('https://www.python.org/downloads/')
+    expect(await screen.findByText(en['settings.guidedSessionOpened'])).toBeTruthy()
+    // The prompt travelled as the session draft: no fallback copy is shown.
+    expect(screen.queryByLabelText(en['settings.guidedInstallPython'])).toBeNull()
+  })
+
+  it('copies the guided prompt for manual pasting when no session opener is injected', async () => {
+    const writeText = vi.fn(async (_text: string) => undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    try {
+      apiMocks.fetchStatus.mockResolvedValue(status({
+        manager: { state: 'unavailable', reason: 'python-missing' },
+      }))
+      renderPage()
+      await screen.findByLabelText(en['settings.downloadLabel'])
+      fireEvent.click(screen.getByRole('button', { name: en['settings.guidedInstallPython'] }))
+      expect(await screen.findByText(en['settings.guidedPromptCopied'])).toBeTruthy()
+      expect(writeText).toHaveBeenCalledTimes(1)
+      const copied = writeText.mock.calls[0]?.[0] ?? ''
+      expect(copied).toContain('Help me install Python 3')
+      const box = screen.getByLabelText(en['settings.guidedInstallPython']) as HTMLTextAreaElement
+      expect(box.value).toBe(copied)
+      expect(box.readOnly).toBe(true)
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard')
+    }
+  })
+
+  it('offers a guided audio.cpp session while the program is not configured, and hides it once ready', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({
+      settings: { ...status().settings, cliPath: '' },
+      cli: { state: 'not-configured' },
+      ready: false,
+      setupIssue: 'cli',
+    }))
+    const startGuidedSession = vi.fn<(prompt: string) => boolean>(() => true)
+    const view = renderPage({ startGuidedSession })
+    await screen.findByLabelText(en['settings.cliLabel'])
+    expect(screen.getByText(en['settings.cliNotConfigured'])).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en['settings.guidedInstallAudioCpp'] }))
+    expect(startGuidedSession).toHaveBeenCalledTimes(1)
+    const prompt = startGuidedSession.mock.calls[0]?.[0] ?? ''
+    expect(prompt).toContain('Help me install audio.cpp')
+    expect(prompt).toContain('https://github.com/0xShug0/audio.cpp/releases/latest')
+    expect(prompt).toContain('--version')
+    expect(await screen.findByText(en['settings.guidedSessionOpened'])).toBeTruthy()
+    view.unmount()
+
+    apiMocks.fetchStatus.mockResolvedValue(status())
+    renderPage({ startGuidedSession })
+    await screen.findByText(en['settings.ready'])
+    expect(screen.queryByRole('button', { name: en['settings.guidedInstallAudioCpp'] })).toBeNull()
+    expect(screen.queryByRole('button', { name: en['settings.guidedInstallPython'] })).toBeNull()
+  })
+
   it('retries after a status load failure and keeps read-only profiles non-editable', async () => {
     apiMocks.fetchStatus.mockReset()
       .mockRejectedValueOnce(new ApiFailure('network'))

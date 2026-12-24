@@ -11,6 +11,13 @@ export interface SettingsPageProps {
     renderFactorySlot?: RenderDirectoryPicker;
     /** Whether DSH registered its adaptive directory picker factory. */
     canBrowseDirectories?: () => boolean;
+    /**
+     * Open a new DSH session with `prompt` as its unsent draft, for a guided
+     * prerequisite installation. Returns false when this DSH composition has
+     * no session opener; the settings page then offers the same prompt as
+     * copyable text instead of a dead button.
+     */
+    startGuidedSession?: (prompt: string) => boolean;
 }
 /**
  * Human-readable byte size for model footprints and free space: the number
