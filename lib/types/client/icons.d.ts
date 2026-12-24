@@ -15,7 +15,7 @@ export declare function CloseIcon({ size }: {
 export declare function UndoIcon({ size }: {
     size?: number;
 }): ReactNode;
-export declare function HistoryIcon({ size }: {
+export declare function GearIcon({ size }: {
     size?: number;
 }): ReactNode;
 export declare function CopyIcon({ size }: {

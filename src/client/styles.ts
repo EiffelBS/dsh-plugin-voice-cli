@@ -54,6 +54,15 @@ export const CLIENT_CSS = `
 .vc-listenNotice { font-size: 12px; line-height: 1.45; color: var(--dsw-alias-state-error-primary); }
 .vc-historyFoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; padding-top: 10px; }
 .vc-historyClear { color: var(--dsw-alias-state-error-primary); }
+.vc-quickPanel { max-height: min(560px, calc(100vh - 24px)); }
+.vc-quickSection { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; margin-bottom: 4px; border-bottom: 0.5px solid var(--dsw-alias-border-l1); }
+.vc-quickField { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.vc-quickLabel { font-weight: 500; line-height: 1.4; color: var(--dsw-alias-label-primary); }
+.vc-quickLoading { display: flex; align-items: center; gap: 8px; margin: 2px 0; color: var(--dsw-alias-label-secondary); }
+.vc-quickRetry { display: flex; }
+.vc-quickHistory { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.vc-quickHistory .vc-historyList { flex: 1 1 auto; }
+.vc-quickFoot { display: flex; justify-content: flex-end; padding-top: 10px; margin-top: 2px; border-top: 0.5px solid var(--dsw-alias-border-l1); }
 .vc-settings { display: flex; flex-direction: column; gap: 16px; margin: 8px 0 18px; padding: 16px 0 14px; border-top: 0.5px solid var(--dsw-alias-border-l1); border-bottom: 0.5px solid var(--dsw-alias-border-l1); font-size: 13px; line-height: 1.5; color: var(--dsw-alias-label-primary); }
 .vc-settingsHead { display: flex; flex-direction: column; gap: 4px; }
 .vc-settingsTitle { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--dsw-alias-label-primary); }

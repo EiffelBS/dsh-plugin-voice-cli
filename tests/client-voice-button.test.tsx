@@ -1,18 +1,19 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { VoiceCliStatus } from '../src/protocol.ts'
+import type { ModelView, VoiceCliStatus } from '../src/protocol.ts'
 import { en } from '../src/client/locales.ts'
 
 const apiMocks = vi.hoisted(() => ({
   fetchStatus: vi.fn(),
+  saveSettings: vi.fn(),
   transcribeWav: vi.fn(),
   speakText: vi.fn(),
 }))
 
 vi.mock('../src/client/api.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/client/api.ts')>()
-  return { ...actual, fetchStatus: apiMocks.fetchStatus, transcribeWav: apiMocks.transcribeWav, speakText: apiMocks.speakText }
+  return { ...actual, fetchStatus: apiMocks.fetchStatus, saveSettings: apiMocks.saveSettings, transcribeWav: apiMocks.transcribeWav, speakText: apiMocks.speakText }
 })
 
 const playerMocks = vi.hoisted(() => ({
@@ -226,8 +227,37 @@ function pushToTalkStatus(): VoiceCliStatus {
   return status({ settings: { ...status().settings, dictationMode: 'push-to-talk' } })
 }
 
+function quickModel(overrides: Partial<ModelView> & Pick<ModelView, 'id' | 'label' | 'family' | 'familyName'>): ModelView {
+  return {
+    precision: 'q8_0', sizeBytes: null, languages: ['en'], acceptsLanguage: true, status: 'supported',
+    voices: [], defaultVoice: '', ...overrides,
+  }
+}
+
+const quickAsrFast = quickModel({ id: 'asr_fast_q8', label: 'Fast ASR Q8', family: 'fast_asr', familyName: 'Fast ASR', languages: ['fr', 'en'] })
+const quickAsrAccurate = quickModel({ id: 'asr_accurate_q8', label: 'Accurate ASR Q8', family: 'accurate_asr', familyName: 'Accurate ASR', languages: ['en'] })
+const quickKokoro = quickModel({ id: 'kokoro_q8', label: 'Kokoro Q8', family: 'kokoro', familyName: 'Kokoro', languages: ['en', 'fr'], voices: ['alice', 'bob'], defaultVoice: 'alice' })
+const quickPiper = quickModel({ id: 'piper_q8', label: 'Piper Q8', family: 'piper', familyName: 'Piper', languages: ['en'] })
+
+/** Status with two installed speech models and two reading voices, automatic on both sides. */
+function quickOptionsStatus(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
+  return status({
+    settings: {
+      ...status().settings, model: '', language: 'fr', ttsModel: '', ttsVoice: 'alice', ttsLanguage: 'fr',
+    },
+    modelId: quickAsrFast.id,
+    autoModel: true,
+    models: [quickAsrFast, quickAsrAccurate],
+    ttsModelId: quickKokoro.id,
+    ttsAutoModel: true,
+    ttsModels: [quickKokoro, quickPiper],
+    ...overrides,
+  })
+}
+
 beforeEach(() => {
   apiMocks.fetchStatus.mockReset().mockResolvedValue(status())
+  apiMocks.saveSettings.mockReset().mockResolvedValue(undefined)
   apiMocks.transcribeWav.mockReset().mockResolvedValue('Bonjour le monde')
   recorderMocks.instances.length = 0
   recorderMocks.startImpl = undefined
@@ -512,7 +542,7 @@ describe('VoiceButton', () => {
     await dictate(button)
     await waitForIdleWithTranscript(button)
 
-    fireEvent.click(screen.getByRole('button', { name: en.history }))
+    fireEvent.click(screen.getByRole('button', { name: en.quickOptions }))
     const row = await screen.findByRole('button', { name: en.historyCopy })
     expect(row.textContent).toContain('Bonjour le monde')
     fireEvent.click(row)
@@ -521,7 +551,7 @@ describe('VoiceButton', () => {
 
     button.unmount()
     renderButton()
-    fireEvent.click(screen.getByRole('button', { name: en.history }))
+    fireEvent.click(screen.getByRole('button', { name: en.quickOptions }))
     const remountedRow = await screen.findByRole('button', { name: en.historyCopy })
     expect(remountedRow.textContent).toContain('Bonjour le monde')
   })
@@ -538,16 +568,20 @@ describe('VoiceButton', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: en.dictate })).toBeTruthy())
     expect(button.state.text).toBe('brouillon')
 
-    fireEvent.click(screen.getByRole('button', { name: en.history }))
+    fireEvent.click(screen.getByRole('button', { name: en.quickOptions }))
     const keptRow = await screen.findByRole('button', { name: en.historyCopy })
     expect(keptRow.textContent).toContain('Bonjour le monde')
   })
 
   it('shows the empty history state before any dictation', async () => {
     renderButton()
-    fireEvent.click(screen.getByRole('button', { name: en.history }))
+    fireEvent.click(screen.getByRole('button', { name: en.quickOptions }))
     expect(await screen.findByText(en.historyEmpty)).toBeTruthy()
     expect(screen.queryByRole('button', { name: en.historyClear })).toBeNull()
+    // With nothing installed, the choices point to the full settings below
+    // (the settings-page wording about downloading "below" would be wrong here).
+    expect(await screen.findByText(en.quickModelNone)).toBeTruthy()
+    expect(screen.getByText(en.quickReadingVoiceNone)).toBeTruthy()
   })
 
   it('erases the whole history only after confirmation', async () => {
@@ -555,13 +589,151 @@ describe('VoiceButton', () => {
     await dictate(button)
     await waitForIdleWithTranscript(button)
 
-    fireEvent.click(screen.getByRole('button', { name: en.history }))
+    fireEvent.click(screen.getByRole('button', { name: en.quickOptions }))
     expect(await screen.findByRole('button', { name: en.historyCopy })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: en.historyClear }))
     fireEvent.click(screen.getByRole('button', { name: en.historyClearConfirm }))
     await waitFor(() => expect(screen.getByText(en.historyEmpty)).toBeTruthy())
     expect(window.localStorage.getItem('dsh-plugin-voice-cli:transcriptions:v1')).toBeNull()
     expect(screen.getByText(en.historyCleared)).toBeTruthy()
+  })
+
+  it('opens quick options from the gear: effective choices, history section, and the full-settings link', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(quickOptionsStatus())
+    const { openSettings } = renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.quickOptions }))
+    const asrSelect = await screen.findByLabelText(en['settings.modelLabel']) as HTMLSelectElement
+    const ttsSelect = screen.getByLabelText(en['settings.readingVoiceLabel']) as HTMLSelectElement
+    // Automatic on both sides, with the models actually in use named.
+    expect(asrSelect.value).toBe('')
+    expect(ttsSelect.value).toBe('')
+    expect(screen.getByText(t('settings.modelAutoCurrent', { model: quickAsrFast.label }))).toBeTruthy()
+    expect(screen.getByText(t('settings.readingVoiceAutoCurrent', { model: quickKokoro.label }))).toBeTruthy()
+    // The history section lives in the same popup.
+    expect(screen.getByText(en.historyEmpty)).toBeTruthy()
+    // The footer link opens the plugin page and closes the popup.
+    fireEvent.click(screen.getByRole('button', { name: en.quickOpenFullSettings }))
+    expect(openSettings).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.queryByLabelText(en['settings.modelLabel'])).toBeNull())
+  })
+
+  it('saves a speech-model change immediately, resets an unsupported language, and refreshes the popup', async () => {
+    const updated = quickOptionsStatus({
+      settings: {
+        ...quickOptionsStatus().settings, model: quickAsrAccurate.id, language: 'auto',
+      },
+      modelId: quickAsrAccurate.id,
+      autoModel: false,
+    })
+    apiMocks.fetchStatus.mockReset()
+      .mockResolvedValueOnce(quickOptionsStatus())
+      .mockResolvedValueOnce(quickOptionsStatus())
+      .mockResolvedValue(updated)
+    renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.quickOptions }))
+    const asrSelect = await screen.findByLabelText(en['settings.modelLabel']) as HTMLSelectElement
+    fireEvent.change(asrSelect, { target: { value: quickAsrAccurate.id } })
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ model: quickAsrAccurate.id, language: 'auto' }))
+    await waitFor(() => expect(asrSelect.value).toBe(quickAsrAccurate.id))
+    expect(screen.queryByText(t('settings.modelAutoCurrent', { model: quickAsrFast.label }))).toBeNull()
+  })
+
+  it('saves a reading-voice change immediately and clears voice and language the new model does not declare', async () => {
+    const updated = quickOptionsStatus({
+      settings: {
+        ...quickOptionsStatus().settings, ttsModel: quickPiper.id, ttsVoice: '', ttsLanguage: 'auto',
+      },
+      ttsModelId: quickPiper.id,
+      ttsAutoModel: false,
+    })
+    apiMocks.fetchStatus.mockReset()
+      .mockResolvedValueOnce(quickOptionsStatus())
+      .mockResolvedValueOnce(quickOptionsStatus())
+      .mockResolvedValue(updated)
+    renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.quickOptions }))
+    const ttsSelect = await screen.findByLabelText(en['settings.readingVoiceLabel']) as HTMLSelectElement
+    fireEvent.change(ttsSelect, { target: { value: quickPiper.id } })
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ ttsModel: quickPiper.id, ttsVoice: '', ttsLanguage: 'auto' }))
+    await waitFor(() => expect(ttsSelect.value).toBe(quickPiper.id))
+  })
+
+  it('reports a failed quick save inside the popup, keeps the popup open, and shows the previous choice', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(quickOptionsStatus())
+    apiMocks.saveSettings.mockRejectedValue(new ApiFailure('config-save-failed', 409))
+    renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.quickOptions }))
+    const asrSelect = await screen.findByLabelText(en['settings.modelLabel']) as HTMLSelectElement
+    fireEvent.change(asrSelect, { target: { value: quickAsrAccurate.id } })
+    expect(await screen.findByText(en.quickSaveFailed)).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: en.quickOptions })).toBeTruthy()
+    await waitFor(() => expect(asrSelect.value).toBe(''))
+  })
+
+  it('shows a load failure with retry, recovers on retry, and closes on Escape and outside press', async () => {
+    apiMocks.fetchStatus.mockReset()
+      .mockResolvedValueOnce(quickOptionsStatus())
+      .mockRejectedValueOnce(new ApiFailure('network', 0))
+      .mockResolvedValue(quickOptionsStatus())
+    renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.quickOptions }))
+    expect(await screen.findByText(en['settings.loadError'])).toBeTruthy()
+    // History stays reachable even while the choices failed to load.
+    expect(screen.getByText(en.historyEmpty)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en['settings.retry'] }))
+    expect(await screen.findByLabelText(en['settings.modelLabel'])).toBeTruthy()
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByLabelText(en['settings.modelLabel'])).toBeNull())
+
+    fireEvent.click(screen.getByRole('button', { name: en.quickOptions }))
+    expect(await screen.findByLabelText(en['settings.modelLabel'])).toBeTruthy()
+    fireEvent.pointerDown(document.body)
+    await waitFor(() => expect(screen.queryByLabelText(en['settings.modelLabel'])).toBeNull())
+  })
+
+  it('disables the choices while a quick save is in flight and when settings are read-only', async () => {
+    let releaseSave!: () => void
+    apiMocks.fetchStatus.mockResolvedValue(quickOptionsStatus())
+    apiMocks.saveSettings.mockImplementation(() => new Promise<void>((resolve) => { releaseSave = resolve }))
+    renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.quickOptions }))
+    const asrSelect = await screen.findByLabelText(en['settings.modelLabel']) as HTMLSelectElement
+    const ttsSelect = screen.getByLabelText(en['settings.readingVoiceLabel']) as HTMLSelectElement
+    fireEvent.change(asrSelect, { target: { value: quickAsrAccurate.id } })
+    await waitFor(() => expect(asrSelect.disabled).toBe(true))
+    expect(ttsSelect.disabled).toBe(true)
+    act(() => { releaseSave() })
+    await waitFor(() => expect(asrSelect.disabled).toBe(false))
+
+    apiMocks.fetchStatus.mockResolvedValue(quickOptionsStatus({ editable: false }))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.click(screen.getByRole('button', { name: en.quickOptions }))
+    const readOnlySelect = await screen.findByLabelText(en['settings.modelLabel']) as HTMLSelectElement
+    expect(readOnlySelect.disabled).toBe(true)
+    expect(screen.getByText(en['settings.readOnly'])).toBeTruthy()
+  })
+
+  it('closes the popup when a dictation or a reading starts, so choices cannot land mid-run', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(quickOptionsStatus())
+    apiMocks.speakText.mockResolvedValue(new Blob([new Uint8Array(44)], { type: 'audio/wav' }))
+    const button = renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.quickOptions }))
+    expect(await screen.findByLabelText(en['settings.modelLabel'])).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en.dictate }))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    expect(screen.queryByRole('button', { name: en.quickOptions })).toBeNull()
+    expect(screen.queryByLabelText(en['settings.modelLabel'])).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: en.stop }))
+    await waitForIdleWithTranscript(button)
+
+    fireEvent.click(screen.getByRole('button', { name: en.quickOptions }))
+    expect(await screen.findByLabelText(en['settings.modelLabel'])).toBeTruthy()
+    button.seedDraft('Bonjour le monde')
+    fireEvent.click(screen.getByRole('button', { name: en.listen }))
+    await waitFor(() => expect(screen.getByText(en.playing)).toBeTruthy())
+    expect(screen.queryByRole('button', { name: en.quickOptions })).toBeNull()
+    expect(screen.queryByLabelText(en['settings.modelLabel'])).toBeNull()
   })
 
   it('push-to-talk: holding the shortcut records, releasing the main key transcribes and inserts', async () => {

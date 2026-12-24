@@ -27,6 +27,13 @@ export declare const en: {
     readonly historyCopied: "Copied";
     readonly historyCopy: "Copy transcription";
     readonly historyClose: "Close history";
+    readonly quickOptions: "Voice options";
+    readonly quickOpenFullSettings: "Open full settings";
+    readonly quickSaveFailed: "Could not save that change. Your previous choice is still in effect.";
+    readonly quickModelNone: "No speech model is installed yet. Open the full settings below to download one.";
+    readonly quickModelMissing: "The selected speech model is not installed. Choose another one above, or open the full settings below to download it.";
+    readonly quickReadingVoiceNone: "No reading voice is installed yet. Open the full settings below to download one.";
+    readonly quickReadingVoiceMissing: "The selected reading voice is not installed. Choose another one above, or open the full settings below to download it.";
     readonly 'install.title': "Before you dictate: install audio.cpp";
     readonly 'install.body': "Voice CLI uses audio.cpp for local speech recognition. audio.cpp and its speech models are not included: download the latest official release, unpack the whole archive, and keep its folders beside the program.";
     readonly 'install.windows': "Download for Windows";

@@ -24,6 +24,7 @@ import { cancelDownload, detectCli, failureCode, fetchStatus, pickProgramFile, r
 import { copyTextToClipboard } from './controls.ts'
 import { buildDiagnosticReport } from './diagnostic.ts'
 import { CopyIcon, FileIcon, FolderIcon, PasteIcon, StarIcon } from './icons.tsx'
+import { groupModelsByFamily, readingVoicePatch, speechModelPatch } from './model-selection.ts'
 import {
   AUDIO_CPP_CREATOR_AVATAR_URL,
   AUDIO_CPP_CREATOR_NAME,
@@ -193,12 +194,6 @@ function languageLabel(code: string, localeId: string): string {
   return code.toUpperCase()
 }
 
-interface ModelGroup {
-  family: string
-  familyName: string
-  models: ModelView[]
-}
-
 /** Render the plugin's own settings card in the Plugins page bundle detail view. */
 export function SettingsPage(props: SettingsPageProps): ReactNode {
   const t: Translate = typeof props.t === 'function' ? props.t : fallbackTranslate
@@ -328,19 +323,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
     return status.ttsAutoModel ? status.ttsModels.find(model => model.id === status.ttsModelId) : undefined
   }, [status, draft])
 
-  const ttsModelGroups = useMemo((): ModelGroup[] => {
-    if (status === null) return []
-    const groups = new Map<string, ModelGroup>()
-    for (const model of status.ttsModels) {
-      let group = groups.get(model.family)
-      if (group === undefined) {
-        group = { family: model.family, familyName: model.familyName, models: [] }
-        groups.set(model.family, group)
-      }
-      group.models.push(model)
-    }
-    return [...groups.values()]
-  }, [status])
+  const ttsModelGroups = useMemo(() => (status === null ? [] : groupModelsByFamily(status.ttsModels)), [status])
 
   const availableLanguages = useMemo(() => {
     if (draftModel === undefined || !draftModel.acceptsLanguage) return []
@@ -353,19 +336,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
     return options
   }, [availableLanguages, localeId])
 
-  const modelGroups = useMemo((): ModelGroup[] => {
-    if (status === null) return []
-    const groups = new Map<string, ModelGroup>()
-    for (const model of status.models) {
-      let group = groups.get(model.family)
-      if (group === undefined) {
-        group = { family: model.family, familyName: model.familyName, models: [] }
-        groups.set(model.family, group)
-      }
-      group.models.push(model)
-    }
-    return [...groups.values()]
-  }, [status])
+  const modelGroups = useMemo(() => (status === null ? [] : groupModelsByFamily(status.models)), [status])
 
   const loadAgain = useCallback((): void => {
     setLoadState('loading')
@@ -378,24 +349,10 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
     setDraft(previous => {
       if (previous === null) return previous
       const next = { ...previous, [key]: value }
-      if (key === 'model') {
-        const nextModel = value === ''
-          ? (status?.autoModel ? status.models.find(model => model.id === status.modelId) : undefined)
-          : status?.models.find(model => model.id === value)
-        const languages = nextModel?.acceptsLanguage ? nextModel.languages : []
-        if (next.language !== 'auto' && !languages.includes(next.language)) next.language = 'auto'
-      }
-      if (key === 'ttsModel') {
-        const nextTtsModel = value === ''
-          ? (status?.ttsAutoModel ? status.ttsModels.find(model => model.id === status.ttsModelId) : undefined)
-          : status?.ttsModels.find(model => model.id === value)
-        if (next.ttsVoice !== '' && !(nextTtsModel?.voices.includes(next.ttsVoice) ?? false)) next.ttsVoice = ''
-        if (next.ttsLanguage !== 'auto' && next.ttsLanguage !== ''
-          && (nextTtsModel?.languages.length ?? 0) > 0
-          && !(nextTtsModel?.languages.includes(next.ttsLanguage) ?? false)) {
-          next.ttsLanguage = 'auto'
-        }
-      }
+      // Dependent values (language, built-in voice, reading language) follow
+      // the same resets as the quick options popup: see model-selection.ts.
+      if (key === 'model' && status !== null) Object.assign(next, speechModelPatch(status, value, next.language))
+      if (key === 'ttsModel' && status !== null) Object.assign(next, readingVoicePatch(status, value, next.ttsVoice, next.ttsLanguage))
       return next
     })
   }, [status])

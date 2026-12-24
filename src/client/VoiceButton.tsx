@@ -1,8 +1,8 @@
 /** Composer microphone activity: dictation, draft insertion, and undo of the last transcript. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
-import { DEFAULT_RECORDING_SECONDS, normalizeDictationMode, normalizeSilenceStopSeconds, type DictationMode, type VoiceCliStatus } from '../protocol.ts'
-import { failureCode, fetchStatus, speakText, transcribeWav } from './api.ts'
+import { DEFAULT_RECORDING_SECONDS, normalizeDictationMode, normalizeSilenceStopSeconds, type ConfigSaveRequest, type DictationMode, type VoiceCliStatus } from '../protocol.ts'
+import { failureCode, fetchStatus, saveSettings, speakText, transcribeWav } from './api.ts'
 import {
   copyTextToClipboard,
   dispatchEditorUndo,
@@ -15,8 +15,9 @@ import {
   type VoiceControl,
 } from './controls.ts'
 import { addToHistory, clearHistory, loadHistory, type TranscriptionHistoryEntry } from './history.ts'
-import { HistoryPanel } from './HistoryPanel.tsx'
-import { CloseIcon, HistoryIcon, MicrophoneIcon, SpeakerIcon, StopIcon, UndoIcon } from './icons.tsx'
+import { CloseIcon, GearIcon, MicrophoneIcon, SpeakerIcon, StopIcon, UndoIcon } from './icons.tsx'
+import { readingVoicePatch, speechModelPatch } from './model-selection.ts'
+import { QuickOptionsPanel } from './QuickOptionsPanel.tsx'
 import { playAudioBlob, stopCurrentPlayback } from './player.ts'
 import { RecorderError, VoiceRecorder } from './recorder.ts'
 import { CLIENT_CSS } from './styles.ts'
@@ -177,11 +178,19 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   const [limitSeconds, setLimitSeconds] = useState<number>(DEFAULT_RECORDING_SECONDS)
   const [lastUndo, setLastUndo] = useState<LastUndo | null>(null)
   const [announcement, setAnnouncement] = useState<string>('')
-  const [historyOpen, setHistoryOpen] = useState(false)
+  const [optionsOpen, setOptionsOpen] = useState(false)
   const [historyEntries, setHistoryEntries] = useState<readonly TranscriptionHistoryEntry[]>([])
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null)
   const [confirmClear, setConfirmClear] = useState(false)
-  const [historyPos, setHistoryPos] = useState({ left: 8, bottom: 8 })
+  const [optionsPos, setOptionsPos] = useState({ left: 8, bottom: 8 })
+  // Quick-options status, fetched fresh every time the popup opens and after
+  // every immediate save, so the popup never edits a stale selection.
+  const [quickStatus, setQuickStatus] = useState<VoiceCliStatus | null>(null)
+  const [quickLoading, setQuickLoading] = useState(false)
+  const [quickLoadFailed, setQuickLoadFailed] = useState(false)
+  const [quickSaving, setQuickSaving] = useState(false)
+  const [quickSaveErrorKey, setQuickSaveErrorKey] = useState<string | null>(null)
+  const [quickSettingsFailed, setQuickSettingsFailed] = useState(false)
   const [, setDraftTick] = useState(0)
   const generation = useRef(0)
   const rootRef = useRef<HTMLSpanElement>(null)
@@ -194,11 +203,12 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
   const autoStopRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const maxDurationRef = useRef<number>(DEFAULT_RECORDING_SECONDS)
-  const historyBtnRef = useRef<HTMLButtonElement>(null)
-  const historyPanelRef = useRef<HTMLDivElement>(null)
-  const historyCloseRef = useRef<HTMLButtonElement>(null)
+  const optionsBtnRef = useRef<HTMLButtonElement>(null)
+  const optionsPanelRef = useRef<HTMLDivElement>(null)
+  const optionsCloseRef = useRef<HTMLButtonElement>(null)
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const historyViaKeyboardRef = useRef(false)
+  const optionsViaKeyboardRef = useRef(false)
+  const quickGenerationRef = useRef(0)
   // Push-to-talk run state. The dictation mode is refreshed by every status
   // fetch (mount warm-up and dictation start); pushToTalk* describe the run
   // in flight and are only set when it began from a shortcut press.
@@ -267,7 +277,9 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     setPending(undefined)
     setFeedback(null)
     setElapsed(0)
-    setHistoryOpen(false)
+    // Any reset closes the quick options popup and drops its pending fetch.
+    quickGenerationRef.current += 1
+    setOptionsOpen(false)
     setConfirmClear(false)
     setPhase('idle')
   }, [cancelActive, clearPushToTalk])
@@ -275,6 +287,9 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   const showFeedback = useCallback((next: Feedback): void => {
     cancelActive()
     clearPushToTalk()
+    quickGenerationRef.current += 1
+    setOptionsOpen(false)
+    setConfirmClear(false)
     setPending(undefined)
     pendingRef.current = undefined
     setElapsed(0)
@@ -344,6 +359,11 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
    */
   const listenToDraft = useCallback(async (): Promise<void> => {
     if (locked || phase !== 'idle') return
+    // A reading takes over the toolbar: the quick options close first, so a
+    // voice choice can never land while synthesis is running.
+    quickGenerationRef.current += 1
+    setOptionsOpen(false)
+    setConfirmClear(false)
     stopCurrentPlayback()
     stopPlaybackRef.current = undefined
     const run = ++listenGenerationRef.current
@@ -484,7 +504,8 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     setFeedback(null)
     setAnnouncement('')
     setElapsed(0)
-    setHistoryOpen(false)
+    quickGenerationRef.current += 1
+    setOptionsOpen(false)
     setConfirmClear(false)
     setPhase('checking')
 
@@ -719,6 +740,11 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   useEffect(() => {
     if (locked && phase !== 'idle') resetToIdle()
     if (locked && listenPhase !== 'idle') stopListening()
+    if (locked) {
+      quickGenerationRef.current += 1
+      setOptionsOpen(false)
+      setConfirmClear(false)
+    }
   }, [locked, phase, listenPhase, resetToIdle, stopListening])
 
   // Warm the probe cache so the first click can start recording quickly.
@@ -768,29 +794,122 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     if (!opened) setFeedback({ key: 'setupManual', tone: 'error', action: 'none' })
   }, [openSettings])
 
-  const HISTORY_PANEL_WIDTH = 340
+  const QUICK_PANEL_WIDTH = 340
 
-  const openHistory = useCallback((): void => {
+  // Fresh status every time the popup opens, and a retry path after a failed
+  // load: the choices always edit the selections the Host currently resolves.
+  const loadQuickStatus = useCallback(async (): Promise<void> => {
+    const run = ++quickGenerationRef.current
+    setQuickLoading(true)
+    setQuickLoadFailed(false)
+    try {
+      const next = await fetchStatus(true)
+      if (run !== quickGenerationRef.current) return
+      setQuickStatus(next)
+    } catch {
+      if (run !== quickGenerationRef.current) return
+      setQuickLoadFailed(true)
+    } finally {
+      if (run === quickGenerationRef.current) setQuickLoading(false)
+    }
+  }, [])
+
+  /**
+   * Save one quick choice immediately (the settings are volatile) and refresh
+   * the status so the selects show the Host-resolved result. A failure is
+   * reported inside the popup and keeps the previous choice on screen; the
+   * popup stays open either way. Blocked while a dictation, a reading, or
+   * another quick save is running.
+   */
+  const changeQuickSetting = useCallback(async (patch: ConfigSaveRequest): Promise<void> => {
+    if (locked || phase !== 'idle' || listenPhase !== 'idle' || quickSaving || quickStatus === null || !quickStatus.editable) return
+    const changed: ConfigSaveRequest = {}
+    for (const [key, value] of Object.entries(patch)) {
+      if (value !== undefined && quickStatus.settings[key as keyof typeof quickStatus.settings] !== value) {
+        changed[key as keyof ConfigSaveRequest] = value
+      }
+    }
+    if (Object.keys(changed).length === 0) return
+    const run = ++quickGenerationRef.current
+    setQuickSaving(true)
+    setQuickSaveErrorKey(null)
+    setQuickSettingsFailed(false)
+    try {
+      await saveSettings(changed)
+      try {
+        const next = await fetchStatus(true)
+        if (run !== quickGenerationRef.current) return
+        setQuickStatus(next)
+        setQuickLoadFailed(false)
+        setAnnouncement('settings.saved')
+      } catch {
+        if (run !== quickGenerationRef.current) return
+        setQuickLoadFailed(true)
+      }
+    } catch (error) {
+      if (run !== quickGenerationRef.current) return
+      const code = failureCode(error)
+      setQuickSaveErrorKey(code === 'download-busy' ? 'settings.downloadBusySave' : 'quickSaveFailed')
+    } finally {
+      if (run === quickGenerationRef.current) setQuickSaving(false)
+    }
+  }, [locked, listenPhase, phase, quickSaving, quickStatus])
+
+  const changeQuickSpeechModel = useCallback((modelId: string): void => {
+    if (quickStatus === null) return
+    void changeQuickSetting(speechModelPatch(quickStatus, modelId))
+  }, [changeQuickSetting, quickStatus])
+
+  const changeQuickReadingVoice = useCallback((ttsModelId: string): void => {
+    if (quickStatus === null) return
+    void changeQuickSetting(readingVoicePatch(quickStatus, ttsModelId))
+  }, [changeQuickSetting, quickStatus])
+
+  const openFullSettingsFromOptions = useCallback((): void => {
+    let opened = false
+    try {
+      opened = openSettings?.() === true
+    } catch {
+      opened = false
+    }
+    if (!opened) {
+      setQuickSettingsFailed(true)
+      return
+    }
+    quickGenerationRef.current += 1
+    setOptionsOpen(false)
+    setConfirmClear(false)
+  }, [openSettings])
+
+  const openOptions = useCallback((): void => {
     setHistoryEntries(loadHistory())
     setConfirmClear(false)
     setCopiedIndex(null)
-    const button = historyBtnRef.current
+    setQuickSaveErrorKey(null)
+    setQuickSettingsFailed(false)
+    setQuickStatus(null)
+    setQuickLoadFailed(false)
+    const button = optionsBtnRef.current
     if (button !== null) {
       const rect = button.getBoundingClientRect()
-      const width = Math.min(HISTORY_PANEL_WIDTH, window.innerWidth - 16)
+      const width = Math.min(QUICK_PANEL_WIDTH, window.innerWidth - 16)
       const left = Math.min(Math.max(rect.right - width, 8), Math.max(8, window.innerWidth - 8 - width))
       const bottom = Math.max(8, window.innerHeight - rect.top + 8)
-      setHistoryPos({ left, bottom })
+      setOptionsPos({ left, bottom })
     }
-    setHistoryOpen(true)
-  }, [])
+    setOptionsOpen(true)
+    void loadQuickStatus()
+  }, [loadQuickStatus])
 
-  const closeHistory = useCallback((): void => {
-    setHistoryOpen(false)
+  const closeOptions = useCallback((): void => {
+    quickGenerationRef.current += 1
+    setQuickLoading(false)
+    setQuickSaving(false)
+    setOptionsOpen(false)
     setConfirmClear(false)
     const editor = locateEditor()
     if (editor !== null) focusDraftEditor(editor)
-    else historyBtnRef.current?.focus()
+    else optionsBtnRef.current?.focus()
   }, [locateEditor])
 
   const copyHistoryEntry = useCallback(async (entry: TranscriptionHistoryEntry, index: number): Promise<void> => {
@@ -821,26 +940,29 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   // Keyboard-opened panels take focus so the list is reachable at once; a
   // mouse click leaves focus in the draft, matching the composer's rule.
   useEffect(() => {
-    if (historyOpen && historyViaKeyboardRef.current) historyCloseRef.current?.focus()
-  }, [historyOpen])
+    if (optionsOpen && optionsViaKeyboardRef.current) optionsCloseRef.current?.focus()
+  }, [optionsOpen])
 
   useEffect(() => {
-    if (!historyOpen) return
+    if (!optionsOpen) return
     const onPointerDown = (event: PointerEvent): void => {
       const target = event.target as Node
-      if (historyPanelRef.current?.contains(target) === true) return
-      if (historyBtnRef.current?.contains(target) === true) return
-      setHistoryOpen(false)
+      if (optionsPanelRef.current?.contains(target) === true) return
+      if (optionsBtnRef.current?.contains(target) === true) return
+      quickGenerationRef.current += 1
+      setQuickLoading(false)
+      setOptionsOpen(false)
       setConfirmClear(false)
     }
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
         event.preventDefault()
-        closeHistory()
+        closeOptions()
       }
     }
     const onResize = (): void => {
-      setHistoryOpen(false)
+      quickGenerationRef.current += 1
+      setOptionsOpen(false)
       setConfirmClear(false)
     }
     document.addEventListener('pointerdown', onPointerDown)
@@ -851,7 +973,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
       document.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('resize', onResize)
     }
-  }, [historyOpen, closeHistory])
+  }, [optionsOpen, closeOptions])
 
   // Keep focus in the draft when a toolbar control is pressed with the mouse;
   // keyboard activation still focuses the buttons normally.
@@ -931,36 +1053,47 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
           </button>
         )}
         <button
-          ref={historyBtnRef}
+          ref={optionsBtnRef}
           type="button"
           className="vc-trigger"
-          aria-label={t('history')}
-          title={t('history')}
-          aria-expanded={historyOpen}
+          aria-label={t('quickOptions')}
+          title={t('quickOptions')}
+          aria-expanded={optionsOpen}
           disabled={locked}
           onMouseDown={keepComposerFocus}
           onClick={(event) => {
-            historyViaKeyboardRef.current = event.detail === 0
-            if (historyOpen) closeHistory()
-            else openHistory()
+            optionsViaKeyboardRef.current = event.detail === 0
+            if (optionsOpen) closeOptions()
+            else openOptions()
           }}
         >
-          <HistoryIcon size={16} />
+          <GearIcon size={16} />
         </button>
-        {historyOpen && (
-          <HistoryPanel
+        {optionsOpen && (
+          <QuickOptionsPanel
             t={t}
+            status={quickStatus}
+            quickLoading={quickLoading}
+            quickLoadFailed={quickLoadFailed}
+            quickSaving={quickSaving}
+            quickSaveErrorKey={quickSaveErrorKey}
+            quickSettingsFailed={quickSettingsFailed}
+            quickDisabled={locked || phase !== 'idle' || listenPhase !== 'idle'}
+            onSpeechModelChange={changeQuickSpeechModel}
+            onReadingVoiceChange={changeQuickReadingVoice}
+            onRetryStatus={() => { void loadQuickStatus() }}
+            onOpenFullSettings={openFullSettingsFromOptions}
             entries={historyEntries}
             copiedIndex={copiedIndex}
             confirmClear={confirmClear}
-            style={{ left: historyPos.left, bottom: historyPos.bottom }}
-            panelRef={historyPanelRef}
-            closeRef={historyCloseRef}
+            style={{ left: optionsPos.left, bottom: optionsPos.bottom }}
+            panelRef={optionsPanelRef}
+            closeRef={optionsCloseRef}
             onCopy={(entry, index) => { void copyHistoryEntry(entry, index) }}
             onRequestClear={() => { setConfirmClear(true) }}
             onConfirmClear={confirmClearHistory}
             onCancelClear={() => { setConfirmClear(false) }}
-            onClose={closeHistory}
+            onClose={closeOptions}
           />
         )}
       </span>

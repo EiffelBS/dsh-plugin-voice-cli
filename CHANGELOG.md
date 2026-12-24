@@ -3,6 +3,23 @@
 What changed in each release, written for the people using the plugin.
 Installation and setup guidance lives in [`README.md`](README.md).
 
+## Unreleased
+
+### Added
+
+- **Quick voice options in the composer.** The gear button beside the
+  microphone now opens a small popup with the **Speech model** and **Reading
+  voice** choices at the top — the same installed models and the same
+  **Automatic** resolution as the settings page. Changing one saves it
+  immediately (these settings are volatile, so the next dictation or reading
+  already uses it), refreshes the choices, and reports a failed save inside
+  the popup instead of closing it; the choices are unavailable while a
+  dictation or a reading is running. The transcription history follows in the
+  same popup, unchanged — copy any of the last 20 transcriptions back in a
+  click, or clear them after confirmation — and **Open full settings** at the
+  bottom opens the plugin page, which keeps downloads, model removal, and
+  every other setting.
+
 ## 0.3.0 - 2026-12-24
 
 ### Added
