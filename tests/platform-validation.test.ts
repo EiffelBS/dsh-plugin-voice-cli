@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -216,7 +216,9 @@ describe('Homebrew layout on disk', () => {
     mkdirSync(join(root, 'opt', 'audio-cpp'), { recursive: true })
     symlinkSync(libexec, optLibexec, 'dir')
     const viaOpt = join(optLibexec, 'bin', 'audiocpp_cli')
-    expect(findSpecsDirForCli(viaOpt, '')).toBe(join(libexec, 'model_specs'))
+    // Canonicalized through the symlink: compare against the real keg path
+    // (macOS tmpdirs live under a /var -> /private/var symlink).
+    expect(findSpecsDirForCli(viaOpt, '')).toBe(realpathSync(join(libexec, 'model_specs')))
     expect(findSpecsDirForCli(cliPath, '')).toBe(join(libexec, 'model_specs'))
   })
 

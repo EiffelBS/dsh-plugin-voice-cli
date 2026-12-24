@@ -123,6 +123,11 @@ function canonicalOptRoot(root: string, api: PathApi, useFs: boolean): string {
   const segments = root.split(api.sep)
   const index = segments.findIndex((segment, position) => segment === 'opt' && segments[position + 1] === 'audio-cpp')
   if (index < 0) return root
+  // The symlink may sit at the opt link itself (real Homebrew) or one level
+  // below it (an `opt/audio-cpp/libexec` link): resolving the root itself
+  // covers both spellings whenever the target is a Cellar keg.
+  const resolvedRoot = realpathOf(root)
+  if (resolvedRoot !== undefined && resolvedRoot.split(api.sep).includes('Cellar')) return resolvedRoot
   const link = segments.slice(0, index + 2).join(api.sep) || api.sep
   const real = realpathOf(link)
   if (real === undefined) return root
