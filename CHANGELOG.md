@@ -19,6 +19,16 @@ Installation and setup guidance lives in [`README.md`](README.md).
   click, or clear them after confirmation — and **Open full settings** at the
   bottom opens the plugin page, which keeps downloads, model removal, and
   every other setting.
+- **Optional automatic read-back of dictations.** Under **Advanced**,
+  **Read the transcript aloud after inserting it** (off by default) now reads
+  just the inserted text aloud as soon as dictation finishes — after a direct
+  insertion and after clicking **Insert** on a transcript kept aside because
+  the draft changed — with no extra click and never the whole draft. The
+  reading starts only once the text is safely in the draft, needs an
+  installed reading voice, and stays silent if there is none or if the voice
+  is busy; a failed reading only announces itself discreetly and never
+  blocks dictation, and a new dictation or listening elsewhere stops it. The
+  copyable diagnostic reports the choice.
 
 ## 0.3.0 - 2026-12-24
 

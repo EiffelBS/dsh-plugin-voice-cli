@@ -43,7 +43,7 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     settings: {
       cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: '', model: '', backend: 'auto', language: 'fr',
       pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0',
-      dictationMode: 'toggle', silenceStopSeconds: '0', ttsModel: '', ttsVoice: '', ttsLanguage: 'auto',
+      dictationMode: 'toggle', silenceStopSeconds: '0', ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off',
     },
     editable: true,
     maxDurationSeconds: 120,

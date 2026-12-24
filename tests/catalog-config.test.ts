@@ -6,11 +6,13 @@ import { parseSettingsPatch, readSettings, type Config } from '../src/host/confi
 import { VoiceCliError } from '../src/host/errors.ts'
 import { validateWav } from '../src/host/wav.ts'
 import {
+  AUTO_READ_AFTER_INSERT_OPTIONS,
   DICTATION_MODE_OPTIONS,
   IDLE_UNLOAD_OPTIONS_MS,
   MAX_UPLOAD_BYTES,
   RECORDING_DURATION_OPTIONS,
   SILENCE_STOP_OPTIONS_SECONDS,
+  normalizeAutoReadAfterInsert,
   normalizeDictationMode,
   normalizeIdleUnloadMs,
   normalizeMaxDurationSeconds,
@@ -194,7 +196,7 @@ describe('configuration', () => {
       idleUnloadMs: '600000',
       dictationMode: 'toggle',
       silenceStopSeconds: '0',
-    ttsModel: '', ttsVoice: '', ttsLanguage: 'auto',
+    ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off',
     })
     state.cliPath = 'C:/second/audiocpp_cli.exe'
     state.language = 'auto'
@@ -261,6 +263,22 @@ describe('configuration', () => {
     expect(parseSettingsPatch({ silenceStopSeconds: '0' })).toEqual({ ok: true, patch: { silenceStopSeconds: '0' } })
     expect(parseSettingsPatch({ silenceStopSeconds: '4' }).ok).toBe(false)
     expect(parseSettingsPatch({ silenceStopSeconds: '' }).ok).toBe(false)
+  })
+
+  it('keeps automatic read-after-insert off unless explicitly enabled', () => {
+    expect(AUTO_READ_AFTER_INSERT_OPTIONS).toEqual(['off', 'on'])
+    expect(normalizeAutoReadAfterInsert('on')).toBe('on')
+    expect(normalizeAutoReadAfterInsert(' on ')).toBe('on')
+    expect(normalizeAutoReadAfterInsert('off')).toBe('off')
+    expect(normalizeAutoReadAfterInsert('yes')).toBe('off')
+    expect(normalizeAutoReadAfterInsert(undefined)).toBe('off')
+    expect(readSettings({ autoReadAfterInsert: 'on' }).autoReadAfterInsert).toBe('on')
+    expect(readSettings({ autoReadAfterInsert: 'banana' }).autoReadAfterInsert).toBe('off')
+    expect(readSettings({}).autoReadAfterInsert).toBe('off')
+    expect(parseSettingsPatch({ autoReadAfterInsert: 'on' })).toEqual({ ok: true, patch: { autoReadAfterInsert: 'on' } })
+    expect(parseSettingsPatch({ autoReadAfterInsert: 'off' })).toEqual({ ok: true, patch: { autoReadAfterInsert: 'off' } })
+    expect(parseSettingsPatch({ autoReadAfterInsert: 'yes' }).ok).toBe(false)
+    expect(parseSettingsPatch({ autoReadAfterInsert: '' }).ok).toBe(false)
   })
 
   it('defaults the idle unload to ten minutes unless a bounded step is chosen', () => {

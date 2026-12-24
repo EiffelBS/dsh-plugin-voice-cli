@@ -36,7 +36,7 @@ export declare const MAX_TTS_TEXT_CHARS = 12000;
  * far below this; the bound only refuses a runaway or corrupt output file.
  */
 export declare const MAX_TTS_AUDIO_BYTES: number;
-export declare const SETTINGS_KEYS: readonly ["cliPath", "modelsRoot", "model", "backend", "language", "pythonPath", "modelManagerPath", "maxDurationSeconds", "persistentServer", "idleUnloadMs", "dictationMode", "silenceStopSeconds", "ttsModel", "ttsVoice", "ttsLanguage"];
+export declare const SETTINGS_KEYS: readonly ["cliPath", "modelsRoot", "model", "backend", "language", "pythonPath", "modelManagerPath", "maxDurationSeconds", "persistentServer", "idleUnloadMs", "dictationMode", "silenceStopSeconds", "ttsModel", "ttsVoice", "ttsLanguage", "autoReadAfterInsert"];
 export type SettingsKey = (typeof SETTINGS_KEYS)[number];
 /** Persisted plugin configuration with every field resolved to a string. */
 export interface VoiceCliSettings {
@@ -99,6 +99,14 @@ export interface VoiceCliSettings {
      * declared languages is ignored rather than failing the synthesis.
      */
     ttsLanguage: string;
+    /**
+     * Automatic read-aloud of a freshly inserted transcript, stored as 'off'
+     * (default) or 'on'. Only the exact opt-in value 'on' enables it, and the
+     * browser half additionally requires an installed reading voice before it
+     * reads the inserted text back: any other stored string keeps the
+     * historical insertion-only behaviour.
+     */
+    autoReadAfterInsert: string;
 }
 /**
  * Resolve a stored setting (number or numeric string) to one of the offered
@@ -149,6 +157,16 @@ export declare const DEFAULT_SILENCE_STOP_SECONDS: SilenceStopSeconds;
  * back to off, so a hand-edited config cannot stop recordings by surprise.
  */
 export declare function normalizeSilenceStopSeconds(value: unknown): SilenceStopSeconds;
+/** Canonical values accepted for the automatic read-after-insert setting. */
+export declare const AUTO_READ_AFTER_INSERT_OPTIONS: readonly ["off", "on"];
+export type AutoReadAfterInsertMode = (typeof AUTO_READ_AFTER_INSERT_OPTIONS)[number];
+/**
+ * Resolve a stored automatic read-after-insert setting. Only the exact
+ * opt-in value 'on' enables the automatic reading; anything else
+ * (including a missing value) keeps insertion silent, so an unknown
+ * stored string can never start speaking a transcript by surprise.
+ */
+export declare function normalizeAutoReadAfterInsert(value: unknown): AutoReadAfterInsertMode;
 export type VoiceCliErrorCode = 'not-configured' | 'cli-missing' | 'cli-failed' | 'catalog-missing' | 'model-missing' | 'backend-unavailable' | 'invalid-audio' | 'audio-too-long' | 'text-too-long' | 'empty' | 'busy' | 'timeout' | 'cancelled' | 'download-unavailable' | 'download-busy' | 'insufficient-disk-space' | 'model-active' | 'unknown-package' | 'invalid-request' | 'request-too-large' | 'forbidden' | 'method-not-allowed' | 'config-unavailable' | 'config-save-failed' | 'internal';
 export interface ApiError {
     ok: false;

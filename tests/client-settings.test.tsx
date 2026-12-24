@@ -65,7 +65,7 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     settings: {
       cliPath: 'E:/tools/audio/audiocpp_cli.exe', modelsRoot: 'E:/models', model: '', backend: 'auto', language: 'fr',
       pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle', silenceStopSeconds: '0',
-    ttsModel: '', ttsVoice: '', ttsLanguage: 'auto',
+    ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off',
     },
     editable: true,
     maxDurationSeconds: 120,
@@ -474,6 +474,39 @@ describe('SettingsPage', () => {
     fireEvent.click(save)
     await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ silenceStopSeconds: '2' }))
     await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
+  })
+
+  it('saves the advanced automatic read-after-insert choice, off by default', async () => {
+    const saved = status({
+      settings: { ...status().settings, autoReadAfterInsert: 'on' },
+    })
+    apiMocks.fetchStatus.mockReset().mockResolvedValueOnce(status()).mockResolvedValueOnce(saved)
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    const select = screen.getByLabelText(en['settings.autoReadAfterInsertLabel']) as HTMLSelectElement
+    expect(select.value).toBe('off')
+    expect([...select.options].map(option => option.value)).toEqual(['off', 'on'])
+    expect(screen.getByText(en['settings.autoReadAfterInsertHelp'])).toBeTruthy()
+    fireEvent.change(select, { target: { value: 'on' } })
+    // No reading voice is installed in this fixture, so the choice says
+    // plainly that nothing will be read aloud yet.
+    expect(screen.getByText(en['settings.autoReadAfterInsertHelpNoVoice'])).toBeTruthy()
+    const save = screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    fireEvent.click(save)
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ autoReadAfterInsert: 'on' }))
+    await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
+  })
+
+  it('keeps the general automatic-reading note while a reading voice is installed', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({
+      settings: { ...status().settings, autoReadAfterInsert: 'on' },
+      ttsModelId: 'kokoro_82m_q8_0',
+    }))
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    expect(screen.getByText(en['settings.autoReadAfterInsertHelp'])).toBeTruthy()
+    expect(screen.queryByText(en['settings.autoReadAfterInsertHelpNoVoice'])).toBeNull()
   })
 
   it('offers the speech-detection download while the silence stop is on without a model', async () => {

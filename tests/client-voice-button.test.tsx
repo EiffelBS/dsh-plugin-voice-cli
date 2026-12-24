@@ -78,7 +78,7 @@ const t: Translate = (key, params) => {
 function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
   return {
     pluginVersion: '0.1.1',
-    settings: { cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: 'C:/models', model: '', backend: 'auto', language: 'fr', pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle', silenceStopSeconds: '0', ttsModel: '', ttsVoice: '', ttsLanguage: 'auto' },
+    settings: { cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: 'C:/models', model: '', backend: 'auto', language: 'fr', pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle', silenceStopSeconds: '0', ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off' },
     editable: true,
     maxDurationSeconds: 120,
     silenceStopSeconds: 0,
@@ -225,6 +225,16 @@ function visibleControlFor(button: ReturnType<typeof renderButton>): VoiceContro
 
 function pushToTalkStatus(): VoiceCliStatus {
   return status({ settings: { ...status().settings, dictationMode: 'push-to-talk' } })
+}
+
+/** Automatic read-after-insert on, with a reading voice installed. */
+function autoReadStatus(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
+  return status({
+    settings: { ...status().settings, autoReadAfterInsert: 'on' },
+    ttsModelId: 'kokoro_82m_q8_0',
+    ttsAutoModel: true,
+    ...overrides,
+  })
 }
 
 function quickModel(overrides: Partial<ModelView> & Pick<ModelView, 'id' | 'label' | 'family' | 'familyName'>): ModelView {
@@ -967,6 +977,122 @@ describe('VoiceButton read-aloud', () => {
     fireEvent.click(screen.getByRole('button', { name: en.listen }))
     expect(await screen.findByText(en.listenFailed)).toBeTruthy()
     expect(playerMocks.playAudioBlob).not.toHaveBeenCalled()
+  })
+
+  it('reads back only the inserted transcript after a direct dictation', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(autoReadStatus())
+    const button = renderButton()
+    button.seedDraft('brouillon existant')
+    await dictate(button)
+    await waitFor(() => expect(button.state.text).toBe('brouillon existantBonjour le monde'))
+    await waitFor(() => expect(apiMocks.speakText).toHaveBeenCalledWith('Bonjour le monde', expect.any(AbortSignal)))
+    await waitFor(() => expect(screen.getByText(en.playing)).toBeTruthy())
+    expect(playerMocks.playAudioBlob).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: en.stopListening }))
+    expect(playerMocks.stops[0]).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByRole('button', { name: en.listen })).toBeTruthy())
+  })
+
+  it('reads back the kept transcript only after Insert is clicked on a conflict', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(autoReadStatus())
+    const button = renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.dictate }))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    act(() => { button.typeInDraft('brouillon') })
+    fireEvent.click(screen.getByRole('button', { name: en.stop }))
+    await waitFor(() => expect(screen.getByText(en.conflict)).toBeTruthy())
+    expect(apiMocks.speakText).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: en.insert }))
+    await waitFor(() => expect(button.state.text).toBe('brouillonBonjour le monde'))
+    await waitFor(() => expect(apiMocks.speakText).toHaveBeenCalledWith('Bonjour le monde', expect.any(AbortSignal)))
+    await waitFor(() => expect(screen.getByText(en.playing)).toBeTruthy())
+  })
+
+  it('does not read anything back while the setting is off, even with a voice installed', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({ ttsModelId: 'kokoro_82m_q8_0', ttsAutoModel: true }))
+    const button = renderButton()
+    await dictate(button)
+    await waitForIdleWithTranscript(button)
+    expect(apiMocks.speakText).not.toHaveBeenCalled()
+    expect(playerMocks.playAudioBlob).not.toHaveBeenCalled()
+  })
+
+  it('honours the freshest setting when it was turned off again during dictation', async () => {
+    apiMocks.fetchStatus.mockReset()
+      .mockResolvedValueOnce(autoReadStatus())
+      .mockResolvedValueOnce(autoReadStatus())
+      .mockResolvedValue(status({ ttsModelId: 'kokoro_82m_q8_0', ttsAutoModel: true }))
+    const button = renderButton()
+    await waitFor(() => expect(apiMocks.fetchStatus).toHaveBeenCalledTimes(1))
+    await dictate(button)
+    await waitForIdleWithTranscript(button)
+    expect(apiMocks.fetchStatus).toHaveBeenCalledTimes(3)
+    expect(apiMocks.speakText).not.toHaveBeenCalled()
+  })
+
+  it('inserts silently without a reading voice and shows no listen feedback', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(autoReadStatus({ ttsModelId: '', ttsAutoModel: true }))
+    const button = renderButton()
+    await dictate(button)
+    await waitForIdleWithTranscript(button)
+    expect(apiMocks.speakText).not.toHaveBeenCalled()
+    expect(playerMocks.playAudioBlob).not.toHaveBeenCalled()
+    expect(screen.queryByText(en.listenNoModel)).toBeNull()
+    expect(screen.queryByText(en.autoReadFailed)).toBeNull()
+  })
+
+  it('keeps the insertion and only announces discreetly when synthesis fails', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(autoReadStatus())
+    apiMocks.speakText.mockRejectedValue(new ApiFailure('cli-failed', 503))
+    const button = renderButton()
+    await dictate(button)
+    await waitForIdleWithTranscript(button)
+    expect(button.state.text).toBe('Bonjour le monde')
+    expect(playerMocks.playAudioBlob).not.toHaveBeenCalled()
+    expect(screen.getByText(en.autoReadFailed)).toBeTruthy()
+    expect(screen.queryByText(en.listenFailed)).toBeNull()
+  })
+
+  it('stays silent when the voice is busy and keeps the insertion', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(autoReadStatus())
+    apiMocks.speakText.mockRejectedValue(new ApiFailure('busy', 409))
+    const button = renderButton()
+    await dictate(button)
+    await waitForIdleWithTranscript(button)
+    expect(button.state.text).toBe('Bonjour le monde')
+    expect(screen.queryByText(en.autoReadFailed)).toBeNull()
+    expect(screen.queryByText(en.listenFailed)).toBeNull()
+  })
+
+  it('announces discreetly when playback itself fails', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(autoReadStatus())
+    let playbackHandlers: { onStopped?: () => void; onError?: () => void } | undefined
+    playerMocks.playAudioBlob.mockImplementation((_blob: Blob, handlers?: { onStopped?: () => void; onError?: () => void }) => {
+      playbackHandlers = handlers
+      const stop = vi.fn()
+      playerMocks.stops.push(stop)
+      return stop
+    })
+    const button = renderButton()
+    await dictate(button)
+    await waitFor(() => expect(screen.getByText(en.playing)).toBeTruthy())
+    act(() => { playbackHandlers?.onError?.() })
+    expect(screen.getByText(en.autoReadFailed)).toBeTruthy()
+    await waitFor(() => expect(screen.getByRole('button', { name: en.dictate })).toBeTruthy())
+    expect(button.state.text).toBe('Bonjour le monde')
+  })
+
+  it('stops the automatic reading when a new dictation starts', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(autoReadStatus())
+    const button = renderButton()
+    const control = visibleControlFor(button)
+    await dictate(button)
+    await waitFor(() => expect(screen.getByText(en.playing)).toBeTruthy())
+    act(() => { control.toggleDictation() })
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    expect(playerMocks.stops[0]).toHaveBeenCalledTimes(1)
+    expect(recorderMocks.instances).toHaveLength(2)
   })
 })
 

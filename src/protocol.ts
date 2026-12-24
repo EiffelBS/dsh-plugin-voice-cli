@@ -55,6 +55,7 @@ export const SETTINGS_KEYS = [
   'ttsModel',
   'ttsVoice',
   'ttsLanguage',
+  'autoReadAfterInsert',
 ] as const
 
 export type SettingsKey = (typeof SETTINGS_KEYS)[number]
@@ -120,6 +121,14 @@ export interface VoiceCliSettings {
    * declared languages is ignored rather than failing the synthesis.
    */
   ttsLanguage: string
+  /**
+   * Automatic read-aloud of a freshly inserted transcript, stored as 'off'
+   * (default) or 'on'. Only the exact opt-in value 'on' enables it, and the
+   * browser half additionally requires an installed reading voice before it
+   * reads the inserted text back: any other stored string keeps the
+   * historical insertion-only behaviour.
+   */
+  autoReadAfterInsert: string
 }
 
 /**
@@ -209,6 +218,20 @@ export function normalizeSilenceStopSeconds(value: unknown): SilenceStopSeconds 
   return (SILENCE_STOP_OPTIONS_SECONDS as readonly number[]).includes(seconds)
     ? seconds as SilenceStopSeconds
     : DEFAULT_SILENCE_STOP_SECONDS
+}
+
+/** Canonical values accepted for the automatic read-after-insert setting. */
+export const AUTO_READ_AFTER_INSERT_OPTIONS = ['off', 'on'] as const
+export type AutoReadAfterInsertMode = (typeof AUTO_READ_AFTER_INSERT_OPTIONS)[number]
+
+/**
+ * Resolve a stored automatic read-after-insert setting. Only the exact
+ * opt-in value 'on' enables the automatic reading; anything else
+ * (including a missing value) keeps insertion silent, so an unknown
+ * stored string can never start speaking a transcript by surprise.
+ */
+export function normalizeAutoReadAfterInsert(value: unknown): AutoReadAfterInsertMode {
+  return typeof value === 'string' && value.trim() === 'on' ? 'on' : 'off'
 }
 
 export type VoiceCliErrorCode =

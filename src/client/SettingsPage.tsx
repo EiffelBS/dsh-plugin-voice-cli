@@ -7,6 +7,7 @@ import {
   RECORDING_DURATION_OPTIONS,
   SETTINGS_KEYS,
   SILENCE_STOP_OPTIONS_SECONDS,
+  normalizeAutoReadAfterInsert,
   normalizeDictationMode,
   normalizeIdleUnloadMs,
   normalizeMaxDurationSeconds,
@@ -119,6 +120,7 @@ function normalizeSettings(settings: VoiceCliSettings): VoiceCliSettings {
     ttsModel: settings.ttsModel.trim(),
     ttsVoice: settings.ttsVoice.trim(),
     ttsLanguage: settings.ttsLanguage.trim() || 'auto',
+    autoReadAfterInsert: normalizeAutoReadAfterInsert(settings.autoReadAfterInsert),
   }
 }
 
@@ -533,6 +535,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const dictationModeValue = normalizeDictationMode(draft.dictationMode)
   const silenceStopValue = String(normalizeSilenceStopSeconds(draft.silenceStopSeconds))
   const silenceStopEnabled = silenceStopValue !== '0'
+  const autoReadAfterInsertValue = normalizeAutoReadAfterInsert(draft.autoReadAfterInsert)
   const vadDownload = status.vadDownloads[0]
   const vadDownloadRunning = running && vadDownloadRef.current !== '' && (status.download.packageId ?? '') === vadDownloadRef.current
   const modelValue = status.models.some(model => model.id === draft.model) ? draft.model : ''
@@ -1134,6 +1137,26 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                   )}
                   {silenceStopEnabled && status.vadModelId === '' && vadDownload === undefined && (
                     <p className="vc-help">{t('settings.silenceStopHelpVadUnavailable')}</p>
+                  )}
+                </div>
+              </div>
+              <div className="vc-field">
+                <label className="vc-fieldLabel" htmlFor={`${baseId}-auto-read-after-insert`}>{t('settings.autoReadAfterInsertLabel')}</label>
+                <div className="vc-fieldControl">
+                  <select
+                    id={`${baseId}-auto-read-after-insert`}
+                    className="vc-select"
+                    value={autoReadAfterInsertValue}
+                    onChange={(event) => updateField('autoReadAfterInsert', event.target.value)}
+                    disabled={lockedForEdit}
+                  >
+                    <option value="off">{t('settings.persistentServerOff')}</option>
+                    <option value="on">{t('settings.persistentServerOn')}</option>
+                  </select>
+                  {autoReadAfterInsertValue === 'on' && status.ttsModelId === '' ? (
+                    <p className="vc-help">{t('settings.autoReadAfterInsertHelpNoVoice')}</p>
+                  ) : (
+                    <p className="vc-help">{t('settings.autoReadAfterInsertHelp')}</p>
                   )}
                 </div>
               </div>

@@ -1,11 +1,13 @@
 /** Plugin configuration schema and in-place readers for volatile fields. */
 import z from '@deepseek-ai/schemastery'
 import {
+  AUTO_READ_AFTER_INSERT_OPTIONS,
   DICTATION_MODE_OPTIONS,
   IDLE_UNLOAD_OPTIONS_MS,
   PERSISTENT_SERVER_OPTIONS,
   RECORDING_DURATION_OPTIONS,
   SILENCE_STOP_OPTIONS_SECONDS,
+  normalizeAutoReadAfterInsert,
   normalizeDictationMode,
   normalizeIdleUnloadMs,
   normalizeMaxDurationSeconds,
@@ -39,6 +41,7 @@ export interface Config {
   ttsModel?: ConfigValue<string>
   ttsVoice?: ConfigValue<string>
   ttsLanguage?: ConfigValue<string>
+  autoReadAfterInsert?: ConfigValue<string>
 }
 
 export const DEFAULT_SETTINGS: VoiceCliSettings = {
@@ -57,6 +60,7 @@ export const DEFAULT_SETTINGS: VoiceCliSettings = {
   ttsModel: '',
   ttsVoice: '',
   ttsLanguage: 'auto',
+  autoReadAfterInsert: 'off',
 }
 
 /** Canonical string values accepted for the recording-length setting. */
@@ -69,6 +73,8 @@ const IDLE_UNLOAD_VALUES: ReadonlySet<string> = new Set(IDLE_UNLOAD_OPTIONS_MS.m
 const DICTATION_MODE_VALUES: ReadonlySet<string> = new Set(DICTATION_MODE_OPTIONS)
 /** Canonical string values accepted for the silence-stop setting, in seconds. */
 const SILENCE_STOP_VALUES: ReadonlySet<string> = new Set(SILENCE_STOP_OPTIONS_SECONDS.map(String))
+/** Canonical string values accepted for the automatic read-after-insert setting. */
+const AUTO_READ_AFTER_INSERT_VALUES: ReadonlySet<string> = new Set(AUTO_READ_AFTER_INSERT_OPTIONS)
 
 /** Schema exported to the DSH Loader. Every field is volatile so saving settings needs no restart. */
 export const Config = z.object({
@@ -102,6 +108,8 @@ export const Config = z.object({
     .description('Built-in voice id of the selected reading model (for example a Kokoro voice pack), or empty for the model default voice. Only a voice the selected model spec declares is ever passed to audio.cpp.'),
   ttsLanguage: z.string().default('auto').volatile()
     .description('Reading language code for read-aloud, or auto (default) to let the selected voice/model decide. A code the selected model does not declare is ignored.'),
+  autoReadAfterInsert: z.string().default('off').volatile()
+    .description('Automatic read-aloud of the inserted transcript: off (default) or on. When on and a reading voice is installed, the browser half reads back only the text that was just inserted, in the background after a successful insertion; a missing voice or a synthesis failure never affects dictation. Only the exact value "on" enables it.'),
 })
 
 function readField(value: unknown, fallback: string): string {
@@ -157,6 +165,9 @@ export function readSettings(config?: Config): VoiceCliSettings {
     ttsModel: readField(config?.ttsModel, DEFAULT_SETTINGS.ttsModel).trim(),
     ttsVoice: readField(config?.ttsVoice, DEFAULT_SETTINGS.ttsVoice).trim(),
     ttsLanguage: readField(config?.ttsLanguage, DEFAULT_SETTINGS.ttsLanguage).trim() || DEFAULT_SETTINGS.ttsLanguage,
+    autoReadAfterInsert: normalizeAutoReadAfterInsert(
+      readField(config?.autoReadAfterInsert, DEFAULT_SETTINGS.autoReadAfterInsert),
+    ),
   }
 }
 
@@ -182,6 +193,7 @@ export function parseSettingsPatch(input: unknown): { ok: true; patch: ConfigSav
     if (key === 'idleUnloadMs' && !IDLE_UNLOAD_VALUES.has(value)) return { ok: false }
     if (key === 'dictationMode' && !DICTATION_MODE_VALUES.has(value)) return { ok: false }
     if (key === 'silenceStopSeconds' && !SILENCE_STOP_VALUES.has(value)) return { ok: false }
+    if (key === 'autoReadAfterInsert' && !AUTO_READ_AFTER_INSERT_VALUES.has(value)) return { ok: false }
     ;(patch as Record<string, string>)[key] = value
   }
   return { ok: true, patch }

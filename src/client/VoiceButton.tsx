@@ -1,7 +1,7 @@
 /** Composer microphone activity: dictation, draft insertion, and undo of the last transcript. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
-import { DEFAULT_RECORDING_SECONDS, normalizeDictationMode, normalizeSilenceStopSeconds, type ConfigSaveRequest, type DictationMode, type VoiceCliStatus } from '../protocol.ts'
+import { DEFAULT_RECORDING_SECONDS, MAX_TTS_TEXT_CHARS, normalizeAutoReadAfterInsert, normalizeDictationMode, normalizeSilenceStopSeconds, type ConfigSaveRequest, type DictationMode, type VoiceCliStatus } from '../protocol.ts'
 import { failureCode, fetchStatus, saveSettings, speakText, transcribeWav } from './api.ts'
 import {
   copyTextToClipboard,
@@ -213,6 +213,11 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   // fetch (mount warm-up and dictation start); pushToTalk* describe the run
   // in flight and are only set when it began from a shortcut press.
   const dictationModeRef = useRef<DictationMode>('toggle')
+  // Automatic read-after-insert, refreshed by every status fetch (mount
+  // warm-up and dictation start) like the dictation mode above. It only
+  // gates whether a successful insertion attempts a background reading;
+  // the reading itself re-reads the freshest setting before speaking.
+  const autoReadAfterInsertRef = useRef(false)
   const pushToTalkRef = useRef(false)
   const pushToTalkMainKeyRef = useRef<string | undefined>(undefined)
   const pushToTalkReleasedRef = useRef(false)
@@ -417,6 +422,66 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     }
   }, [locateEditor, locked, phase, showFeedback])
 
+  /**
+   * Read back only the text that was just inserted, in the background of
+   * the insertion feedback. The insertion has already succeeded when this
+   * runs, so nothing here may delay it or turn its outcome into an error:
+   * a missing reading voice or program, an over-long text, and a busy
+   * voice stay completely silent, and a synthesis or playback failure
+   * only sets the discreet announcement. The shared listen state means a
+   * new dictation (or any reset) stops the reading, and clicking Listen
+   * elsewhere stops it through the shared player.
+   */
+  const readInsertedTranscript = useCallback(async (inserted: string): Promise<void> => {
+    if (!autoReadAfterInsertRef.current) return
+    const text = inserted.trim()
+    if (text === '' || text.length > MAX_TTS_TEXT_CHARS) return
+    const run = ++listenGenerationRef.current
+    const abort = new AbortController()
+    listenAbortRef.current = abort
+    try {
+      const status = await fetchStatus(false, abort.signal)
+      if (run !== listenGenerationRef.current) return
+      if (normalizeAutoReadAfterInsert(status.settings?.autoReadAfterInsert) !== 'on'
+        || status.cli.state !== 'ready' || status.ttsModelId === '') {
+        listenAbortRef.current = undefined
+        return
+      }
+      stopCurrentPlayback()
+      stopPlaybackRef.current = undefined
+      setListenPhase('synthesizing')
+      const blob = await speakText(text, abort.signal)
+      if (run !== listenGenerationRef.current) return
+      listenAbortRef.current = undefined
+      stopPlaybackRef.current = playAudioBlob(blob, {
+        onStopped: () => {
+          if (run === listenGenerationRef.current) setListenPhase('idle')
+        },
+        onError: () => {
+          if (run !== listenGenerationRef.current) return
+          setListenPhase('idle')
+          setAnnouncement('autoReadFailed')
+        },
+      })
+      if (run !== listenGenerationRef.current) {
+        stopPlaybackRef.current?.()
+        stopPlaybackRef.current = undefined
+        return
+      }
+      setListenPhase('playing')
+    } catch (error) {
+      if (run !== listenGenerationRef.current) return
+      listenAbortRef.current = undefined
+      setListenPhase('idle')
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      const code = failureCode(error)
+      // Busy or cancelled means another reading owns the voice right now;
+      // the inserted text is already safely in the draft either way.
+      if (code === 'cancelled' || code === 'busy') return
+      setAnnouncement('autoReadFailed')
+    }
+  }, [])
+
   const finishDictation = useCallback(async (expectedRun?: number): Promise<void> => {
     const run = expectedRun ?? generation.current
     if (run !== generation.current) return
@@ -473,6 +538,9 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
         setAnnouncement('')
         setFeedback(null)
         setPhase('idle')
+        // The text is already inserted; the opt-in reading starts after
+        // it, in the background, and can never delay or undo the feedback.
+        void readInsertedTranscript(trimmed)
       } else {
         generation.current += 1
         pendingRef.current = trimmed
@@ -492,7 +560,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
         longAudio: wav.size > 44 + DEFAULT_RECORDING_SECONDS * 32000,
       }))
     }
-  }, [captureRevision, clearPushToTalk, clearTimers, inputActions, locateEditor, rememberUndo, showFeedback])
+  }, [captureRevision, clearPushToTalk, clearTimers, inputActions, locateEditor, readInsertedTranscript, rememberUndo, showFeedback])
 
   const beginDictation = useCallback(async (): Promise<void> => {
     if (locked) return
@@ -529,6 +597,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     // press (or the stop button).
     const mode = normalizeDictationMode(status.settings?.dictationMode)
     dictationModeRef.current = mode
+    autoReadAfterInsertRef.current = normalizeAutoReadAfterInsert(status.settings?.autoReadAfterInsert) === 'on'
     if (mode === 'push-to-talk' && shortcutStartedRef.current) pushToTalkRef.current = true
     else if (mode === 'toggle') pushToTalkRef.current = false
     maxDurationRef.current = status.maxDurationSeconds > 0 ? status.maxDurationSeconds : DEFAULT_RECORDING_SECONDS
@@ -597,11 +666,14 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
         rememberUndo(text, nextRevision)
         setAnnouncement('')
         resetToIdle()
+        // Same background reading as a direct insertion, started only
+        // after the reset so stopping the old run cannot cancel it.
+        void readInsertedTranscript(text)
       }
     } catch {
       /* keep the transcript aside for another attempt */
     }
-  }, [captureRevision, inputActions, locateEditor, rememberUndo, resetToIdle, resolveInsertionSpan])
+  }, [captureRevision, inputActions, locateEditor, readInsertedTranscript, rememberUndo, resetToIdle, resolveInsertionSpan])
 
   const draftRevision = liveDraftRevision ?? captureRevision()
   const canUndo = !locked && phase === 'idle' && lastUndo !== null
@@ -752,6 +824,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     const controller = new AbortController()
     void fetchStatus(false, controller.signal).then(status => {
       dictationModeRef.current = normalizeDictationMode(status.settings?.dictationMode)
+      autoReadAfterInsertRef.current = normalizeAutoReadAfterInsert(status.settings?.autoReadAfterInsert) === 'on'
     }).catch(() => undefined)
     return () => { controller.abort() }
   }, [])

@@ -81,6 +81,7 @@ export declare const en: {
     readonly listenFailed: "Reading aloud failed. Check the reading voice in settings and try again.";
     readonly listenTooLong: "That text is too long to read in one go. Shorten it, then try again.";
     readonly listenTimeout: "Reading aloud took too long and was stopped. Try a shorter text.";
+    readonly autoReadFailed: "The transcript was inserted, but reading it aloud failed.";
     readonly 'settings.heading': "Voice dictation";
     readonly 'settings.intro': "Turn what you say into editable text in the chat draft using a local audio.cpp model. Nothing is sent to the cloud.";
     readonly 'settings.shortcutHint': "Start, stop, or undo dictation from the keyboard. Both Voice CLI commands can be changed in DSH's Keyboard shortcuts dialog.";
@@ -164,6 +165,10 @@ export declare const en: {
     readonly 'settings.silenceStopVadReady': "{model} is ready. Silence around your words will be trimmed before transcription.";
     readonly 'settings.diagnosticSilenceStop': "Stop on silence: {value}";
     readonly 'settings.diagnosticVadModel': "Speech-detection model: {value}";
+    readonly 'settings.autoReadAfterInsertLabel': "Read the transcript aloud after inserting it";
+    readonly 'settings.autoReadAfterInsertHelp': "Off by default. When on, the text that was just inserted is read aloud as soon as dictation finishes — no extra click, and only the inserted text, never the whole draft. Each reading reloads the reading voice, so expect a few seconds before it starts. Starting a new dictation, or listening elsewhere, stops the reading. If no reading voice is installed or the reading fails, dictation finishes exactly as usual.";
+    readonly 'settings.autoReadAfterInsertHelpNoVoice': "No reading voice is installed yet, so nothing will be read aloud until you download one under Get a reading voice below.";
+    readonly 'settings.diagnosticAutoReadAfterInsert': "Read transcript after inserting: {value}";
     readonly 'settings.maxDurationLabel': "Maximum recording length";
     readonly 'settings.maxDurationHelp': "How long one dictation may run. Recording stops cleanly at this length and transcribes what was recorded. Longer dictations take proportionally longer to transcribe, and some models work less accurately on very long recordings.";
     readonly 'settings.maxDuration2Minutes': "2 minutes";
