@@ -439,7 +439,7 @@ describe('SettingsPage', () => {
     await screen.findByText(en['settings.ready'])
     const idleSelect = screen.getByLabelText(en['settings.idleUnloadLabel']) as HTMLSelectElement
     expect(idleSelect.value).toBe('0')
-    expect([...idleSelect.options].map(option => option.value)).toEqual(['0', '60000', '300000', '1800000'])
+    expect([...idleSelect.options].map(option => option.value)).toEqual(['0', '60000', '300000', '600000', '1800000'])
     // Keep-ready is off at first: the idle choice has nothing to act on.
     expect(idleSelect.disabled).toBe(true)
     expect(screen.getByText(en['settings.idleUnloadHelpOff'])).toBeTruthy()

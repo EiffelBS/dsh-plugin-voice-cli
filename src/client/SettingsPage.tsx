@@ -676,48 +676,6 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
           </span>
         </div>
 
-        <section
-          ref={(node) => { diagnosticSectionRef.current = node }}
-          className="vc-diagnostic"
-          aria-label={t('settings.diagnosticHeading')}
-        >
-          <h4 className="vc-subTitle">{t('settings.diagnosticHeading')}</h4>
-          <p className="vc-downloadIntro">{t('settings.diagnosticHint')}</p>
-          <div className="vc-downloadRow">
-            <button
-              ref={diagnosticCopyRef}
-              type="button"
-              className="vc-secondary vc-browseButton"
-              onClick={() => { void copyDiagnostic() }}
-            >
-              <CopyIcon size={15} />
-              {t('settings.diagnosticCopy')}
-            </button>
-          </div>
-          {dirty && <p className="vc-help">{t('settings.diagnosticUnsaved')}</p>}
-          {diagnosticNotice !== null && (
-            <p
-              className={diagnosticNotice === 'copied' ? 'vc-successText' : 'vc-errorText'}
-              role={diagnosticNotice === 'copied' ? 'status' : 'alert'}
-            >
-              {t(diagnosticNotice === 'copied' ? 'settings.diagnosticCopied' : 'settings.diagnosticCopyFailed')}
-            </p>
-          )}
-          {diagnosticText !== '' && (
-            <textarea
-              className="vc-diagnosticText"
-              readOnly
-              value={diagnosticText}
-              rows={Math.min(30, Math.max(12, Math.ceil(diagnosticText.length / 90)))}
-              aria-label={t('settings.diagnosticHeading')}
-              spellCheck={false}
-            />
-          )}
-          {diagnosticStale && (
-            <p className="vc-help" role="status">{t('settings.diagnosticStale')}</p>
-          )}
-        </section>
-
         <form className="vc-form" onSubmit={handleSubmit} noValidate>
           <div className="vc-field">
             <label className="vc-fieldLabel" htmlFor={`${baseId}-cli`}>{t('settings.cliLabel')}</label>
@@ -947,9 +905,11 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                         {t(ms === 0
                           ? 'settings.idleUnloadNever'
                           : ms === 60_000
-                            ? 'settings.idleUnload1Minute'
-                            : ms === 300_000
-                              ? 'settings.idleUnload5Minutes'
+                          ? 'settings.idleUnload1Minute'
+                          : ms === 300_000
+                            ? 'settings.idleUnload5Minutes'
+                            : ms === 600_000
+                              ? 'settings.idleUnload10Minutes'
                               : 'settings.idleUnload30Minutes')}
                       </option>
                     ))}
@@ -1206,6 +1166,48 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
             </p>
           )}
         </div>
+
+        <section
+          ref={(node) => { diagnosticSectionRef.current = node }}
+          className="vc-diagnostic"
+          aria-label={t('settings.diagnosticHeading')}
+        >
+          <h4 className="vc-subTitle">{t('settings.diagnosticHeading')}</h4>
+          <p className="vc-downloadIntro">{t('settings.diagnosticHint')}</p>
+          <div className="vc-downloadRow">
+            <button
+              ref={diagnosticCopyRef}
+              type="button"
+              className="vc-secondary vc-browseButton"
+              onClick={() => { void copyDiagnostic() }}
+            >
+              <CopyIcon size={15} />
+              {t('settings.diagnosticCopy')}
+            </button>
+          </div>
+          {dirty && <p className="vc-help">{t('settings.diagnosticUnsaved')}</p>}
+          {diagnosticNotice !== null && (
+            <p
+              className={diagnosticNotice === 'copied' ? 'vc-successText' : 'vc-errorText'}
+              role={diagnosticNotice === 'copied' ? 'status' : 'alert'}
+            >
+              {t(diagnosticNotice === 'copied' ? 'settings.diagnosticCopied' : 'settings.diagnosticCopyFailed')}
+            </p>
+          )}
+          {diagnosticText !== '' && (
+            <textarea
+              className="vc-diagnosticText"
+              readOnly
+              value={diagnosticText}
+              rows={Math.min(30, Math.max(12, Math.ceil(diagnosticText.length / 90)))}
+              aria-label={t('settings.diagnosticHeading')}
+              spellCheck={false}
+            />
+          )}
+          {diagnosticStale && (
+            <p className="vc-help" role="status">{t('settings.diagnosticStale')}</p>
+          )}
+        </section>
       </section>
       {canBrowse && browseTarget === 'modelsRoot' && props.renderFactorySlot?.('directory.browser', {
         open: true,

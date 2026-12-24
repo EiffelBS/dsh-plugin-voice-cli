@@ -42,7 +42,7 @@ export const DEFAULT_SETTINGS: VoiceCliSettings = {
   modelManagerPath: '',
   maxDurationSeconds: '120',
   persistentServer: 'off',
-  idleUnloadMs: '0',
+  idleUnloadMs: '600000',
 }
 
 /** Canonical string values accepted for the recording-length setting. */
@@ -72,8 +72,8 @@ export const Config = z.object({
     .description('Maximum recording length in seconds: 120 (2 minutes, default), 300 (5 minutes), or 600 (10 minutes). Values outside this set fall back to 120.'),
   persistentServer: z.string().default('off').volatile()
     .description('Persistent audio.cpp server mode: off (default, one-shot audiocpp_cli per dictation) or on (keep audiocpp_server warm with the selected model between dictations; any server failure falls back to one-shot). Only the exact value "on" enables it.'),
-  idleUnloadMs: z.string().default('0').volatile()
-    .description('Idle unload for the persistent audio.cpp server, in milliseconds: 0 (default, never unload the model), 60000 (1 minute), 300000 (5 minutes), or 1800000 (30 minutes). Passed to audiocpp_server as --idle-unload-ms together with --max-loaded-models 1; only applies while persistentServer is on. Values outside this set fall back to 0.'),
+  idleUnloadMs: z.string().default('600000').volatile()
+    .description('Idle unload for the persistent audio.cpp server, in milliseconds: 0 (never unload the model), 60000 (1 minute), 300000 (5 minutes), 600000 (10 minutes, default), or 1800000 (30 minutes). Passed to audiocpp_server as --idle-unload-ms together with --max-loaded-models 1; only applies while persistentServer is on. Values outside this set fall back to 600000.'),
 })
 
 function readField(value: unknown, fallback: string): string {

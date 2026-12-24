@@ -67,7 +67,7 @@ export interface AudioServerTranscribeRequest {
   language: string
   /**
    * Idle-unload delay in milliseconds, one of the stepped values offered in
-   * settings (0 = never). Passed to audiocpp_server as `--idle-unload-ms`
+   * settings (0 = never, default 600000 = 10 minutes). Passed to audiocpp_server as `--idle-unload-ms`
    * (together with `--max-loaded-models 1`): after that long without a
    * load/run the server drops the resident model and the next request
    * reloads it lazily. Anything outside the offered set normalizes to 0.
@@ -295,7 +295,7 @@ export class PersistentAudioServer {
       '--host', '127.0.0.1',
       '--port', String(port),
       '--no-ui',
-      // Idle unload (0 = never, the default) plus at most one resident
+      // Idle unload (0 = never; default 10 minutes) plus at most one resident
       // model: this session only ever loads the one model above. Both
       // options exist in the audio.cpp 0.9.7 and 0.9.9 server builds
       // tested; if a future build renames one, startup fails here and

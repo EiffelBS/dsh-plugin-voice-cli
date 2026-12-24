@@ -46,7 +46,7 @@ export interface AudioServerTranscribeRequest {
     language: string;
     /**
      * Idle-unload delay in milliseconds, one of the stepped values offered in
-     * settings (0 = never). Passed to audiocpp_server as `--idle-unload-ms`
+     * settings (0 = never, default 600000 = 10 minutes). Passed to audiocpp_server as `--idle-unload-ms`
      * (together with `--max-loaded-models 1`): after that long without a
      * load/run the server drops the resident model and the next request
      * reloads it lazily. Anything outside the offered set normalizes to 0.

@@ -231,8 +231,8 @@ describe('PersistentAudioServer', () => {
       '--device', '0',
       '--host', '127.0.0.1',
       '--no-ui',
-      // Default (never unload) still pins the intent explicitly.
-      '--idle-unload-ms', '0',
+      // Default (ten minutes) still pins the intent explicitly.
+      '--idle-unload-ms', '600000',
       '--max-loaded-models', '1',
     ]))
     expect(fake.transcriptionForms).toHaveLength(2)
@@ -271,12 +271,12 @@ describe('PersistentAudioServer', () => {
     server.dispose()
   })
 
-  it('normalizes an off-step idle unload to never (0)', async () => {
+  it('normalizes an off-step idle unload to the ten-minute default', async () => {
     const fx = fixture()
     const fake = makeFakeServer(fx.cliDir, fx.modelPath)
     const server = new PersistentAudioServer(fake.deps)
     await server.transcribe(requestFor(fx, { idleUnloadMs: 45_000 }))
-    expect(fake.spawnArgs[0]!.args).toEqual(expect.arrayContaining(['--idle-unload-ms', '0']))
+    expect(fake.spawnArgs[0]!.args).toEqual(expect.arrayContaining(['--idle-unload-ms', '600000']))
     server.dispose()
   })
 

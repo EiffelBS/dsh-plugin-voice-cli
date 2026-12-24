@@ -43,8 +43,9 @@ export interface VoiceCliSettings {
      */
     persistentServer: string;
     /**
-     * Idle unload for the persistent server, stored as one of '0' (default,
-     * never unload), '60000', '300000', or '1800000' (milliseconds). Only
+     * Idle unload for the persistent server, stored as one of '0'
+     * (never unload), '60000', '300000', '600000' (default, 10 minutes), or
+     * '1800000' (milliseconds). Only
      * applies while `persistentServer` is 'on': the warm audiocpp_server is
      * started with `--idle-unload-ms` so it drops the resident model after
      * that long without a load/run, and the next dictation reloads it lazily.
@@ -67,15 +68,15 @@ export type PersistentServerMode = (typeof PERSISTENT_SERVER_OPTIONS)[number];
  * start a persistent child process by surprise.
  */
 export declare function normalizePersistentServer(value: unknown): PersistentServerMode;
-/** Idle-unload delays offered in settings, in milliseconds (never, 1, 5, or 30 minutes). */
-export declare const IDLE_UNLOAD_OPTIONS_MS: readonly [0, 60000, 300000, 1800000];
+/** Idle-unload delays offered in settings, in milliseconds (never, 1, 5, 10, or 30 minutes). */
+export declare const IDLE_UNLOAD_OPTIONS_MS: readonly [0, 60000, 300000, 600000, 1800000];
 export type IdleUnloadMs = (typeof IDLE_UNLOAD_OPTIONS_MS)[number];
-/** Default idle unload: never unload the model, the historical persistent behaviour. */
+/** Default idle unload: ten minutes, so a warm server does not hold its model forever. */
 export declare const DEFAULT_IDLE_UNLOAD_MS: IdleUnloadMs;
 /**
  * Resolve a stored idle-unload setting (number or numeric string) to one of
  * the offered delays. Anything else — including a missing value — falls
- * back to never unloading, so a hand-edited config cannot wedge the warm
+ * back to the ten-minute default, so a hand-edited config cannot wedge the warm
  * server with an arbitrary delay.
  */
 export declare function normalizeIdleUnloadMs(value: unknown): IdleUnloadMs;

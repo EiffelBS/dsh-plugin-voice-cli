@@ -179,7 +179,7 @@ describe('configuration', () => {
       modelManagerPath: '',
       maxDurationSeconds: '120',
       persistentServer: 'off',
-      idleUnloadMs: '0',
+      idleUnloadMs: '600000',
     })
     state.cliPath = 'C:/second/audiocpp_cli.exe'
     state.language = 'auto'
@@ -215,18 +215,20 @@ describe('configuration', () => {
     expect(parseSettingsPatch({ persistentServer: '' }).ok).toBe(false)
   })
 
-  it('keeps the idle unload off unless a bounded step is chosen', () => {
-    expect(IDLE_UNLOAD_OPTIONS_MS).toEqual([0, 60_000, 300_000, 1_800_000])
+  it('defaults the idle unload to ten minutes unless a bounded step is chosen', () => {
+    expect(IDLE_UNLOAD_OPTIONS_MS).toEqual([0, 60_000, 300_000, 600_000, 1_800_000])
     expect(normalizeIdleUnloadMs('60000')).toBe(60_000)
     expect(normalizeIdleUnloadMs(300000)).toBe(300_000)
+    expect(normalizeIdleUnloadMs(600000)).toBe(600_000)
     expect(normalizeIdleUnloadMs('1800000')).toBe(1_800_000)
     expect(normalizeIdleUnloadMs('0')).toBe(0)
-    expect(normalizeIdleUnloadMs('45000')).toBe(0)
-    expect(normalizeIdleUnloadMs(undefined)).toBe(0)
+    expect(normalizeIdleUnloadMs('45000')).toBe(600_000)
+    expect(normalizeIdleUnloadMs(undefined)).toBe(600_000)
     expect(readSettings({ idleUnloadMs: '300000' }).idleUnloadMs).toBe('300000')
-    expect(readSettings({ idleUnloadMs: 'banana' }).idleUnloadMs).toBe('0')
-    expect(readSettings({}).idleUnloadMs).toBe('0')
+    expect(readSettings({ idleUnloadMs: 'banana' }).idleUnloadMs).toBe('600000')
+    expect(readSettings({}).idleUnloadMs).toBe('600000')
     expect(parseSettingsPatch({ idleUnloadMs: '60000' })).toEqual({ ok: true, patch: { idleUnloadMs: '60000' } })
+    expect(parseSettingsPatch({ idleUnloadMs: '600000' })).toEqual({ ok: true, patch: { idleUnloadMs: '600000' } })
     expect(parseSettingsPatch({ idleUnloadMs: '0' })).toEqual({ ok: true, patch: { idleUnloadMs: '0' } })
     expect(parseSettingsPatch({ idleUnloadMs: '45000' }).ok).toBe(false)
     expect(parseSettingsPatch({ idleUnloadMs: '' }).ok).toBe(false)
