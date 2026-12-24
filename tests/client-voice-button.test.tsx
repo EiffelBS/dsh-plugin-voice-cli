@@ -1263,6 +1263,12 @@ describe('VoiceButton read-aloud', () => {
     act(() => { releaseAssistantReading(key) })
   })
 
+  it('stops any ongoing reading when a dictation starts', async () => {
+    const button = renderButton()
+    await dictate(button)
+    await waitFor(() => expect(playerMocks.stopCurrentPlayback).toHaveBeenCalled())
+  })
+
   it('announces discreetly when playback itself fails', async () => {
     apiMocks.fetchStatus.mockResolvedValue(autoReadStatus())
     let playbackHandlers: { onStopped?: () => void; onError?: () => void } | undefined

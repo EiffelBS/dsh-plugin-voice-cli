@@ -931,6 +931,12 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   const beginDictation = useCallback(async (): Promise<void> => {
     if (locked) return
     cancelActive()
+    // Starting any dictation (mic button, toggle shortcut, or
+    // push-to-talk press) silences every reading in the page first:
+    // speech played through the speakers while the microphone is live
+    // would be captured back and pollute the recording. Owners reset
+    // their phase and release the shared voice via the playback callbacks.
+    stopCurrentPlayback()
     clearSegmentState()
     const run = ++generation.current
     pendingRef.current = undefined
