@@ -17,6 +17,7 @@ export interface QuickOptionsPanelProps {
     quickDisabled: boolean;
     onSpeechModelChange(modelId: string): void;
     onReadingVoiceChange(ttsModelId: string): void;
+    onTtsVoiceChange(voiceId: string): void;
     onRetryStatus(): void;
     onOpenFullSettings(): void;
     entries: readonly TranscriptionHistoryEntry[];

@@ -695,6 +695,25 @@ describe('VoiceButton', () => {
     await waitFor(() => expect(ttsSelect.value).toBe(quickPiper.id))
   })
 
+  it('saves a built-in voice change from the quick options popup immediately', async () => {
+    const updated = quickOptionsStatus({
+      settings: {
+        ...quickOptionsStatus().settings, ttsVoice: 'bob',
+      },
+    })
+    apiMocks.fetchStatus.mockReset()
+      .mockResolvedValueOnce(quickOptionsStatus())
+      .mockResolvedValueOnce(quickOptionsStatus())
+      .mockResolvedValue(updated)
+    renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.quickOptions }))
+    const voiceSelect = await screen.findByLabelText(en['settings.voiceLabel']) as HTMLSelectElement
+    expect(voiceSelect.value).toBe('alice')
+    fireEvent.change(voiceSelect, { target: { value: 'bob' } })
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ ttsVoice: 'bob' }))
+    await waitFor(() => expect(voiceSelect.value).toBe('bob'))
+  })
+
   it('reports a failed quick save inside the popup, keeps the popup open, and shows the previous choice', async () => {
     apiMocks.fetchStatus.mockResolvedValue(quickOptionsStatus())
     apiMocks.saveSettings.mockRejectedValue(new ApiFailure('config-save-failed', 409))
@@ -958,6 +977,30 @@ describe('VoiceButton', () => {
     act(() => { options?.onSilenceEmptyStop?.() })
     await waitFor(() => expect(screen.getByRole('button', { name: en.dictate })).toBeTruthy())
     expect(apiMocks.transcribeWav).toHaveBeenCalledTimes(2)
+  })
+
+  it('segmented: auto-read replays every segment inserted during capture when silence expiry stops the run', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(autoReadStatus({
+      settings: { ...autoReadStatus().settings, silenceStopSeconds: '2' },
+      silenceStopSeconds: 2,
+    }))
+    apiMocks.transcribeWav.mockReset()
+      .mockResolvedValueOnce('Premier segment')
+      .mockResolvedValueOnce('Deuxième segment')
+    apiMocks.speakText.mockReset().mockResolvedValue(new Blob([new Uint8Array(44)], { type: 'audio/wav' }))
+    const button = renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.dictate }))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    const options = recorderMocks.instances[0]?.options
+    act(() => { options?.onSilenceSegment?.({ speechEndedAtMs: 5000 }) })
+    await waitFor(() => expect(button.state.text).toBe('Premier segment'))
+    expect(apiMocks.speakText).not.toHaveBeenCalled()
+    act(() => { options?.onSilenceSegment?.({ speechEndedAtMs: 20000 }) })
+    await waitFor(() => expect(button.state.text).toBe('Premier segmentDeuxième segment'))
+    expect(apiMocks.speakText).not.toHaveBeenCalled()
+    act(() => { options?.onSilenceEmptyStop?.() })
+    await waitFor(() => expect(apiMocks.speakText).toHaveBeenCalledWith('Premier segment Deuxième segment', expect.any(AbortSignal)))
+    await waitFor(() => expect(screen.getByText(en.playing)).toBeTruthy())
   })
 
   it('segmented: a slow first transcription cannot let a later segment overtake it', async () => {

@@ -34,6 +34,7 @@ export interface QuickOptionsPanelProps {
   quickDisabled: boolean
   onSpeechModelChange(modelId: string): void
   onReadingVoiceChange(ttsModelId: string): void
+  onTtsVoiceChange(voiceId: string): void
   onRetryStatus(): void
   onOpenFullSettings(): void
   entries: readonly TranscriptionHistoryEntry[]
@@ -76,6 +77,17 @@ export function QuickOptionsPanel(props: QuickOptionsPanelProps): ReactNode {
     ? ''
     : (status.ttsModels.find(model => model.id === status.ttsModelId)?.label ?? status.ttsModelId)
   const explicitTtsMissing = status !== null && status.settings.ttsModel !== '' && status.ttsModels.length > 0 && status.ttsModelId === ''
+  // Built-in voices of the reading model in effect (explicit when
+  // installed, otherwise the automatic pick), exactly like the settings
+  // page: the combo only appears when that model declares voices.
+  const resolvedTtsModel = status === null
+    ? undefined
+    : (status.ttsModels.find(model => model.id === status.settings.ttsModel)
+      ?? status.ttsModels.find(model => model.id === status.ttsModelId))
+  const ttsVoices = resolvedTtsModel?.voices ?? []
+  const ttsVoiceValue = status !== null && status.settings.ttsVoice !== '' && ttsVoices.includes(status.settings.ttsVoice)
+    ? status.settings.ttsVoice
+    : ''
   return (
     <div
       ref={panelRef}
@@ -171,6 +183,24 @@ export function QuickOptionsPanel(props: QuickOptionsPanelProps): ReactNode {
                 <p className="vc-help">{t('settings.readingVoiceAutoCurrent', { model: currentTtsModel })}</p>
               )}
             </div>
+            {ttsVoices.length > 0 && (
+              <div className="vc-quickField">
+                <label className="vc-quickLabel" htmlFor={`${baseId}-tts-voice`}>{t('settings.voiceLabel')}</label>
+                <select
+                  id={`${baseId}-tts-voice`}
+                  className="vc-select"
+                  value={ttsVoiceValue}
+                  aria-busy={props.quickSaving || undefined}
+                  disabled={selectsDisabled}
+                  onChange={(event) => props.onTtsVoiceChange(event.target.value)}
+                >
+                  <option value="">{t('settings.voiceAuto')}</option>
+                  {ttsVoices.map(voice => (
+                    <option key={voice} value={voice}>{voice}</option>
+                  ))}
+                </select>
+              </div>
+            )}
             {!status.editable && <p className="vc-help">{t('settings.readOnly')}</p>}
             {props.quickSaving && <p className="vc-help" role="status">{t('settings.saving')}</p>}
             {props.quickSaveErrorKey !== null && (

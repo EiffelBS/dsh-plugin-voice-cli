@@ -241,6 +241,12 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   const segmentBlockedRef = useRef<{ wav: Blob | null } | null>(null)
   const segmentHeldRef = useRef<string[]>([])
   const segmentInsertedRef = useRef(0)
+  // Every segment text actually inserted during this run, in spoken
+  // order, so the automatic read-after-insert can replay the whole
+  // segmented dictation once the capture has stopped — including when
+  // the run ends by silence expiry, where the final drain inserts
+  // nothing new and would otherwise have nothing to read.
+  const segmentInsertedTextsRef = useRef<string[]>([])
   const segmentStartSpanUsedRef = useRef(false)
   // Read-aloud state, kept apart from the dictation phases above: listening
   // never records, and starting a dictation (or any reset) stops it.
@@ -305,6 +311,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     segmentBlockedRef.current = null
     segmentHeldRef.current = []
     segmentInsertedRef.current = 0
+    segmentInsertedTextsRef.current = []
     segmentStartSpanUsedRef.current = false
   }, [])
 
@@ -526,8 +533,8 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
    * the text behind earlier held segments, never insert out of order).
    * The automatic reading is deliberately not started here: while the
    * microphone is live, played-back audio could be captured again — the
-   * final drain reads back its last inserted segment once, after the
-   * capture has stopped.
+   * capture end reads back every segment inserted during the run, once,
+   * after the microphone has stopped.
    */
   const insertSegmentText = useCallback((text: string, startSpan: unknown): boolean => {
     const editor = locateEditor()
@@ -537,6 +544,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     const nextRevision = captureRevision()
     focusDraftEditor(editor)
     segmentInsertedRef.current += 1
+    segmentInsertedTextsRef.current.push(text)
     rememberUndo(text, nextRevision)
     return true
   }, [captureRevision, captureSpan, inputActions, locateEditor, rememberUndo, resolveInsertionSpan])
@@ -742,6 +750,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
         && (segmentInsertedRef.current > 0 || segmentHeldRef.current.length > 0)) {
         // Segments already inserted stand; held texts keep their offer.
         const held = [...segmentHeldRef.current]
+        const insertedText = segmentInsertedTextsRef.current.join(' ')
         generation.current += 1
         spanRef.current = undefined
         clearPushToTalk()
@@ -755,6 +764,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
         } else {
           setFeedback(null)
           setPhase('idle')
+          if (insertedText !== '') void readInsertedTranscript(insertedText)
         }
         return
       }
@@ -828,7 +838,10 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     if (run !== generation.current) return
     const held = [...segmentHeldRef.current]
     const insertedCount = segmentInsertedRef.current
-    const lastText = lastInsertedText
+    // Read back everything this run inserted (pump segments included),
+    // not only what the final drain inserted: on a silence-expiry stop
+    // the drain typically inserts nothing new.
+    const lastText = segmentInsertedTextsRef.current.join(' ') || lastInsertedText
     generation.current += 1
     spanRef.current = undefined
     clearPushToTalk()
@@ -1256,6 +1269,10 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     void changeQuickSetting(readingVoicePatch(quickStatus, ttsModelId))
   }, [changeQuickSetting, quickStatus])
 
+  const changeQuickTtsVoice = useCallback((voiceId: string): void => {
+    void changeQuickSetting({ ttsVoice: voiceId })
+  }, [changeQuickSetting])
+
   const openFullSettingsFromOptions = useCallback((): void => {
     let opened = false
     try {
@@ -1472,6 +1489,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
             quickDisabled={locked || phase !== 'idle' || listenPhase !== 'idle'}
             onSpeechModelChange={changeQuickSpeechModel}
             onReadingVoiceChange={changeQuickReadingVoice}
+            onTtsVoiceChange={changeQuickTtsVoice}
             onRetryStatus={() => { void loadQuickStatus() }}
             onOpenFullSettings={openFullSettingsFromOptions}
             entries={historyEntries}
