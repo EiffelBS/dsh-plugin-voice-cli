@@ -164,6 +164,7 @@ export const zh: Record<VoiceCliKey, string> = {
   'settings.silenceStop3Seconds': '静音 3 秒后',
   'settings.silenceStop5Seconds': '静音 5 秒后',
   'settings.silenceStopHelp': '默认关闭：录音会持续到您手动停止（或达到最大时长）。开启后，每段语音都会在停顿处转录并插入，第二个无声间隔后录音会自动停止。适用于麦克风按钮和切换式听写；按住说话模式仍在松开按键时停止。句子中间的停顿在所选时长内都是安全的。',
+  'settings.silenceStopPushToTalkHelp': '仅在切换模式下可用：按住说话时，松开快捷键即停止听写，因此静音停止不适用。您的选择会被保留，切换回切换模式后将再次生效。',
   'settings.silenceStopHelpVadReady': '已安装语音检测模型：转录前还会剪掉您话语前后的静音，听写开始稍快。若检测失败，录音将原样转录。',
   'settings.silenceStopHelpVadMissing': '没有它自动停止也能工作，但剪掉话语周围的静音需要一个小型语音检测模型。下载一次即可让听写稍快；没有它时录音按原样转录。',
   'settings.silenceStopHelpVadUnavailable': '您当前版本的 audio.cpp 目录中没有语音检测模型，因此录音将原样转录。自动停止仍可工作。较新的 audio.cpp 版本会添加此模型。',

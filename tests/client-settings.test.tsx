@@ -476,6 +476,20 @@ describe('SettingsPage', () => {
     await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
   })
 
+  it('greys out the silence stop in push-to-talk mode while keeping its value', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({
+      settings: { ...status().settings, dictationMode: 'push-to-talk', silenceStopSeconds: '2' },
+      silenceStopSeconds: 2,
+    }))
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    const select = screen.getByLabelText(en['settings.silenceStopLabel']) as HTMLSelectElement
+    expect(select.disabled).toBe(true)
+    expect(select.value).toBe('2')
+    expect(screen.getByText(en['settings.silenceStopPushToTalkHelp'])).toBeTruthy()
+    expect(screen.queryByText(en['settings.silenceStopHelpVadMissing'])).toBeNull()
+  })
+
   it('saves the advanced automatic read-after-insert choice, off by default', async () => {
     const saved = status({
       settings: { ...status().settings, autoReadAfterInsert: 'on' },

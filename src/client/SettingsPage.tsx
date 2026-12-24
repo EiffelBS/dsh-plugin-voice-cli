@@ -537,6 +537,10 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const dictationModeValue = normalizeDictationMode(draft.dictationMode)
   const silenceStopValue = String(normalizeSilenceStopSeconds(draft.silenceStopSeconds))
   const silenceStopEnabled = silenceStopValue !== '0'
+  // The silence stop belongs to toggle runs: in push-to-talk mode the
+  // release already stops the recording, so the choice is shown disabled
+  // (but kept) instead of looking silently inert.
+  const pushToTalk = dictationModeValue === 'push-to-talk'
   const autoReadAfterInsertValue = normalizeAutoReadAfterInsert(draft.autoReadAfterInsert)
   const readAloudScopeValue = normalizeReadAloudScope(draft.readAloudScope)
   const vadDownload = status.vadDownloads[0]
@@ -1127,7 +1131,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                     className="vc-select"
                     value={silenceStopValue}
                     onChange={(event) => updateField('silenceStopSeconds', event.target.value)}
-                    disabled={lockedForEdit}
+                    disabled={lockedForEdit || pushToTalk}
                   >
                     <option value="0">{t('settings.silenceStopOff')}</option>
                     {SILENCE_STOP_OPTIONS_SECONDS.filter(seconds => seconds > 0).map(seconds => (
@@ -1136,14 +1140,15 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                       </option>
                     ))}
                   </select>
-                  {!silenceStopEnabled && <p className="vc-help">{t('settings.silenceStopHelp')}</p>}
-                  {silenceStopEnabled && status.vadModelId !== '' && (
+                  {pushToTalk && <p className="vc-help">{t('settings.silenceStopPushToTalkHelp')}</p>}
+                  {!pushToTalk && !silenceStopEnabled && <p className="vc-help">{t('settings.silenceStopHelp')}</p>}
+                  {!pushToTalk && silenceStopEnabled && status.vadModelId !== '' && (
                     <p className="vc-help">{t('settings.silenceStopHelpVadReady')}</p>
                   )}
-                  {silenceStopEnabled && status.vadModelId === '' && vadDownloadRunning && (
+                  {!pushToTalk && silenceStopEnabled && status.vadModelId === '' && vadDownloadRunning && (
                     <p className="vc-help" role="status">{t('settings.downloading', { model: status.download.label ?? vadDownload?.label ?? '' })}</p>
                   )}
-                  {silenceStopEnabled && status.vadModelId === '' && !vadDownloadRunning && vadDownload !== undefined && (
+                  {!pushToTalk && silenceStopEnabled && status.vadModelId === '' && !vadDownloadRunning && vadDownload !== undefined && (
                     <>
                       <p className="vc-help">{t('settings.silenceStopHelpVadMissing')}</p>
                       <button
@@ -1156,7 +1161,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                       </button>
                     </>
                   )}
-                  {silenceStopEnabled && status.vadModelId === '' && vadDownload === undefined && (
+                  {!pushToTalk && silenceStopEnabled && status.vadModelId === '' && vadDownload === undefined && (
                     <p className="vc-help">{t('settings.silenceStopHelpVadUnavailable')}</p>
                   )}
                 </div>
