@@ -113,6 +113,100 @@ export function sliceWavAudio(input: Uint8Array, startSample: number, endSample:
   return out
 }
 
+interface TtsWavLayout {
+  channels: number
+  sampleRate: number
+  bitsPerSample: number
+  dataOffset: number
+  dataLength: number
+}
+
+/**
+ * Tolerant PCM16 layout for TTS output WAVs (any sample rate): walk the
+ * RIFF chunks for `fmt ` and `data` without imposing the dictation
+ * recording shape.
+ * @throws VoiceCliError with invalid-audio on a malformed or non-PCM16 file.
+ */
+function ttsWavLayout(input: Uint8Array): TtsWavLayout {
+  if (input.byteLength < 44) throw new VoiceCliError('invalid-audio', 'speech audio is too short')
+  const view = new DataView(input.buffer, input.byteOffset, input.byteLength)
+  if (fourCC(input, 0) !== 'RIFF' || fourCC(input, 8) !== 'WAVE') {
+    throw new VoiceCliError('invalid-audio', 'speech is not a RIFF/WAVE file')
+  }
+  let offset = 12
+  let channels: number | undefined
+  let sampleRate: number | undefined
+  let bitsPerSample: number | undefined
+  let dataOffset: number | undefined
+  let dataLength: number | undefined
+  while (offset + 8 <= input.byteLength) {
+    const id = fourCC(input, offset)
+    const size = view.getUint32(offset + 4, true)
+    const body = offset + 8
+    if (id === 'fmt ') {
+      if (size < 16 || body + 16 > input.byteLength) throw new VoiceCliError('invalid-audio', 'truncated fmt chunk')
+      const format = view.getUint16(body, true)
+      channels = view.getUint16(body + 2, true)
+      sampleRate = view.getUint32(body + 4, true)
+      bitsPerSample = view.getUint16(body + 14, true)
+      if (format !== 1 || bitsPerSample !== 16 || channels === undefined || channels < 1 || sampleRate === undefined || sampleRate < 1) {
+        throw new VoiceCliError('invalid-audio', 'speech is not PCM16 WAV')
+      }
+    } else if (id === 'data') {
+      if (body + size > input.byteLength) throw new VoiceCliError('invalid-audio', 'truncated data chunk')
+      dataOffset = body
+      dataLength = size
+    }
+    offset = body + size + (size % 2)
+  }
+  if (channels === undefined || sampleRate === undefined || bitsPerSample === undefined || dataOffset === undefined || dataLength === undefined) {
+    throw new VoiceCliError('invalid-audio', 'missing fmt or data chunk in speech audio')
+  }
+  return { channels, sampleRate, bitsPerSample, dataOffset, dataLength }
+}
+
+/**
+ * Concatenate same-format PCM16 WAVs (the segments of one chunked
+ * synthesis) into one canonical WAV: the format of the first chunk wins
+ * and every chunk must match it exactly, payloads copied byte for byte.
+ * @throws VoiceCliError with invalid-audio on malformed or mixed formats.
+ */
+export function concatWavAudio(chunks: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
+  if (chunks.length === 0) throw new VoiceCliError('invalid-audio', 'no speech segments to join')
+  const layouts = chunks.map(ttsWavLayout)
+  const first = layouts[0]!
+  for (const layout of layouts) {
+    if (layout.channels !== first.channels || layout.sampleRate !== first.sampleRate
+      || layout.bitsPerSample !== first.bitsPerSample) {
+      throw new VoiceCliError('invalid-audio', 'speech segments have mismatched WAV formats')
+    }
+  }
+  const blockAlign = first.channels * 2
+  const dataLength = layouts.reduce((total, layout) => total + layout.dataLength, 0)
+  const out = new Uint8Array(44 + dataLength)
+  const view = new DataView(out.buffer)
+  writeFourCC(out, 0, 'RIFF')
+  view.setUint32(4, 36 + dataLength, true)
+  writeFourCC(out, 8, 'WAVE')
+  writeFourCC(out, 12, 'fmt ')
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, first.channels, true)
+  view.setUint32(24, first.sampleRate, true)
+  view.setUint32(28, first.sampleRate * blockAlign, true)
+  view.setUint16(32, blockAlign, true)
+  view.setUint16(34, first.bitsPerSample, true)
+  writeFourCC(out, 36, 'data')
+  view.setUint32(40, dataLength, true)
+  let at = 44
+  for (let index = 0; index < chunks.length; index++) {
+    const layout = layouts[index]!
+    out.set(chunks[index]!.subarray(layout.dataOffset, layout.dataOffset + layout.dataLength), at)
+    at += layout.dataLength
+  }
+  return out
+}
+
 /** One detected speech region, in 16 kHz samples (the VAD segments shape). */
 export interface SpeechSegment {
   startSample: number

@@ -16,7 +16,7 @@ import type {
   VoiceCliSettings,
   VoiceCliStatus,
 } from '../protocol.ts'
-import { MAX_TTS_TEXT_CHARS, PLUGIN_VERSION, normalizeIdleUnloadMs, normalizeMaxDurationSeconds, normalizePersistentServer, normalizeSilenceStopSeconds } from '../protocol.ts'
+import { MAX_TTS_AUDIO_BYTES, MAX_TTS_TEXT_CHARS, PLUGIN_VERSION, normalizeIdleUnloadMs, normalizeMaxDurationSeconds, normalizePersistentServer, normalizeSilenceStopSeconds } from '../protocol.ts'
 import {
   chooseAutomaticModel,
   chooseAutomaticTtsModel,
@@ -55,11 +55,57 @@ import {
 } from './download.ts'
 import { VoiceCliError } from './errors.ts'
 import { AudioServerError, PersistentAudioServer, type AudioServerDeps } from './server.ts'
-import { trimWavToSpeech, validateWav, type SpeechSegment } from './wav.ts'
+import { concatWavAudio, trimWavToSpeech, validateWav, type SpeechSegment } from './wav.ts'
 
 const PROBE_TTL_MS = 15_000
 const MANAGER_TTL_MS = 30_000
 const DETECTION_TTL_MS = 60_000
+
+/**
+ * Longest text one synthesis chunk may carry on the chunked retry path.
+ * Some reading models reject long inputs outright (KittenTTS caps its
+ * phoneme string near 510 symbols and does not segment internally), so a
+ * failed long synthesis is retried sentence by sentence under this bound
+ * and the WAV segments are concatenated back into one answer.
+ */
+const TTS_CHUNK_MAX_CHARS = 400
+
+/**
+ * Text cleanup before synthesis: emoji variation selectors (U+FE0E/U+FE0F)
+ * and zero-width joiners make some model tokenizers fail outright
+ * (Supertonic has no indexer entry for U+FE0F), while no reading voice
+ * pronounces them. Removing them cannot change what is spoken.
+ */
+function sanitizeTtsText(text: string): string {
+  return text.replace(/[\uFE0E\uFE0F\u200D]/g, '')
+}
+
+/** Pack a long text into sentence-boundaried chunks of at most `maxChars`. */
+function splitTtsChunks(text: string, maxChars: number = TTS_CHUNK_MAX_CHARS): string[] {
+  const sentences = text.match(/[^.!?…\n]+[.!?…]+["')\]]*\s*|\n+|[^\n.!?…]+/g) ?? [text]
+  const chunks: string[] = []
+  let current = ''
+  const push = (piece: string): void => {
+    if (current !== '' && current.length + 1 + piece.length > maxChars) {
+      chunks.push(current)
+      current = piece
+    } else {
+      current = current === '' ? piece : `${current} ${piece}`
+    }
+  }
+  for (const raw of sentences) {
+    let piece = raw.replace(/\s+/g, ' ').trim()
+    while (piece.length > maxChars) {
+      let cut = piece.lastIndexOf(' ', maxChars)
+      if (cut <= 0) cut = maxChars
+      push(piece.slice(0, cut).trim())
+      piece = piece.slice(cut).trim()
+    }
+    if (piece !== '') push(piece)
+  }
+  if (current !== '') chunks.push(current)
+  return chunks.length > 0 ? chunks : [text]
+}
 
 type ManagerInfo = ManagerProbeInfo
 
@@ -482,9 +528,10 @@ export class VoiceCliService {
     try {
       if (this.lifetime.signal.aborted) throw new VoiceCliError('cancelled')
       if (signal?.aborted) throw new VoiceCliError('cancelled')
-      const trimmed = text.trim()
+      const trimmed = sanitizeTtsText(text.trim())
       if (trimmed === '') throw new VoiceCliError('empty')
       if (trimmed.length > MAX_TTS_TEXT_CHARS) throw new VoiceCliError('text-too-long')
+      const speakText = trimmed
       const settings = this.options.getSettings()
       const probe = await this.probeFor(settings.cliPath, false)
       if (probe.state === 'not-configured') throw new VoiceCliError('not-configured')
@@ -514,7 +561,7 @@ export class VoiceCliService {
         ? this.lifetime.signal
         : AbortSignal.any([signal, this.lifetime.signal])
       const run = this.options.synthesize ?? synthesizeWithCli
-      return await run({
+      const requestBase = {
         cliPath: settings.cliPath,
         modelPath: selected.active.path,
         family: selected.active.family,
@@ -522,13 +569,55 @@ export class VoiceCliService {
           ? { modelSpecDir: catalog.specsDir }
           : {}),
         backendArgs: backend.args,
-        text: trimmed,
-        voiceId,
         language,
         signal: combinedSignal,
-        timeoutMs: synthesisTimeoutMs(trimmed.length),
         tempBase: this.options.tempBase,
-      })
+      }
+      const attempt = async (attemptText: string, attemptVoiceId: string): Promise<Uint8Array> =>
+        run({
+          ...requestBase,
+          text: attemptText,
+          voiceId: attemptVoiceId,
+          timeoutMs: synthesisTimeoutMs(attemptText.length),
+        })
+      try {
+        return await attempt(speakText, voiceId)
+      } catch (firstError) {
+        if (!(firstError instanceof VoiceCliError) || firstError.code !== 'cli-failed') throw firstError
+        let currentError: VoiceCliError = firstError
+        let effectiveVoiceId = voiceId
+        // A voice id the binary rejects (spec catalogs and binaries can be
+        // different releases): retry once with the model default voice
+        // instead of failing the reading outright.
+        if (effectiveVoiceId !== '' && /voice/i.test(firstError.technical ?? '')) {
+          try {
+            return await attempt(speakText, '')
+          } catch (retryError) {
+            if (!(retryError instanceof VoiceCliError) || retryError.code !== 'cli-failed') throw retryError
+            currentError = retryError
+            effectiveVoiceId = ''
+          }
+        }
+        // Long-text limits differ per model (KittenTTS refuses long inputs
+        // outright): retry sentence-chunked and join the WAV segments.
+        if (speakText.length > TTS_CHUNK_MAX_CHARS) {
+          try {
+            const pieces = splitTtsChunks(speakText)
+            const segments: Uint8Array[] = []
+            for (const piece of pieces) {
+              segments.push(await attempt(piece, effectiveVoiceId))
+            }
+            const joined = concatWavAudio(segments)
+            if (joined.byteLength > MAX_TTS_AUDIO_BYTES) {
+              throw new VoiceCliError('cli-failed', 'speech synthesis produced unexpectedly large audio')
+            }
+            return joined
+          } catch {
+            throw currentError
+          }
+        }
+        throw currentError
+      }
     } catch (error) {
       if (error instanceof VoiceCliError) {
         if (error.technical !== undefined) {

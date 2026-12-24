@@ -17,6 +17,12 @@ Installation and setup guidance lives in [`README.md`](README.md).
   hides the per-message actions. The per-message Listen reads only the
   final reply text — never the thinking, tool calls, or other process
   narration above it.
+- **More resilient local read-aloud synthesis.** Emoji variation selectors
+  are stripped before synthesis (some model tokenizers reject them
+  outright), a built-in voice the binary rejects is retried once with the
+  model's default voice, and long texts that a model refuses in one pass
+  (KittenTTS caps its phoneme string) are retried sentence by sentence
+  with the audio segments joined back into one reading.
 
 - **Quick voice options in the composer.** The gear button beside the
   microphone now opens a small popup with the **Speech model** and **Reading

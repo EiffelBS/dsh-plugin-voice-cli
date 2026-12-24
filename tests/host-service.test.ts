@@ -790,6 +790,64 @@ describe('VoiceCliService read-aloud synthesis', () => {
     stale.service.dispose()
   })
 
+  it('strips emoji variation selectors that some tokenizer indexes reject', async () => {
+    const { service, calls } = setup()
+    await service.speak('Salut \uD83D\uDC4B\uFE0F le monde')
+    expect(calls[0]?.text).toBe('Salut \uD83D\uDC4B le monde')
+    expect(calls[0]?.text).not.toContain('\uFE0F')
+    service.dispose()
+  })
+
+  it('retries once with the model default voice when the binary rejects the chosen voice', async () => {
+    let attempts = 0
+    const { service, calls } = setup({
+      settings: { ttsVoice: 'ff_siwis' },
+      synthesize: async () => {
+        attempts += 1
+        if (attempts === 1) throw new VoiceCliError('cli-failed', 'audio.cpp CLI returned an error', 'unknown voice id: ff_siwis')
+        return speechWav()
+      },
+    })
+    const audio = await service.speak('Bonjour')
+    expect(audio.byteLength).toBe(44)
+    expect(calls.map(call => call.voiceId)).toEqual(['ff_siwis', ''])
+    service.dispose()
+  })
+
+  it('retries a long text sentence-chunked and joins the WAV segments', async () => {
+    const pcmWav = (samples: number): Uint8Array => {
+      const out = new Uint8Array(44 + samples * 2)
+      const view = new DataView(out.buffer)
+      out.set(new TextEncoder().encode('RIFF'), 0)
+      view.setUint32(4, 36 + samples * 2, true)
+      out.set(new TextEncoder().encode('WAVEfmt '), 8)
+      view.setUint32(16, 16, true)
+      view.setUint16(20, 1, true)
+      view.setUint16(22, 1, true)
+      view.setUint32(24, 24000, true)
+      view.setUint32(28, 48000, true)
+      view.setUint16(32, 2, true)
+      view.setUint16(34, 16, true)
+      out.set(new TextEncoder().encode('data'), 36)
+      view.setUint32(40, samples * 2, true)
+      return out
+    }
+    const { service, calls } = setup({
+      synthesize: async (request) => {
+        if (request.text.length > 400) {
+          throw new VoiceCliError('cli-failed', 'audio.cpp CLI returned an error', 'phoneme string exceeds 510 symbols')
+        }
+        return pcmWav(10)
+      },
+    })
+    const longText = 'Bonjour le monde. '.repeat(40).trim()
+    const audio = await service.speak(longText)
+    expect(calls.length).toBeGreaterThan(2)
+    expect(calls.slice(1).every(call => call.text.length <= 400)).toBe(true)
+    expect(audio.byteLength).toBe(44 + (calls.length - 1) * 20)
+    service.dispose()
+  })
+
   it('refuses empty and overlong texts and a missing explicit reading voice', async () => {
     const { service, spy } = setup()
     await expect(service.speak('   ')).rejects.toMatchObject({ code: 'empty' })

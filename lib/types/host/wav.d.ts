@@ -17,6 +17,13 @@ export declare function validateWav(input: Uint8Array, maxDurationSeconds?: numb
  * @throws VoiceCliError with invalid-audio on a malformed WAV or range.
  */
 export declare function sliceWavAudio(input: Uint8Array, startSample: number, endSample: number): Uint8Array<ArrayBuffer>;
+/**
+ * Concatenate same-format PCM16 WAVs (the segments of one chunked
+ * synthesis) into one canonical WAV: the format of the first chunk wins
+ * and every chunk must match it exactly, payloads copied byte for byte.
+ * @throws VoiceCliError with invalid-audio on malformed or mixed formats.
+ */
+export declare function concatWavAudio(chunks: readonly Uint8Array[]): Uint8Array<ArrayBuffer>;
 /** One detected speech region, in 16 kHz samples (the VAD segments shape). */
 export interface SpeechSegment {
     startSample: number;
