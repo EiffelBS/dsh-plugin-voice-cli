@@ -55,6 +55,26 @@ export declare function editorSelectionRange(editor: HTMLElement): {
     start: number;
     end: number;
 } | null;
+/**
+ * The draft editor's current text, one line per top-level block (paragraph,
+ * heading, list), for read-aloud. Falls back to the editor's plain text
+ * content when it holds no block children. Returns '' when there is no
+ * editor or the draft is empty.
+ */
+export declare function draftTextOf(editor: HTMLElement | null): string;
+/**
+ * The assistant prose belonging to the message whose action row carries
+ * `anchor`, for read-aloud from the assistant-actions slot.
+ *
+ * That slot receives only the durable message id — the message text itself
+ * is not part of its owner props — so the text is read from the rendered
+ * message around the anchor: climb from the turn tail (`[data-turn-tail]`)
+ * to the smallest ancestor that holds prose but no other turn tail, and
+ * collect its outermost prose elements (paragraphs, headings, list items,
+ * quotes) outside the tail. Returns '' when no prose can be found, in
+ * which case the caller explains instead of reading something wrong.
+ */
+export declare function assistantTextForAction(anchor: HTMLElement | null): string;
 /** Copy text to the clipboard, with a textarea fallback for older engines. */
 export declare function copyTextToClipboard(text: string): Promise<boolean>;
 /**

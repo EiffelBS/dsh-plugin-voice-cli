@@ -2,10 +2,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import { DEFAULT_RECORDING_SECONDS, normalizeDictationMode, normalizeSilenceStopSeconds, type DictationMode, type VoiceCliStatus } from '../protocol.ts'
-import { failureCode, fetchStatus, transcribeWav } from './api.ts'
+import { failureCode, fetchStatus, speakText, transcribeWav } from './api.ts'
 import {
   copyTextToClipboard,
   dispatchEditorUndo,
+  draftTextOf,
   editorSelectionRange,
   findDraftEditor,
   focusDraftEditor,
@@ -15,7 +16,8 @@ import {
 } from './controls.ts'
 import { addToHistory, clearHistory, loadHistory, type TranscriptionHistoryEntry } from './history.ts'
 import { HistoryPanel } from './HistoryPanel.tsx'
-import { CloseIcon, HistoryIcon, MicrophoneIcon, StopIcon, UndoIcon } from './icons.tsx'
+import { CloseIcon, HistoryIcon, MicrophoneIcon, SpeakerIcon, StopIcon, UndoIcon } from './icons.tsx'
+import { playAudioBlob, stopCurrentPlayback } from './player.ts'
 import { RecorderError, VoiceRecorder } from './recorder.ts'
 import { CLIENT_CSS } from './styles.ts'
 
@@ -128,6 +130,28 @@ function transcriptionFeedback(code: string, context: { minutes: number; longAud
   }
 }
 
+function listenFeedback(code: string): Feedback {
+  switch (code) {
+    case 'model-missing':
+      return { key: 'listenNoModel', tone: 'error', action: 'settings' }
+    case 'not-configured':
+    case 'cli-missing':
+    case 'catalog-missing':
+    case 'backend-unavailable':
+    case 'config-unavailable':
+      return { key: 'listenSetupNeeded', tone: 'error', action: 'settings' }
+    case 'text-too-long':
+      return { key: 'listenTooLong', tone: 'error', action: 'none' }
+    case 'timeout':
+      return { key: 'listenTimeout', tone: 'error', action: 'none' }
+    case 'network':
+    case 'forbidden':
+      return { key: 'noConnection', tone: 'error', action: 'none' }
+    default:
+      return { key: 'listenFailed', tone: 'error', action: 'none' }
+  }
+}
+
 /**
  * Slot entry wrapper: session-scope slots receive the standard useInput hook
  * from DSH; keep hook order stable while still letting component tests omit it.
@@ -183,6 +207,12 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   const pushToTalkMainKeyRef = useRef<string | undefined>(undefined)
   const pushToTalkReleasedRef = useRef(false)
   const shortcutStartedRef = useRef(false)
+  // Read-aloud state, kept apart from the dictation phases above: listening
+  // never records, and starting a dictation (or any reset) stops it.
+  const [listenPhase, setListenPhase] = useState<'idle' | 'synthesizing' | 'playing'>('idle')
+  const listenGenerationRef = useRef(0)
+  const listenAbortRef = useRef<AbortController | undefined>(undefined)
+  const stopPlaybackRef = useRef<(() => void) | undefined>(undefined)
 
   const clearTimers = useCallback((): void => {
     if (timerRef.current !== undefined) {
@@ -195,6 +225,15 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     }
   }, [])
 
+  const stopListening = useCallback((): void => {
+    listenGenerationRef.current += 1
+    listenAbortRef.current?.abort()
+    listenAbortRef.current = undefined
+    stopPlaybackRef.current?.()
+    stopPlaybackRef.current = undefined
+    setListenPhase('idle')
+  }, [])
+
   const releaseResources = useCallback((): void => {
     clearTimers()
     const recorder = recorderRef.current
@@ -203,7 +242,10 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     const abort = abortRef.current
     abortRef.current = undefined
     abort?.abort()
-  }, [clearTimers])
+    // Listening belongs to the same activity: any reset (dictation start,
+    // feedback, session change, unmount) stops synthesis and playback.
+    stopListening()
+  }, [clearTimers, stopListening])
 
   const cancelActive = useCallback((): void => {
     generation.current += 1
@@ -292,6 +334,68 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     lastUndoRef.current = next
     setLastUndo(next)
   }, [])
+
+  /**
+   * Read the current draft aloud with the selected local reading voice.
+   * The text is synthesized by the Host (local audio.cpp CLI) and played
+   * from a local object URL; nothing is sent to any cloud service. An
+   * empty draft, a missing program, or a missing reading voice explains
+   * the prerequisite in place instead of failing silently.
+   */
+  const listenToDraft = useCallback(async (): Promise<void> => {
+    if (locked || phase !== 'idle') return
+    stopCurrentPlayback()
+    stopPlaybackRef.current = undefined
+    const run = ++listenGenerationRef.current
+    const editor = locateEditor()
+    const text = draftTextOf(editor)
+    if (text === '') {
+      showFeedback({ key: 'listenEmpty', tone: 'info', action: 'none' })
+      return
+    }
+    setListenPhase('synthesizing')
+    const abort = new AbortController()
+    listenAbortRef.current = abort
+    try {
+      const status = await fetchStatus(false, abort.signal)
+      if (run !== listenGenerationRef.current) return
+      if (status.cli.state !== 'ready') {
+        showFeedback({ key: 'listenSetupNeeded', tone: 'error', action: 'settings' })
+        return
+      }
+      if (status.ttsModelId === '') {
+        showFeedback({ key: 'listenNoModel', tone: 'error', action: 'settings' })
+        return
+      }
+      const blob = await speakText(text, abort.signal)
+      if (run !== listenGenerationRef.current) return
+      listenAbortRef.current = undefined
+      stopPlaybackRef.current = playAudioBlob(blob, {
+        onStopped: () => {
+          if (run === listenGenerationRef.current) setListenPhase('idle')
+        },
+        onError: () => {
+          if (run !== listenGenerationRef.current) return
+          setListenPhase('idle')
+          showFeedback({ key: 'listenFailed', tone: 'error', action: 'none' })
+        },
+      })
+      if (run !== listenGenerationRef.current) {
+        stopPlaybackRef.current?.()
+        stopPlaybackRef.current = undefined
+        return
+      }
+      setListenPhase('playing')
+    } catch (error) {
+      if (run !== listenGenerationRef.current) return
+      listenAbortRef.current = undefined
+      setListenPhase('idle')
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      const code = failureCode(error)
+      if (code === 'cancelled') return
+      showFeedback(listenFeedback(code))
+    }
+  }, [locateEditor, locked, phase, showFeedback])
 
   const finishDictation = useCallback(async (expectedRun?: number): Promise<void> => {
     const run = expectedRun ?? generation.current
@@ -599,7 +703,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     return () => { editor.removeEventListener('input', onInput) }
   }, [lastUndo, locateEditor])
 
-  const expanded = phase !== 'idle'
+  const expanded = phase !== 'idle' || listenPhase !== 'idle'
   useLayoutEffect(() => {
     onActiveChange?.(expanded)
     return () => { onActiveChange?.(false) }
@@ -614,7 +718,8 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
 
   useEffect(() => {
     if (locked && phase !== 'idle') resetToIdle()
-  }, [locked, phase, resetToIdle])
+    if (locked && listenPhase !== 'idle') stopListening()
+  }, [locked, phase, listenPhase, resetToIdle, stopListening])
 
   // Warm the probe cache so the first click can start recording quickly.
   useEffect(() => {
@@ -626,7 +731,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   }, [])
 
   useEffect(() => {
-    if (phase === 'idle') return
+    if (phase === 'idle' && listenPhase === 'idle') return
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
         event.preventDefault()
@@ -635,7 +740,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     }
     document.addEventListener('keydown', onKeyDown)
     return () => { document.removeEventListener('keydown', onKeyDown) }
-  }, [phase, resetToIdle])
+  }, [phase, listenPhase, resetToIdle])
 
   useEffect(() => {
     if (phase !== 'recording') return
@@ -761,6 +866,30 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     </span>
   )
 
+  if (phase === 'idle' && listenPhase !== 'idle') {
+    const listenStatus = listenPhase === 'synthesizing' ? t('speaking') : t('playing')
+    return (
+      <span ref={rootRef} className="vc-root vc-root--expanded" data-voice-cli-control="">
+        {style}
+        {announcementNode}
+        <div className="vc-activity" role="group" aria-label={listenStatus}>
+          {listenPhase === 'synthesizing' && <span className="vc-spinner" aria-hidden="true" />}
+          <span className="vc-statusText" role="status">{listenStatus}</span>
+          <button
+            type="button"
+            className="vc-round vc-round--stop"
+            aria-label={t('stopListening')}
+            title={t('stopListening')}
+            onMouseDown={keepComposerFocus}
+            onClick={stopListening}
+          >
+            <StopIcon size={14} />
+          </button>
+        </div>
+      </span>
+    )
+  }
+
   if (!expanded) {
     return (
       <span ref={rootRef} className="vc-root" data-voice-cli-control="">
@@ -776,6 +905,17 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
           onClick={() => { void beginDictation() }}
         >
           <MicrophoneIcon size={18} />
+        </button>
+        <button
+          type="button"
+          className="vc-trigger"
+          aria-label={t('listen')}
+          title={t('listen')}
+          disabled={locked}
+          onMouseDown={keepComposerFocus}
+          onClick={() => { void listenToDraft() }}
+        >
+          <SpeakerIcon size={18} />
         </button>
         {canUndo && (
           <button

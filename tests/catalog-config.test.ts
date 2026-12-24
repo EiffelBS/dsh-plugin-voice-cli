@@ -19,14 +19,17 @@ import {
 } from '../src/protocol.ts'
 import {
   chooseAutomaticModel,
+  chooseAutomaticTtsModel,
   chooseVadModel,
   deleteInstalledPackageFiles,
   findSpecsDir,
   freeSpaceBytesForPath,
   parseSpec,
+  parseTtsSpec,
   parseVadSpec,
   readCatalog,
   readSpecs,
+  readTtsSpecs,
   type Catalog,
   type InstalledModel,
 } from '../src/host/catalog.ts'
@@ -51,6 +54,7 @@ function spec(overrides: Record<string, unknown> = {}): Record<string, unknown> 
     display_name: 'Alpha ASR',
     category: 'asr',
     status: 'supported',
+    voices: [], defaultVoice: '',
     tasks: ['asr'],
     languages: ['fr', 'en', 'auto'],
     options: { request: [{ name: 'language', type: 'string' }] },
@@ -99,6 +103,7 @@ function multiSpec(overrides: Record<string, unknown> = {}): Record<string, unkn
     display_name: 'Multi ASR',
     category: 'asr',
     status: 'supported',
+    voices: [], defaultVoice: '',
     tasks: ['asr'],
     languages: ['en', 'fr'],
     packages: [{
@@ -138,6 +143,7 @@ function catalogFixture(): { root: string; modelsRoot: string; specsDir: string 
     display_name: 'Beta ASR',
     category: 'asr',
     status: 'community',
+    voices: [], defaultVoice: '',
     tasks: ['asr'],
     languages: ['de', 'en'],
     options: { request: [{ name: 'keep_language_tags', type: 'bool' }] },
@@ -188,6 +194,7 @@ describe('configuration', () => {
       idleUnloadMs: '600000',
       dictationMode: 'toggle',
       silenceStopSeconds: '0',
+    ttsModel: '', ttsVoice: '', ttsLanguage: 'auto',
     })
     state.cliPath = 'C:/second/audiocpp_cli.exe'
     state.language = 'auto'
@@ -456,7 +463,7 @@ describe('model catalog', () => {
   it('prefers a recommended family and then the smallest package', () => {
     const make = (id: string, family: string, sizeBytes: number): InstalledModel => ({
       id, family, familyName: family, label: id, precision: 'q8_0', sizeBytes, languages: ['fr'], acceptsLanguage: true,
-      status: 'supported', path: `C:/models/${id}.gguf`, targetDirectory: 'pkg', packageFiles: ['model.gguf'], entryDeclaredBySpec: false,
+      status: 'supported', voices: [], defaultVoice: '', path: `C:/models/${id}.gguf`, targetDirectory: 'pkg', packageFiles: ['model.gguf'], entryDeclaredBySpec: false,
     })
     const models: InstalledModel[] = [
       make('alpha_big', 'alpha_asr', 5),
@@ -475,6 +482,7 @@ describe('model catalog', () => {
       display_name: 'PulseVAD',
       category: 'audio_tools',
       status: 'supported',
+      voices: [], defaultVoice: '',
       tasks: ['vad'],
       languages: ['language_agnostic'],
       packages: [{
@@ -533,7 +541,7 @@ describe('model catalog', () => {
   it('prefers the PulseVAD family over other installed VAD families', () => {
     const make = (id: string, family: string, sizeBytes: number): InstalledModel => ({
       id, family, familyName: family, label: id, precision: 'f32', sizeBytes, languages: [], acceptsLanguage: false,
-      status: 'supported', path: `C:/models/${id}.gguf`, targetDirectory: 'pkg', packageFiles: ['model.gguf'], entryDeclaredBySpec: false,
+      status: 'supported', voices: [], defaultVoice: '', path: `C:/models/${id}.gguf`, targetDirectory: 'pkg', packageFiles: ['model.gguf'], entryDeclaredBySpec: false,
     })
     expect(chooseVadModel([
       make('gigaam_vad_f32', 'gigaam_vad', 10),
@@ -541,6 +549,146 @@ describe('model catalog', () => {
       make('pulsevad_81k_f32', 'pulsevad', 30),
     ])?.id).toBe('pulsevad_81k_f32')
     expect(chooseVadModel([])).toBeUndefined()
+  })
+})
+
+describe('reading voice (TTS) catalog', () => {
+  function ttsSpec(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      schema_version: 1,
+      family: 'kokoro_tts',
+      display_name: 'Kokoro 82M',
+      category: 'tts',
+      status: 'community',
+      tasks: ['tts'],
+      languages: ['en-us', 'fr-fr'],
+      options: { request: [
+        { name: 'voice_id', type: 'enum', values: ['af_heart', 'ff_siwis'], default: 'af_heart' },
+        { name: 'language', type: 'string' },
+      ] },
+      packages: [
+        {
+          id: 'kokoro_82m_q8_0', display_name: 'Kokoro 82M Q8_0 GGUF', format: 'gguf', precision: 'q8_0',
+          target_directory: 'Kokoro-82M-GGUF', strip_prefix: 'Kokoro-82M-GGUF', default: true,
+          files: ['Kokoro-82M-GGUF/kokoro-82m-q8_0.gguf'],
+        },
+        {
+          id: 'kokoro_multi', display_name: 'Kokoro Multi GGUF', format: 'gguf', precision: 'q8_0',
+          target_directory: 'Kokoro-Multi-GGUF',
+          files: ['kokoro-a.gguf', 'kokoro-b.gguf'],
+        },
+        {
+          id: 'kokoro_safetensors', display_name: 'Kokoro Safetensors', format: 'safetensors', precision: 'native',
+          target_directory: 'kokoro-safetensors',
+          files: ['model.safetensors'],
+        },
+      ],
+      ...overrides,
+    }
+  }
+
+  it('admits only single-GGUF packages of a mono-task tts family and reads its voices', () => {
+    const parsed = parseTtsSpec(ttsSpec())
+    expect(parsed?.family).toBe('kokoro_tts')
+    // The multi-GGUF and safetensors packages stay unlisted for reading.
+    expect(parsed?.packages.map(pkg => pkg.id)).toEqual(['kokoro_82m_q8_0'])
+    expect(parsed?.voices).toEqual(['af_heart', 'ff_siwis'])
+    expect(parsed?.defaultVoice).toBe('af_heart')
+    expect(parsed?.languages).toEqual(['en-us', 'fr-fr'])
+  })
+
+  it('keeps cloning and reference-voice families out of the reading catalog', () => {
+    // Multi-task families: `tts` may mean "clone this reference" upstream.
+    expect(parseTtsSpec(ttsSpec({ tasks: ['tts', 'clon'] }))).toBeUndefined()
+    expect(parseTtsSpec(ttsSpec({ tasks: ['tts', 'vdes'] }))).toBeUndefined()
+    // A required reference voice means the text alone is not enough.
+    expect(parseTtsSpec(ttsSpec({
+      options: { request: [{ name: 'voice_ref', type: 'path', required: true }] },
+    }))).toBeUndefined()
+    // An optional voice_ref on a mono-task tts family still reads from text.
+    expect(parseTtsSpec(ttsSpec({
+      options: { request: [{ name: 'voice_ref', type: 'path', required: false }] },
+    }))?.family).toBe('kokoro_tts')
+    // Multi-speaker families read from speaker-labeled text plus reference
+    // WAVs per speaker, even with no required request option declared.
+    expect(parseTtsSpec(ttsSpec({
+      capabilities: { tts: ['multi_speaker', 'long_form'] },
+    }))).toBeUndefined()
+    // ASR/VAD specs are not reading specs, and the reverse holds.
+    expect(parseTtsSpec(spec())).toBeUndefined()
+    expect(parseSpec(ttsSpec())).toBeUndefined()
+  })
+
+  it('falls back to ui voices when the spec declares no voice_id option', () => {
+    const parsed = parseTtsSpec(ttsSpec({
+      family: 'supertonic', display_name: 'Supertonic 3',
+      options: { request: [{ name: 'seed', type: 'int' }] },
+      ui: { builtin_voices: ['M1', 'F1'], default_voice: 'F1' },
+    }))
+    expect(parsed?.voices).toEqual(['M1', 'F1'])
+    expect(parsed?.defaultVoice).toBe('F1')
+  })
+
+  it('reports installed reading voices apart from ASR and offers missing families for download', () => {
+    const root = tempDir()
+    const cliDir = join(root, 'release')
+    const modelsRoot = join(root, 'models')
+    const specsDir = join(cliDir, 'model_specs')
+    writeSpec(specsDir, 'kokoro_tts.json', ttsSpec())
+    writeSpec(specsDir, 'piper_tts.json', {
+      family: 'piper_tts', display_name: 'Piper TTS', category: 'tts', status: 'community', tasks: ['tts'],
+      languages: ['en'],
+      packages: [{
+        id: 'piper_lessac_medium_orig', display_name: 'Piper Lessac Medium GGUF', format: 'gguf', precision: 'orig', default: true,
+        target_directory: 'Piper-TTS-GGUF', strip_prefix: 'Piper-TTS-GGUF',
+        files: ['Piper-TTS-GGUF/piper-en-us-lessac-medium-orig.gguf'],
+      }],
+    })
+    const cliPath = join(cliDir, 'audiocpp_cli.exe')
+    expect(readTtsSpecs(specsDir).map(family => family.family)).toEqual(['kokoro_tts', 'piper_tts'])
+    let catalog = readCatalog(cliPath, modelsRoot)
+    expect(catalog.ttsModels).toEqual([])
+    expect(catalog.ttsDownloads.map(model => model.id)).toEqual(['kokoro_82m_q8_0', 'piper_lessac_medium_orig'])
+    expect(catalog.ttsDownloads[0]?.voices).toEqual(['af_heart', 'ff_siwis'])
+    expect(catalog.ttsDownloads[1]?.voices).toEqual([])
+    // Nothing leaks into the ASR lists.
+    expect(catalog.models).toEqual([])
+    expect(catalog.downloads).toEqual([])
+    mkdirSync(join(modelsRoot, 'Kokoro-82M-GGUF'), { recursive: true })
+    writeFileSync(join(modelsRoot, 'Kokoro-82M-GGUF', 'kokoro-82m-q8_0.gguf'), 'kokoro weights')
+    catalog = readCatalog(cliPath, modelsRoot)
+    expect(catalog.ttsModels.map(model => model.id)).toEqual(['kokoro_82m_q8_0'])
+    expect(catalog.ttsModels[0]?.path).toBe(join(modelsRoot, 'Kokoro-82M-GGUF', 'kokoro-82m-q8_0.gguf'))
+    expect(catalog.ttsDownloads.map(model => model.id)).toEqual(['piper_lessac_medium_orig'])
+    expect(chooseAutomaticTtsModel(catalog.ttsModels)?.id).toBe('kokoro_82m_q8_0')
+  })
+
+  it('prefers the Kokoro family over a smaller Piper package for automatic reading', () => {
+    const make = (id: string, family: string, sizeBytes: number): InstalledModel => ({
+      id, family, familyName: family, label: id, precision: 'q8_0', sizeBytes, languages: ['en'], acceptsLanguage: true,
+      voices: [], defaultVoice: '',
+      status: 'community', path: `C:/models/${id}.gguf`, targetDirectory: 'pkg', packageFiles: ['model.gguf'], entryDeclaredBySpec: false,
+    })
+    expect(chooseAutomaticTtsModel([
+      make('piper_tiny', 'piper_tts', 10),
+      make('kokoro_big', 'kokoro_tts', 900),
+    ])?.id).toBe('kokoro_big')
+    expect(chooseAutomaticTtsModel([])).toBeUndefined()
+  })
+
+  it('validates the reading settings fields', () => {
+    expect(readSettings({}).ttsModel).toBe('')
+    expect(readSettings({}).ttsVoice).toBe('')
+    expect(readSettings({}).ttsLanguage).toBe('auto')
+    expect(readSettings({ ttsModel: ' kokoro_82m_q8_0 ', ttsVoice: ' af_heart ', ttsLanguage: ' fr-fr ' })).toMatchObject({
+      ttsModel: 'kokoro_82m_q8_0', ttsVoice: 'af_heart', ttsLanguage: 'fr-fr',
+    })
+    expect(readSettings({ ttsLanguage: '  ' }).ttsLanguage).toBe('auto')
+    expect(parseSettingsPatch({ ttsModel: 'kokoro_82m_q8_0', ttsVoice: 'ff_siwis', ttsLanguage: 'fr-fr' }))
+      .toEqual({ ok: true, patch: { ttsModel: 'kokoro_82m_q8_0', ttsVoice: 'ff_siwis', ttsLanguage: 'fr-fr' } })
+    expect(parseSettingsPatch({ ttsModel: 'Kokoro Q8' }).ok).toBe(false)
+    expect(parseSettingsPatch({ ttsLanguage: 'fr;cmd' }).ok).toBe(false)
+    expect(parseSettingsPatch({ ttsVoice: 'x'.repeat(129) }).ok).toBe(false)
   })
 })
 

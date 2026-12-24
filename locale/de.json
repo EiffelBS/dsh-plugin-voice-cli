@@ -2,6 +2,6 @@
   "meta": {
     "title": "Voice CLI",
     "detail": "docs/DETAIL.de.md",
-    "description": "Lokales Mikrofondiktat für den DSH-Chat-Entwurf mit audio.cpp. audio.cpp ist nicht enthalten: Installieren Sie es zuerst für Windows, macOS oder Linux über https://github.com/0xShug0/audio.cpp/releases/latest. Öffnen Sie dann Plugins → Voice CLI, wählen Sie audiocpp_cli und Ihren Modellordner und klicken Sie im Chat auf das Mikrofon. Beenden Sie die Aufnahme, um das Transkript zur Prüfung in den Entwurf einzufügen; nichts wird gesendet, bis Sie auf Senden klicken, und die Audiodaten bleiben auf Ihrem Computer. Mit Tastenkürzeln starten oder beenden Sie das Diktat und machen die letzte Transkription rückgängig. Nur einteilige GGUF-Sprachmodelle werden unterstützt."
+    "description": "Lokales Mikrofondiktat für den DSH-Chat-Entwurf mit audio.cpp. audio.cpp ist nicht enthalten: Installieren Sie es zuerst für Windows, macOS oder Linux über https://github.com/0xShug0/audio.cpp/releases/latest. Öffnen Sie dann Plugins → Voice CLI, wählen Sie audiocpp_cli und Ihren Modellordner und klicken Sie im Chat auf das Mikrofon. Beenden Sie die Aufnahme, um das Transkript zur Prüfung in den Entwurf einzufügen; nichts wird gesendet, bis Sie auf Senden klicken, und die Audiodaten bleiben auf Ihrem Computer. Mit Tastenkürzeln starten oder beenden Sie das Diktat und machen die letzte Transkription rückgängig. Nur einteilige GGUF-Sprachmodelle werden unterstützt. Es kann Entwürfe und Assistentennachrichten auch lokal mit einer Text-zu-Sprache-Stimme vorlesen."
   }
 }

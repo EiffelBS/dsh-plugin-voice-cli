@@ -156,6 +156,63 @@ function draftOffsetOf(editor: HTMLElement, container: Node, offset: number): nu
   return textLength + blockIndex
 }
 
+/**
+ * The draft editor's current text, one line per top-level block (paragraph,
+ * heading, list), for read-aloud. Falls back to the editor's plain text
+ * content when it holds no block children. Returns '' when there is no
+ * editor or the draft is empty.
+ */
+export function draftTextOf(editor: HTMLElement | null): string {
+  if (editor === null || !editor.isConnected) return ''
+  const blocks: string[] = []
+  for (const child of [...editor.childNodes]) {
+    const text = (child.textContent ?? '').replace(/\s+/g, ' ').trim()
+    if (text !== '') blocks.push(text)
+  }
+  if (blocks.length > 0) return blocks.join('\n')
+  return (editor.textContent ?? '').replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * The assistant prose belonging to the message whose action row carries
+ * `anchor`, for read-aloud from the assistant-actions slot.
+ *
+ * That slot receives only the durable message id — the message text itself
+ * is not part of its owner props — so the text is read from the rendered
+ * message around the anchor: climb from the turn tail (`[data-turn-tail]`)
+ * to the smallest ancestor that holds prose but no other turn tail, and
+ * collect its outermost prose elements (paragraphs, headings, list items,
+ * quotes) outside the tail. Returns '' when no prose can be found, in
+ * which case the caller explains instead of reading something wrong.
+ */
+export function assistantTextForAction(anchor: HTMLElement | null): string {
+  if (anchor === null || !anchor.isConnected) return ''
+  const tail = anchor.closest('[data-turn-tail]')
+  if (tail === null) return ''
+  let container: HTMLElement | null = tail.parentElement
+  while (container !== null && container !== anchor.ownerDocument.body) {
+    if (container.querySelectorAll('[data-turn-tail]').length > 1) break
+    const text = proseTextOf(container, tail)
+    if (text !== '') return text
+    container = container.parentElement
+  }
+  return ''
+}
+
+function proseTextOf(container: HTMLElement, exclude: Element): string {
+  const candidates = [...container.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, blockquote')]
+    .filter(candidate => !exclude.contains(candidate))
+  const blocks: string[] = []
+  for (const candidate of candidates) {
+    // Outermost prose elements only: a candidate inside another candidate
+    // is already covered by its ancestor's text.
+    if (candidates.some(other => other !== candidate && other.contains(candidate))) continue
+    const text = (candidate.textContent ?? '').replace(/\s+/g, ' ').trim()
+    if (text !== '') blocks.push(text)
+  }
+  return blocks.join('\n').trim()
+}
+
 /** Copy text to the clipboard, with a textarea fallback for older engines. */
 export async function copyTextToClipboard(text: string): Promise<boolean> {
   try {

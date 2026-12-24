@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-voice-cli",
-  "version": "0.2.0",
-  "description": "Local speech-to-text dictation for the DeepSeek Harness composer, powered by audio.cpp.",
+  "version": "0.3.0",
+  "description": "Local speech-to-text dictation and read-aloud for the DeepSeek Harness composer, powered by audio.cpp.",
   "license": "MIT",
   "author": "EiffelBS",
   "publishConfig": {

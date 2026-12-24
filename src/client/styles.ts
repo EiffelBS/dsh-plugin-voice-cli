@@ -50,6 +50,8 @@ export const CLIENT_CSS = `
 .vc-historyRow[data-copied="true"] .vc-historyMeta { color: var(--dsw-alias-state-success-primary); }
 .vc-historyCopyIcon { flex: none; padding-top: 2px; color: var(--dsw-alias-label-tertiary); }
 .vc-historyRow[data-copied="true"] .vc-historyCopyIcon { color: var(--dsw-alias-state-success-primary); }
+.vc-listenAction { display: inline-flex; align-items: center; gap: 6px; }
+.vc-listenNotice { font-size: 12px; line-height: 1.45; color: var(--dsw-alias-state-error-primary); }
 .vc-historyFoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; padding-top: 10px; }
 .vc-historyClear { color: var(--dsw-alias-state-error-primary); }
 .vc-settings { display: flex; flex-direction: column; gap: 16px; margin: 8px 0 18px; padding: 16px 0 14px; border-top: 0.5px solid var(--dsw-alias-border-l1); border-bottom: 0.5px solid var(--dsw-alias-border-l1); font-size: 13px; line-height: 1.5; color: var(--dsw-alias-label-primary); }

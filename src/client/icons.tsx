@@ -11,6 +11,15 @@ export function MicrophoneIcon({ size = 18 }: { size?: number }): ReactNode {
   )
 }
 
+export function SpeakerIcon({ size = 18 }: { size?: number }): ReactNode {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 9.5v5h3.5L12 19V5L7.5 9.5H4Z" />
+      <path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" />
+    </svg>
+  )
+}
+
 export function StopIcon({ size = 14 }: { size?: number }): ReactNode {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

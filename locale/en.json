@@ -2,6 +2,6 @@
   "meta": {
     "title": "Voice CLI",
     "detail": "docs/DETAIL.md",
-    "description": "Local microphone dictation for the DSH chat draft, powered by audio.cpp. audio.cpp is not included: install it first for Windows, macOS, or Linux from https://github.com/0xShug0/audio.cpp/releases/latest. Then open Plugins → Voice CLI, select audiocpp_cli and your models folder, and click the microphone in the composer. Stop to insert the transcript into the draft for review; nothing is sent until you press Send, and audio stays on your computer. Shortcuts start or stop dictation and undo the last transcript. Single-file GGUF speech models only."
+    "description": "Local microphone dictation for the DSH chat draft, powered by audio.cpp. audio.cpp is not included: install it first for Windows, macOS, or Linux from https://github.com/0xShug0/audio.cpp/releases/latest. Then open Plugins → Voice CLI, select audiocpp_cli and your models folder, and click the microphone in the composer. Stop to insert the transcript into the draft for review; nothing is sent until you press Send, and audio stays on your computer. Shortcuts start or stop dictation and undo the last transcript. Single-file GGUF speech models only. It can also read the draft and assistant messages aloud locally with a text-to-speech voice."
   }
 }

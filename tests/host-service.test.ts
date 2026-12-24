@@ -12,9 +12,11 @@ import {
   parseVadSegments,
   parseVersionOutput,
   resolveBackend,
+  synthesisTimeoutMs,
   transcriptionTimeoutMs,
   vadDetectionTimeoutMs,
   type CliProbe,
+  type SynthesizeRequest,
   type TranscribeRequest,
   type VadDetectionRequest,
 } from '../src/host/cli.ts'
@@ -24,7 +26,7 @@ import { pickNativeProgramFile } from '../src/host/native-file-picker.ts'
 import { VoiceCliService } from '../src/host/service.ts'
 import { makeVoiceCliRoutes } from '../src/host/routes.ts'
 import { serverExecutableName, type AudioServerDeps } from '../src/host/server.ts'
-import { MAX_UPLOAD_BYTES, PLUGIN_VERSION, type VoiceCliSettings, type VoiceCliStatus } from '../src/protocol.ts'
+import { MAX_TTS_TEXT_CHARS, MAX_UPLOAD_BYTES, PLUGIN_VERSION, type VoiceCliSettings, type VoiceCliStatus } from '../src/protocol.ts'
 import { encodeWav } from '../src/client/recorder.ts'
 
 const cleanup: string[] = []
@@ -84,6 +86,39 @@ function makeFixture(options: { withDownload?: boolean; betaSizeBytes?: number }
       files: ['PulseVAD-GGUF/pulsevad-2.1k-f32.gguf'],
     }],
   })
+  write('kokoro_tts.json', {
+    family: 'kokoro_tts', display_name: 'Kokoro 82M', category: 'tts', status: 'community', tasks: ['tts'],
+    languages: ['en-us', 'fr-fr'],
+    options: { request: [
+      { name: 'voice_id', type: 'enum', values: ['af_heart', 'ff_siwis'], default: 'af_heart' },
+      { name: 'language', type: 'string' },
+    ] },
+    packages: [{
+      id: 'kokoro_82m_q8_0', display_name: 'Kokoro 82M Q8_0 GGUF', precision: 'q8_0', format: 'gguf', default: true,
+      target_directory: 'Kokoro-82M-GGUF', strip_prefix: 'Kokoro-82M-GGUF',
+      files: ['Kokoro-82M-GGUF/kokoro-82m-q8_0.gguf'],
+    }],
+  })
+  write('piper_tts.json', {
+    family: 'piper_tts', display_name: 'Piper TTS', category: 'tts', status: 'community', tasks: ['tts'],
+    languages: ['en'],
+    packages: [{
+      id: 'piper_lessac_medium_orig', display_name: 'Piper Lessac Medium GGUF', precision: 'orig', format: 'gguf', default: true,
+      target_directory: 'Piper-TTS-GGUF', strip_prefix: 'Piper-TTS-GGUF',
+      files: ['Piper-TTS-GGUF/piper-en-us-lessac-medium-orig.gguf'],
+    }],
+  })
+  // A cloning family must never be offered as a reading voice.
+  write('clone_tts.json', {
+    family: 'clone_tts', display_name: 'Clone TTS', category: 'tts', status: 'community', tasks: ['tts', 'clon'],
+    languages: ['en'],
+    packages: [{
+      id: 'clone_q8', display_name: 'Clone Q8 GGUF', precision: 'q8_0', format: 'gguf', default: true,
+      target_directory: 'Clone-TTS-GGUF', files: ['clone-q8.gguf'],
+    }],
+  })
+  mkdirSync(join(modelsRoot, 'Kokoro-82M-GGUF'), { recursive: true })
+  writeFileSync(join(modelsRoot, 'Kokoro-82M-GGUF', 'kokoro-82m-q8_0.gguf'), 'kokoro weights')
   mkdirSync(join(modelsRoot, 'PulseVAD-GGUF'), { recursive: true })
   writeFileSync(join(modelsRoot, 'PulseVAD-GGUF', 'pulsevad-2.1k-f32.gguf'), 'vad weights')
   mkdirSync(join(modelsRoot, 'Qwen3-ASR-0.6B-GGUF'), { recursive: true })
@@ -119,6 +154,7 @@ function baseSettings(fixture: ReturnType<typeof makeFixture>): VoiceCliSettings
     idleUnloadMs: '0',
     dictationMode: 'toggle',
     silenceStopSeconds: '0',
+  ttsModel: '', ttsVoice: '', ttsLanguage: 'auto',
   }
 }
 
@@ -671,6 +707,126 @@ describe('VoiceCliService persistent server mode', () => {
   })
 })
 
+describe('VoiceCliService read-aloud synthesis', () => {
+  const speechWav = (): Uint8Array => {
+    const bytes = new Uint8Array(44)
+    bytes.set(new TextEncoder().encode('RIFF'), 0)
+    bytes.set(new TextEncoder().encode('WAVE'), 8)
+    return bytes
+  }
+
+  function setup(overrides: { settings?: Partial<VoiceCliSettings>; probe?: CliProbe; synthesize?: (request: SynthesizeRequest) => Promise<Uint8Array> } = {}) {
+    const fixture = makeFixture()
+    const settings = { ...baseSettings(fixture), ...overrides.settings }
+    const calls: SynthesizeRequest[] = []
+    const spy = vi.fn(async (request: SynthesizeRequest) => {
+      calls.push(request)
+      if (overrides.synthesize !== undefined) return await overrides.synthesize(request)
+      return speechWav()
+    })
+    const service = new VoiceCliService({
+      getSettings: () => settings,
+      isEditable: () => true,
+      probeCli: async () => overrides.probe ?? readyProbe,
+      probeManager: async () => ({ state: 'unavailable', reason: 'manager-missing' }),
+      transcribe: async () => 'unused',
+      synthesize: spy,
+    })
+    return { fixture, settings, calls, spy, service }
+  }
+
+  function errorCode(error: unknown): string | undefined {
+    return error instanceof VoiceCliError ? error.code : 'unexpected'
+  }
+
+  it('reports the automatic and explicit reading voice in status, apart from ASR', async () => {
+    const auto = setup()
+    const autoStatus = await auto.service.status(true)
+    expect(autoStatus.ttsModelId).toBe('kokoro_82m_q8_0')
+    expect(autoStatus.ttsAutoModel).toBe(true)
+    expect(autoStatus.ttsModels.map(model => model.id)).toEqual(['kokoro_82m_q8_0'])
+    expect(autoStatus.ttsModels[0]?.voices).toEqual(['af_heart', 'ff_siwis'])
+    expect(autoStatus.ttsModels[0]?.defaultVoice).toBe('af_heart')
+    expect(autoStatus.ttsDownloads.map(model => model.id)).toEqual(['piper_lessac_medium_orig'])
+    // The cloning fixture family never appears as a reading voice.
+    expect(autoStatus.ttsModels.some(model => model.family === 'clone_tts')).toBe(false)
+    expect(autoStatus.ttsDownloads.some(model => model.family === 'clone_tts')).toBe(false)
+    auto.service.dispose()
+
+    const explicitMissing = setup({ settings: { ttsModel: 'kokoro_82m_bf16' } })
+    const missingStatus = await explicitMissing.service.status(true)
+    expect(missingStatus.ttsModelId).toBe('')
+    expect(missingStatus.ttsAutoModel).toBe(false)
+    explicitMissing.service.dispose()
+  })
+
+  it('synthesizes with the automatic reading voice and no voice/language overrides', async () => {
+    const { service, calls, fixture } = setup()
+    const audio = await service.speak('  Bonjour le monde.  ')
+    expect(audio.byteLength).toBe(44)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.family).toBe('kokoro_tts')
+    expect(calls[0]?.modelPath).toBe(join(fixture.modelsRoot, 'Kokoro-82M-GGUF', 'kokoro-82m-q8_0.gguf'))
+    expect(calls[0]?.text).toBe('Bonjour le monde.')
+    expect(calls[0]?.voiceId).toBe('')
+    expect(calls[0]?.language).toBe('')
+    expect(calls[0]?.timeoutMs).toBe(synthesisTimeoutMs('Bonjour le monde.'.length))
+    service.dispose()
+  })
+
+  it('passes only a declared voice and a declared reading language to the CLI', async () => {
+    const chosen = setup({ settings: { ttsVoice: 'ff_siwis', ttsLanguage: 'fr-fr' } })
+    await chosen.service.speak('Bonjour')
+    expect(chosen.calls[0]?.voiceId).toBe('ff_siwis')
+    expect(chosen.calls[0]?.language).toBe('fr-fr')
+    chosen.service.dispose()
+
+    // A stale voice from another model and an undeclared language fall
+    // back to the model defaults instead of failing the synthesis.
+    const stale = setup({ settings: { ttsVoice: 'supertonic_m1', ttsLanguage: 'de' } })
+    await stale.service.speak('Hello')
+    expect(stale.calls[0]?.voiceId).toBe('')
+    expect(stale.calls[0]?.language).toBe('')
+    stale.service.dispose()
+  })
+
+  it('refuses empty and overlong texts and a missing explicit reading voice', async () => {
+    const { service, spy } = setup()
+    await expect(service.speak('   ')).rejects.toMatchObject({ code: 'empty' })
+    await expect(service.speak('x'.repeat(MAX_TTS_TEXT_CHARS + 1))).rejects.toMatchObject({ code: 'text-too-long' })
+    expect(spy).not.toHaveBeenCalled()
+    service.dispose()
+
+    const missing = setup({ settings: { ttsModel: 'nope_q8' } })
+    await expect(missing.service.speak('Hello')).rejects.toMatchObject({ code: 'model-missing' })
+    expect(missing.spy).not.toHaveBeenCalled()
+    missing.service.dispose()
+
+    const noCli = setup({ probe: { state: 'not-configured' } })
+    expect(errorCode(await noCli.service.speak('Hello').catch(error => error))).toBe('not-configured')
+    noCli.service.dispose()
+  })
+
+  it('runs one synthesis at a time and reports busy', async () => {
+    const gate = deferred<Uint8Array>()
+    const { service } = setup({ synthesize: async () => await gate.promise })
+    const first = service.speak('Premier texte')
+    await expect(service.speak('Deuxième texte')).rejects.toMatchObject({ code: 'busy' })
+    gate.resolve(speechWav())
+    expect((await first).byteLength).toBe(44)
+    // After settling, a new synthesis runs again.
+    expect((await service.speak('Encore')).byteLength).toBe(44)
+    service.dispose()
+  })
+
+  it('times out long texts on a scaled budget and never above the cap', () => {
+    expect(synthesisTimeoutMs(0)).toBe(120_000)
+    expect(synthesisTimeoutMs(53)).toBe(120_000)
+    expect(synthesisTimeoutMs(MAX_TTS_TEXT_CHARS)).toBeLessThanOrEqual(600_000)
+    expect(synthesisTimeoutMs(10_000_000)).toBe(600_000)
+  })
+})
+
 describe('VoiceCliService model downloads', () => {
   it('runs the bundled manager shape, reports progress, and refreshes installed models', async () => {
     const fixture = makeFixture()
@@ -980,6 +1136,10 @@ describe('Voice CLI HTTP routes', () => {
       modelId: 'model_q8',
       autoModel: true,
       models: [],
+      ttsModelId: '',
+      ttsAutoModel: true,
+      ttsModels: [],
+      ttsDownloads: [],
       languages: ['fr'],
       backends: [{ id: 'cpu', label: 'CPU', deviceName: 'CPU' }],
       activeBackend: { id: 'cpu', label: 'CPU', deviceName: 'CPU' },
@@ -1019,6 +1179,7 @@ describe('Voice CLI HTTP routes', () => {
     return {
       status: vi.fn(async () => status),
       transcribe: vi.fn(async () => 'texte reconnu'),
+      speak: vi.fn(async () => new Uint8Array([82, 73, 70, 70, 36, 0, 0, 0, 87, 65, 86, 69]) as Uint8Array),
       startDownload: vi.fn(async () => ({ ok: true })),
       cancelDownload: vi.fn(() => true),
       removeInstalledModel: vi.fn(() => 4321),
@@ -1043,6 +1204,54 @@ describe('Voice CLI HTTP routes', () => {
       expect(body.modelId).toBe('model_q8')
       const post = await fetch(`${api.base}/api/voice-cli/status`, { method: 'POST', headers: { origin: api.base } })
       expect(post.status).toBe(405)
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('synthesizes speech locally and returns WAV bytes for read-aloud', async () => {
+    const service = fakeService()
+    const api = await startServer(service)
+    try {
+      const speak = (body: unknown) => fetch(`${api.base}/api/voice-cli/speak`, {
+        method: 'POST',
+        headers: { origin: api.base, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const ranged = await fetch(`${api.base}/api/voice-cli/speak`, { method: 'GET', headers: { origin: api.base } })
+      expect(ranged.status).toBe(405)
+
+      const ok = await speak({ text: 'Bonjour le monde' })
+      expect(ok.status).toBe(200)
+      expect(ok.headers.get('content-type')).toBe('audio/wav')
+      const bytes = new Uint8Array(await ok.arrayBuffer())
+      expect(bytes.byteLength).toBe(12)
+      expect(String.fromCharCode(...bytes.slice(0, 4))).toBe('RIFF')
+      expect(service.speak).toHaveBeenCalledWith('Bonjour le monde', expect.any(AbortSignal))
+
+      expect((await speak({ text: 42 })).status).toBe(400)
+      expect((await speak({})).status).toBe(400)
+      expect((await speak('texte')).status).toBe(400)
+
+      const anonymous = await fetch(`${api.base}/api/voice-cli/speak`, { method: 'POST', body: JSON.stringify({ text: 'Bonjour' }) })
+      expect(anonymous.status).toBe(403)
+
+      // A Host refusal surfaces with its stable code, not as audio.
+      const refusing = fakeService({
+        speak: vi.fn(async () => { throw new VoiceCliError('model-missing') }),
+      })
+      const api2 = await startServer(refusing)
+      try {
+        const refused = await fetch(`${api2.base}/api/voice-cli/speak`, {
+          method: 'POST',
+          headers: { origin: api2.base, 'content-type': 'application/json' },
+          body: JSON.stringify({ text: 'Bonjour' }),
+        })
+        expect(refused.status).toBe(503)
+        expect(await refused.json()).toEqual({ ok: false, error: { code: 'model-missing' } })
+      } finally {
+        await api2.close()
+      }
     } finally {
       await api.close()
     }

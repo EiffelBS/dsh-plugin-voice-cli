@@ -2,6 +2,6 @@
   "meta": {
     "title": "Voice CLI",
     "detail": "docs/DETAIL.fr.md",
-    "description": "Dictée locale au micro pour le brouillon du chat DSH, propulsée par audio.cpp. audio.cpp n’est pas inclus : installez-le d’abord pour Windows, macOS ou Linux depuis https://github.com/0xShug0/audio.cpp/releases/latest. Ouvrez ensuite Plugins → Voice CLI, sélectionnez audiocpp_cli et votre dossier de modèles, puis cliquez sur le micro dans la zone de saisie. Arrêtez pour insérer la transcription dans le brouillon et la relire ; rien n’est envoyé avant d’appuyer sur Envoyer et l’audio reste sur votre ordinateur. Des raccourcis démarrent ou arrêtent la dictée et annulent la dernière transcription. Modèles vocaux GGUF mono-fichier uniquement."
+    "description": "Dictée locale au micro pour le brouillon du chat DSH, propulsée par audio.cpp. audio.cpp n’est pas inclus : installez-le d’abord pour Windows, macOS ou Linux depuis https://github.com/0xShug0/audio.cpp/releases/latest. Ouvrez ensuite Plugins → Voice CLI, sélectionnez audiocpp_cli et votre dossier de modèles, puis cliquez sur le micro dans la zone de saisie. Arrêtez pour insérer la transcription dans le brouillon et la relire ; rien n’est envoyé avant d’appuyer sur Envoyer et l’audio reste sur votre ordinateur. Des raccourcis démarrent ou arrêtent la dictée et annulent la dernière transcription. Modèles vocaux GGUF mono-fichier uniquement. Il peut aussi lire le brouillon et les messages de l’assistant à voix haute, localement, avec une voix de synthèse vocale."
   }
 }

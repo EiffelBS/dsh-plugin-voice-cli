@@ -1,0 +1,145 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { VoiceCliStatus } from '../src/protocol.ts'
+import { en } from '../src/client/locales.ts'
+import type { Translate } from '../src/client/VoiceButton.tsx'
+
+const apiMocks = vi.hoisted(() => ({
+  fetchStatus: vi.fn(),
+  speakText: vi.fn(),
+}))
+
+vi.mock('../src/client/api.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/client/api.ts')>()
+  return { ...actual, fetchStatus: apiMocks.fetchStatus, speakText: apiMocks.speakText }
+})
+
+const playerMocks = vi.hoisted(() => ({
+  playAudioBlob: vi.fn(),
+  stopCurrentPlayback: vi.fn(),
+  stops: [] as Array<ReturnType<typeof vi.fn>>,
+}))
+
+vi.mock('../src/client/player.ts', () => ({
+  playAudioBlob: playerMocks.playAudioBlob,
+  stopCurrentPlayback: playerMocks.stopCurrentPlayback,
+}))
+
+import { ListenMessageButton } from '../src/client/ListenMessageButton.tsx'
+import { assistantTextForAction, draftTextOf } from '../src/client/controls.ts'
+
+const t: Translate = (key, params) => {
+  let value: string = (en as Record<string, string>)[key] ?? key
+  if (params !== undefined) {
+    for (const [name, replacement] of Object.entries(params)) value = value.replaceAll(`{${name}}`, String(replacement))
+  }
+  return value
+}
+
+function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
+  return {
+    pluginVersion: '0.3.0',
+    settings: {
+      cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: '', model: '', backend: 'auto', language: 'fr',
+      pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0',
+      dictationMode: 'toggle', silenceStopSeconds: '0', ttsModel: '', ttsVoice: '', ttsLanguage: 'auto',
+    },
+    editable: true,
+    maxDurationSeconds: 120,
+    silenceStopSeconds: 0,
+    vadModelId: '',
+    vadDownloads: [],
+    server: { state: 'off' },
+    cli: { state: 'ready', version: '0.9.7', backends: ['cpu'] },
+    catalog: { state: 'ready' },
+    modelId: 'model_q8',
+    autoModel: true,
+    models: [],
+    ttsModelId: '',
+    ttsAutoModel: true,
+    ttsModels: [],
+    ttsDownloads: [],
+    languages: ['fr'],
+    backends: [{ id: 'cpu', label: 'CPU', deviceName: 'CPU' }],
+    activeBackend: { id: 'cpu', label: 'CPU', deviceName: 'CPU' },
+    manager: { state: 'unavailable', reason: 'manager-missing' },
+    downloads: [],
+    download: { state: 'idle' },
+    modelsRootFreeBytes: null,
+    modelsRootResolved: 'C:/audio/models',
+    ready: true,
+    setupIssue: 'none',
+    ...overrides,
+  }
+}
+
+/** A turn container shaped like the chat: assistant prose, then the turn tail carrying the action. */
+function renderMessageButton(): { host: HTMLElement; openSettings: ReturnType<typeof vi.fn> } {
+  const host = document.createElement('div')
+  const turn = document.createElement('div')
+  const assistant = document.createElement('div')
+  const paragraph = document.createElement('p')
+  paragraph.textContent = 'Bonjour le monde'
+  const tail = document.createElement('div')
+  tail.setAttribute('data-turn-tail', '3')
+  assistant.append(paragraph)
+  tail.append(document.createElement('div'))
+  turn.append(assistant, tail)
+  host.append(turn)
+  document.body.append(host)
+  const mount = document.createElement('div')
+  tail.append(mount)
+  const openSettings = vi.fn(() => true)
+  render(<ListenMessageButton t={t} messageId="msg-1" openSettings={openSettings} />, { container: mount })
+  return { host, openSettings }
+}
+
+beforeEach(() => {
+  apiMocks.fetchStatus.mockReset().mockResolvedValue(status())
+  apiMocks.speakText.mockReset().mockResolvedValue(new Blob([new Uint8Array(44)], { type: 'audio/wav' }))
+  playerMocks.playAudioBlob.mockReset().mockImplementation(() => {
+    const stop = vi.fn()
+    playerMocks.stops.push(stop)
+    return stop
+  })
+  playerMocks.stopCurrentPlayback.mockReset()
+})
+
+afterEach(() => {
+  cleanup()
+  document.body.innerHTML = ''
+})
+
+describe('ListenMessageButton', () => {
+  it('resolves the surrounding assistant prose and the draft text blocks', () => {
+    const { host } = renderMessageButton()
+    const button = screen.getByRole('button', { name: en.listenMessage })
+    expect(assistantTextForAction(button)).toBe('Bonjour le monde')
+    const editor = document.createElement('div')
+    editor.innerHTML = '<p>Premier paragraphe.</p><p>Deuxième paragraphe.</p>'
+    document.body.append(editor)
+    expect(draftTextOf(editor)).toBe('Premier paragraphe.\nDeuxième paragraphe.')
+    expect(host).toBeTruthy()
+  })
+
+  it('explains the missing reading voice and offers the settings', async () => {
+    const { openSettings } = renderMessageButton()
+    fireEvent.click(screen.getByRole('button', { name: en.listenMessage }))
+    expect(await screen.findByText(en.listenNoModel)).toBeTruthy()
+    expect(apiMocks.speakText).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: en.openSettings }))
+    expect(openSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads the message aloud and stops from the same button', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({ ttsModelId: 'kokoro_82m_q8_0' }))
+    renderMessageButton()
+    fireEvent.click(screen.getByRole('button', { name: en.listenMessage }))
+    await waitFor(() => expect(apiMocks.speakText).toHaveBeenCalledWith('Bonjour le monde', expect.any(AbortSignal)))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stopListening })).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: en.stopListening }))
+    expect(playerMocks.stops[0]).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByRole('button', { name: en.listenMessage })).toBeTruthy())
+  })
+})

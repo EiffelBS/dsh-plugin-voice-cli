@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process'
 import { accessSync, constants as fsConstants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { MAX_RECORDING_SECONDS } from '../protocol.ts'
+import { MAX_RECORDING_SECONDS, MAX_TTS_AUDIO_BYTES, MAX_TTS_TEXT_CHARS } from '../protocol.ts'
 import { VoiceCliError } from './errors.ts'
 import type { SpeechSegment } from './wav.ts'
 
@@ -506,6 +506,160 @@ export async function detectSpeechWithCli(request: VadDetectionRequest): Promise
       // Upstream writes no segments file when nothing was detected.
       return []
     }
+  } finally {
+    try {
+      rmSync(workDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 })
+    } catch {
+      // A leftover temp directory is harmless; the OS cleans it eventually.
+    }
+  }
+}
+
+export interface SynthesizeRequest {
+  cliPath: string
+  modelPath: string
+  family: string
+  /** Catalog folder to pass as `--model-spec-override`, as in TranscribeRequest. */
+  modelSpecDir?: string
+  backendArgs: string[]
+  /** Plain text to read aloud. Carried as one `--text` argv entry (no shell). */
+  text: string
+  /** Built-in voice id to pass as `--voice-id`, or empty to omit it (model default). */
+  voiceId: string
+  /** Language code to pass as `--language`, or empty to omit it (voice/model decides). */
+  language: string
+  signal?: AbortSignal
+  timeoutMs?: number
+  tempBase?: string
+}
+
+/**
+ * Synthesis time budget for one read-aloud request: at least two minutes
+ * (the one-shot path pays a full model load even for a sentence — measured
+ * about 5.6 s cold on CPU for Kokoro Q8_0), then 25 ms per character of
+ * text (slow CPU synthesis runs well under real time), capped at ten
+ * minutes. Callers pass the actual text length.
+ */
+export function synthesisTimeoutMs(textLength: number): number {
+  const scaled = Math.ceil(Math.max(0, textLength) * 25)
+  return Math.min(600_000, Math.max(120_000, scaled))
+}
+
+/**
+ * Run one read-aloud synthesis through audiocpp_cli (`--task tts`) with a
+ * temporary output WAV, and return the WAV bytes. The verified upstream
+ * shape (audio.cpp 0.9.x docs and spike): `--task tts --family <family>
+ * --model <path> [--backend …] --text <text> --out <wav>`, with optional
+ * `--voice-id`/`--language` only when the caller resolved a declared
+ * voice/language for the selected model. All files and the child process
+ * are cleaned up before this settles.
+ */
+export async function synthesizeWithCli(request: SynthesizeRequest): Promise<Uint8Array> {
+  if (!isFile(request.cliPath)) throw new VoiceCliError('cli-missing')
+  if (!isFile(request.modelPath)) throw new VoiceCliError('model-missing')
+  if (request.signal?.aborted) throw new VoiceCliError('cancelled')
+  const text = request.text
+  if (text.trim() === '') throw new VoiceCliError('empty')
+  if (text.length > MAX_TTS_TEXT_CHARS) throw new VoiceCliError('text-too-long')
+  const base = request.tempBase ?? defaultTempBase()
+  mkdirSync(base, { recursive: true })
+  const workDir = mkdtempSync(join(base, 'dsh-voice-tts-'))
+  const wavPath = join(workDir, 'speech.wav')
+  const timeoutMs = request.timeoutMs ?? synthesisTimeoutMs(text.length)
+  try {
+    const args = [
+      '--task', 'tts',
+      '--family', request.family,
+      '--model', request.modelPath,
+      ...(request.modelSpecDir !== undefined && request.modelSpecDir !== ''
+        ? ['--model-spec-override', request.modelSpecDir]
+        : []),
+      ...request.backendArgs,
+      '--text', text,
+      '--out', wavPath,
+    ]
+    if (request.voiceId !== '') args.push('--voice-id', request.voiceId)
+    if (request.language !== '' && request.language !== 'auto') args.push('--language', request.language)
+
+    let stdout = ''
+    let stderr = ''
+    const outcome = await new Promise<{ code: number | null; signal: NodeJS.Signals | null; timedOut: boolean; cancelled: boolean; spawnError?: NodeJS.ErrnoException }>((resolve) => {
+      let settled = false
+      let timedOut = false
+      let cancelled = false
+      let child: ReturnType<typeof spawn>
+      const finish = (value: { code: number | null; signal: NodeJS.Signals | null; timedOut: boolean; cancelled: boolean; spawnError?: NodeJS.ErrnoException }): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        request.signal?.removeEventListener('abort', onAbort)
+        resolve(value)
+      }
+      const kill = (): void => {
+        try { child.kill() } catch { /* already exited */ }
+      }
+      const onAbort = (): void => {
+        cancelled = true
+        kill()
+      }
+      try {
+        child = spawn(request.cliPath, args, {
+          cwd: dirname(request.cliPath),
+          env: process.env,
+          shell: false,
+          windowsHide: true,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+      } catch (error) {
+        resolve({ code: null, signal: null, timedOut: false, cancelled: false, spawnError: error as NodeJS.ErrnoException })
+        return
+      }
+      const timer = setTimeout(() => {
+        timedOut = true
+        kill()
+      }, timeoutMs)
+      timer.unref?.()
+      if (request.signal !== undefined) {
+        if (request.signal.aborted) onAbort()
+        else request.signal.addEventListener('abort', onAbort, { once: true })
+      }
+      child.stdout?.on('data', (chunk: Buffer) => { stdout = truncate(stdout + chunk.toString('utf8')) })
+      child.stderr?.on('data', (chunk: Buffer) => { stderr = truncate(stderr + chunk.toString('utf8')) })
+      child.on('error', (error: NodeJS.ErrnoException) => {
+        finish({ code: null, signal: null, timedOut, cancelled, spawnError: error })
+      })
+      child.on('close', (code, signal) => {
+        finish({ code, signal, timedOut, cancelled })
+      })
+    })
+
+    if (outcome.cancelled || request.signal?.aborted) throw new VoiceCliError('cancelled')
+    if (outcome.spawnError !== undefined) {
+      const code = outcome.spawnError.code === 'ENOENT' ? 'cli-missing' : 'cli-failed'
+      throw new VoiceCliError(code, 'could not start the audio.cpp CLI', truncate(String(outcome.spawnError)))
+    }
+    if (outcome.timedOut) throw new VoiceCliError('timeout', 'speech synthesis timed out')
+    if (outcome.code !== 0 || outcome.signal !== null) {
+      throw new VoiceCliError('cli-failed', 'audio.cpp CLI returned an error', truncate(`${stderr}\n${stdout}`))
+    }
+    let audio: Buffer
+    try {
+      audio = readFileSync(wavPath)
+    } catch (error) {
+      throw new VoiceCliError('cli-failed', 'audio.cpp CLI produced no speech file', truncate(String(error)))
+    }
+    // A usable answer is a WAV container; anything else (an error page, a
+    // truncated write) must not reach the browser as playable audio.
+    const isWav = audio.length >= 12
+      && audio.toString('ascii', 0, 4) === 'RIFF'
+      && audio.toString('ascii', 8, 12) === 'WAVE'
+    if (!isWav || audio.length === 0) {
+      throw new VoiceCliError('cli-failed', 'audio.cpp CLI produced no usable speech audio')
+    }
+    if (audio.length > MAX_TTS_AUDIO_BYTES) {
+      throw new VoiceCliError('cli-failed', 'audio.cpp CLI produced unexpectedly large speech audio', `speech.wav is ${audio.length} bytes`)
+    }
+    return new Uint8Array(audio)
   } finally {
     try {
       rmSync(workDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 })

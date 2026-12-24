@@ -115,6 +115,9 @@ function normalizeSettings(settings: VoiceCliSettings): VoiceCliSettings {
     idleUnloadMs: String(normalizeIdleUnloadMs(settings.idleUnloadMs)),
     dictationMode: normalizeDictationMode(settings.dictationMode),
     silenceStopSeconds: String(normalizeSilenceStopSeconds(settings.silenceStopSeconds)),
+    ttsModel: settings.ttsModel.trim(),
+    ttsVoice: settings.ttsVoice.trim(),
+    ttsLanguage: settings.ttsLanguage.trim() || 'auto',
   }
 }
 
@@ -122,6 +125,25 @@ function initialDraft(status: VoiceCliStatus): VoiceCliSettings {
   let draft = status.settings
   if (draft.model !== '' && status.models.length > 0 && status.modelId === '') {
     draft = { ...draft, model: '' }
+  }
+  if (draft.ttsModel !== '' && status.ttsModels.length > 0 && status.ttsModelId === '') {
+    draft = { ...draft, ttsModel: '' }
+  }
+  // A stored voice/language from another reading model must not reach the
+  // draft: only values the effective reading model declares survive.
+  const draftTtsModel = draft.ttsModel !== ''
+    ? status.ttsModels.find(model => model.id === draft.ttsModel)
+    : status.ttsModels.find(model => model.id === status.ttsModelId)
+  if (draftTtsModel === undefined) {
+    if (draft.ttsVoice !== '') draft = { ...draft, ttsVoice: '' }
+  } else {
+    if (draft.ttsVoice !== '' && !draftTtsModel.voices.includes(draft.ttsVoice)) {
+      draft = { ...draft, ttsVoice: '' }
+    }
+    if (draft.ttsLanguage !== 'auto' && draft.ttsLanguage !== ''
+      && draftTtsModel.languages.length > 0 && !draftTtsModel.languages.includes(draft.ttsLanguage)) {
+      draft = { ...draft, ttsLanguage: 'auto' }
+    }
   }
   // Offer the first verified program the Host found while the saved path is
   // empty. The field stays editable; saving is what applies it.
@@ -151,6 +173,7 @@ function diagnosticStatusFingerprint(status: VoiceCliStatus): string {
   return JSON.stringify([
     status.pluginVersion, status.ready, status.setupIssue, status.cli.state, status.catalog.state,
     status.modelId, status.models.length, status.downloads.length,
+    status.ttsModelId, status.ttsModels.length, status.ttsDownloads.length,
     status.manager.state, status.manager.reason ?? '', status.settings.cliPath, status.modelsRootResolved,
   ])
 }
@@ -193,6 +216,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const [programPickerBusy, setProgramPickerBusy] = useState(false)
   const [browseTarget, setBrowseTarget] = useState<'modelsRoot' | null>(null)
   const [downloadId, setDownloadId] = useState('')
+  const [ttsDownloadId, setTtsDownloadId] = useState('')
   const [downloadBusy, setDownloadBusy] = useState(false)
   const [downloadNotice, setDownloadNotice] = useState<Notice | null>(null)
   const [removeConfirmId, setRemoveConfirmId] = useState('')
@@ -207,6 +231,9 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   // Package id of a speech-detection download started from the silence-stop
   // field: finishing it must not select it as the speech-recognition model.
   const vadDownloadRef = useRef<string>('')
+  // Package id of a reading-voice download: finishing it selects it as the
+  // reading voice (never as the speech-recognition model).
+  const ttsDownloadRef = useRef<string>('')
   const baseId = useId()
   const localeId = ((): string => {
     try {
@@ -225,6 +252,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
       if (!preserveDraft) setDetectNotice(null)
       setDraft(previous => (preserveDraft && previous !== null ? previous : initialDraft(next)))
       setDownloadId(previous => (next.downloads.some(option => option.id === previous) ? previous : (next.downloads[0]?.id ?? '')))
+      setTtsDownloadId(previous => (next.ttsDownloads.some(option => option.id === previous) ? previous : (next.ttsDownloads[0]?.id ?? '')))
       return next
     } catch (error) {
       if (typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError') return undefined
@@ -256,11 +284,18 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
       const finished = status?.download
       const packageId = finished?.packageId ?? ''
       const modelLabel = finished?.label ?? packageId
-      if (packageId !== '' && packageId === vadDownloadRef.current) {
+      if (packageId !== '' && packageId === ttsDownloadRef.current) {
+        ttsDownloadRef.current = ''
         vadDownloadRef.current = ''
+        setDraft(previousDraft => (previousDraft === null ? previousDraft : { ...previousDraft, ttsModel: packageId, ttsVoice: '' }))
+        setDownloadNotice({ tone: 'ok', key: 'settings.ttsDownloadDone', model: modelLabel })
+      } else if (packageId !== '' && packageId === vadDownloadRef.current) {
+        vadDownloadRef.current = ''
+        ttsDownloadRef.current = ''
         setDownloadNotice({ tone: 'ok', key: 'settings.silenceStopVadReady', model: modelLabel })
       } else {
         vadDownloadRef.current = ''
+        ttsDownloadRef.current = ''
         if (packageId !== '') {
           setDraft(previousDraft => (previousDraft === null ? previousDraft : { ...previousDraft, model: packageId }))
         }
@@ -268,9 +303,11 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
       }
     } else if (current === 'failed') {
       vadDownloadRef.current = ''
+      ttsDownloadRef.current = ''
       setDownloadNotice({ tone: 'error', key: 'settings.downloadFailed' })
     } else if (current === 'cancelled') {
       vadDownloadRef.current = ''
+      ttsDownloadRef.current = ''
       setDownloadNotice({ tone: 'info', key: 'settings.downloadCancelled' })
     }
   }, [status?.download.state])
@@ -284,6 +321,26 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
     if (draft.model !== '') return status.models.find(model => model.id === draft.model)
     return status.autoModel ? status.models.find(model => model.id === status.modelId) : undefined
   }, [status, draft])
+
+  const draftTtsModel = useMemo((): ModelView | undefined => {
+    if (status === null || draft === null) return undefined
+    if (draft.ttsModel !== '') return status.ttsModels.find(model => model.id === draft.ttsModel)
+    return status.ttsAutoModel ? status.ttsModels.find(model => model.id === status.ttsModelId) : undefined
+  }, [status, draft])
+
+  const ttsModelGroups = useMemo((): ModelGroup[] => {
+    if (status === null) return []
+    const groups = new Map<string, ModelGroup>()
+    for (const model of status.ttsModels) {
+      let group = groups.get(model.family)
+      if (group === undefined) {
+        group = { family: model.family, familyName: model.familyName, models: [] }
+        groups.set(model.family, group)
+      }
+      group.models.push(model)
+    }
+    return [...groups.values()]
+  }, [status])
 
   const availableLanguages = useMemo(() => {
     if (draftModel === undefined || !draftModel.acceptsLanguage) return []
@@ -327,6 +384,17 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
           : status?.models.find(model => model.id === value)
         const languages = nextModel?.acceptsLanguage ? nextModel.languages : []
         if (next.language !== 'auto' && !languages.includes(next.language)) next.language = 'auto'
+      }
+      if (key === 'ttsModel') {
+        const nextTtsModel = value === ''
+          ? (status?.ttsAutoModel ? status.ttsModels.find(model => model.id === status.ttsModelId) : undefined)
+          : status?.ttsModels.find(model => model.id === value)
+        if (next.ttsVoice !== '' && !(nextTtsModel?.voices.includes(next.ttsVoice) ?? false)) next.ttsVoice = ''
+        if (next.ttsLanguage !== 'auto' && next.ttsLanguage !== ''
+          && (nextTtsModel?.languages.length ?? 0) > 0
+          && !(nextTtsModel?.languages.includes(next.ttsLanguage) ?? false)) {
+          next.ttsLanguage = 'auto'
+        }
       }
       return next
     })
@@ -372,6 +440,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
       await refresh(true, true)
     } catch (error) {
       vadDownloadRef.current = ''
+      ttsDownloadRef.current = ''
       const code = failureCode(error)
       let key = 'settings.downloadFailed'
       let params: Record<string, string> | undefined
@@ -380,6 +449,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
         // The Host refused before starting; explain with the sizes it had.
         const option = status.downloads.find(candidate => candidate.id === packageId)
           ?? status.vadDownloads.find(candidate => candidate.id === packageId)
+          ?? status.ttsDownloads.find(candidate => candidate.id === packageId)
         const size = option?.sizeBytes ?? null
         const free = status.modelsRootFreeBytes
         if (size !== null && free !== null) {
@@ -407,6 +477,12 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
     vadDownloadRef.current = packageId
     void startPackageDownload(packageId)
   }, [startPackageDownload])
+
+  const beginTtsDownload = useCallback(async (): Promise<void> => {
+    if (ttsDownloadId === '') return
+    ttsDownloadRef.current = ttsDownloadId
+    await startPackageDownload(ttsDownloadId)
+  }, [startPackageDownload, ttsDownloadId])
 
   const confirmRemove = useCallback(async (model: ModelView): Promise<void> => {
     if (removeBusyId !== '') return
@@ -515,6 +591,24 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const freeSpaceLabel = freeSpaceBytes === null ? '' : formatByteSize(freeSpaceBytes, localeId)
   const insufficientSpace = selectedDownloadSize !== null && freeSpaceBytes !== null && selectedDownloadSize > freeSpaceBytes
   const canDownload = canEdit && managerReady && !running && !downloadBusy && downloadId !== '' && !insufficientSpace
+  const ttsModelValue = status.ttsModels.some(model => model.id === draft.ttsModel) ? draft.ttsModel : ''
+  const currentTtsModel = status.ttsModelId === '' ? '' : (status.ttsModels.find(model => model.id === status.ttsModelId)?.label ?? status.ttsModelId)
+  const explicitTtsMissing = status.settings.ttsModel !== '' && status.ttsModels.length > 0 && status.ttsModelId === ''
+  const ttsVoices = draftTtsModel?.voices ?? []
+  const ttsVoiceValue = draft.ttsVoice !== '' && ttsVoices.includes(draft.ttsVoice) ? draft.ttsVoice : ''
+  const ttsLanguages = draftTtsModel?.languages ?? []
+  const ttsLanguageValue = draft.ttsLanguage === 'auto' || draft.ttsLanguage === '' || ttsLanguages.includes(draft.ttsLanguage)
+    ? (draft.ttsLanguage || 'auto')
+    : 'auto'
+  const ttsLanguageOptions = ttsLanguages
+    .map(code => ({ code, label: languageLabel(code, localeId) }))
+    .sort((a, b) => a.label.localeCompare(b.label, localeId))
+  const selectedTtsDownload = status.ttsDownloads.find(option => option.id === ttsDownloadId)
+  const selectedTtsDownloadSize = selectedTtsDownload?.sizeBytes ?? null
+  const selectedTtsDownloadSizeLabel = selectedTtsDownloadSize === null ? '' : formatByteSize(selectedTtsDownloadSize, localeId)
+  const insufficientTtsSpace = selectedTtsDownloadSize !== null && freeSpaceBytes !== null && selectedTtsDownloadSize > freeSpaceBytes
+  const canDownloadTts = canEdit && managerReady && !running && !downloadBusy && ttsDownloadId !== '' && !insufficientTtsSpace
+  const ttsDownloadRunning = running && ttsDownloadRef.current !== '' && (status.download.packageId ?? '') === ttsDownloadRef.current
   const canBrowse = props.renderFactorySlot !== undefined && (props.canBrowseDirectories?.() ?? true)
   const detectedCli = status.detectedCli
   const autoDetected = detectedCli !== undefined && status.settings.cliPath === '' && draft.cliPath === detectedCli.path
@@ -932,6 +1026,74 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
           </div>
 
           <div className="vc-field">
+            <label className="vc-fieldLabel" htmlFor={`${baseId}-tts-model`}>{t('settings.readingVoiceLabel')}</label>
+            <div className="vc-fieldControl">
+              <select
+                id={`${baseId}-tts-model`}
+                className="vc-select"
+                value={ttsModelValue}
+                onChange={(event) => updateField('ttsModel', event.target.value)}
+                disabled={lockedForEdit}
+              >
+                <option value="">{t('settings.readingVoiceAuto')}</option>
+                {ttsModelGroups.map(group => (
+                  <optgroup key={group.family} label={group.familyName}>
+                    {group.models.map(model => (
+                      <option key={model.id} value={model.id}>{modelOptionLabel(model)}</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              {explicitTtsMissing && <p className="vc-errorText">{t('settings.readingVoiceExplicitMissing')}</p>}
+              {status.ttsModels.length === 0 && <p className="vc-errorText">{t('settings.readingVoiceNone')}</p>}
+              {status.ttsAutoModel && currentTtsModel !== '' && (
+                <p className="vc-help">{t('settings.readingVoiceAutoCurrent', { model: currentTtsModel })}</p>
+              )}
+              <p className="vc-help">{t('settings.readingVoiceHelp')}</p>
+            </div>
+          </div>
+
+          {ttsVoices.length > 0 && (
+            <div className="vc-field">
+              <label className="vc-fieldLabel" htmlFor={`${baseId}-tts-voice`}>{t('settings.voiceLabel')}</label>
+              <div className="vc-fieldControl">
+                <select
+                  id={`${baseId}-tts-voice`}
+                  className="vc-select"
+                  value={ttsVoiceValue}
+                  onChange={(event) => updateField('ttsVoice', event.target.value)}
+                  disabled={lockedForEdit}
+                >
+                  <option value="">{t('settings.voiceAuto')}</option>
+                  {ttsVoices.map(voice => (
+                    <option key={voice} value={voice}>{voice}</option>
+                  ))}
+                </select>
+                <p className="vc-help">{t('settings.voiceHelp')}</p>
+              </div>
+            </div>
+          )}
+
+          <div className="vc-field">
+            <label className="vc-fieldLabel" htmlFor={`${baseId}-tts-language`}>{t('settings.readingLanguageLabel')}</label>
+            <div className="vc-fieldControl">
+              <select
+                id={`${baseId}-tts-language`}
+                className="vc-select"
+                value={ttsLanguageValue}
+                onChange={(event) => updateField('ttsLanguage', event.target.value)}
+                disabled={lockedForEdit || ttsLanguageOptions.length === 0}
+              >
+                <option value="auto">{t('settings.languageAuto')}</option>
+                {ttsLanguageOptions.map(option => (
+                  <option key={option.code} value={option.code}>{option.label}</option>
+                ))}
+              </select>
+              <p className="vc-help">{t('settings.readingLanguageHelp')}</p>
+            </div>
+          </div>
+
+          <div className="vc-field">
             <label className="vc-fieldLabel" htmlFor={`${baseId}-persistent-server`}>{t('settings.persistentServerLabel')}</label>
             <div className="vc-fieldControl">
               <select
@@ -1197,6 +1359,81 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
           </div>
         )}
 
+        {status.ttsModels.length > 0 && (
+          <div className="vc-installed">
+            <h4 className="vc-subTitle">{t('settings.ttsInstalledHeading')}</h4>
+            <p className="vc-downloadIntro">{t('settings.ttsInstalledIntro')}</p>
+            <ul className="vc-modelList">
+              {status.ttsModels.map(model => {
+                const inUse = draft.ttsModel === model.id || status.settings.ttsModel === model.id
+                const confirming = removeConfirmId === model.id
+                const removing = removeBusyId === model.id
+                return (
+                  <li key={model.id} className="vc-modelRow">
+                    <div className="vc-modelMain">
+                      <span className="vc-modelLabel">{model.label}</span>
+                      <span className="vc-modelMeta">
+                        {model.sizeBytes !== null && (
+                          <span className="vc-help">{t('settings.modelSizeOnDisk', { size: formatByteSize(model.sizeBytes, localeId) })}</span>
+                        )}
+                        {inUse && <span className="vc-help">{t('settings.ttsModelInUse')}</span>}
+                      </span>
+                      {!confirming && (
+                        <button
+                          type="button"
+                          className="vc-secondary vc-removeButton"
+                          aria-label={`${t('settings.removeModel')} : ${model.label}`}
+                          aria-busy={removing}
+                          onClick={() => { setRemoveNotice(null); setRemoveConfirmId(model.id) }}
+                          disabled={!canEdit || inUse || running || removeBusyId !== ''}
+                        >
+                          {t('settings.removeModel')}
+                        </button>
+                      )}
+                    </div>
+                    {confirming && (
+                      <div className="vc-removeConfirm">
+                        <p className="vc-help" role="alert">
+                          {model.sizeBytes !== null
+                            ? t('settings.removeConfirm', { model: model.label, size: formatByteSize(model.sizeBytes, localeId) })
+                            : t('settings.removeConfirmNoSize', { model: model.label })}
+                        </p>
+                        <div className="vc-downloadRow">
+                          <button
+                            type="button"
+                            className="vc-secondary vc-removeButton"
+                            aria-busy={removing}
+                            onClick={() => { void confirmRemove(model) }}
+                            disabled={!canEdit || removing}
+                          >
+                            {t('settings.removeConfirmButton')}
+                          </button>
+                          <button
+                            type="button"
+                            className="vc-secondary"
+                            onClick={() => setRemoveConfirmId('')}
+                            disabled={removing}
+                          >
+                            {t('cancel')}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+            {status.models.length === 0 && removeNotice !== null && (
+              <p
+                className={removeNotice.tone === 'ok' ? 'vc-successText' : 'vc-errorText'}
+                role={removeNotice.tone === 'ok' ? 'status' : 'alert'}
+              >
+                {noticeText(removeNotice)}
+              </p>
+            )}
+          </div>
+        )}
+
         <div className="vc-download">
           <h4 className="vc-subTitle">{t('settings.downloadHeading')}</h4>
           <p className="vc-downloadIntro">{t('settings.downloadIntro')}</p>
@@ -1292,6 +1529,66 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
             >
               {noticeText(downloadNotice)}
             </p>
+          )}
+        </div>
+
+        <div className="vc-download">
+          <h4 className="vc-subTitle">{t('settings.ttsDownloadHeading')}</h4>
+          <p className="vc-downloadIntro">{t('settings.ttsDownloadIntro')}</p>
+
+          {status.ttsDownloads.length > 0 && (
+            <div className="vc-downloadRow">
+              <select
+                className="vc-select"
+                aria-label={t('settings.ttsDownloadLabel')}
+                value={ttsDownloadId}
+                onChange={(event) => setTtsDownloadId(event.target.value)}
+                disabled={running || downloadBusy || !canEdit}
+              >
+                {status.ttsDownloads.map(option => (
+                  <option key={option.id} value={option.id}>{modelOptionLabel(option)}</option>
+                ))}
+              </select>
+              {running ? (
+                <button
+                  type="button"
+                  className="vc-secondary"
+                  onClick={() => { void stopDownload() }}
+                  disabled={downloadBusy || !canEdit}
+                >
+                  {t('settings.downloadCancel')}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="vc-primary"
+                  onClick={() => { void beginTtsDownload() }}
+                  disabled={!canDownloadTts}
+                >
+                  {t('settings.ttsDownloadButton')}
+                </button>
+              )}
+            </div>
+          )}
+
+          {!running && selectedTtsDownloadSize !== null && (
+            <p className="vc-help">{t('settings.downloadNeedsSize', { size: selectedTtsDownloadSizeLabel })}</p>
+          )}
+          {!running && selectedTtsDownload !== undefined && freeSpaceBytes !== null && (
+            <p className="vc-help">{t('settings.downloadSpaceFree', { free: freeSpaceLabel })}</p>
+          )}
+          {!running && insufficientTtsSpace && (
+            <p className="vc-errorText" role="alert">
+              {t('settings.downloadInsufficientSpace', { size: selectedTtsDownloadSizeLabel, free: freeSpaceLabel })}
+            </p>
+          )}
+          {ttsDownloadRunning && (
+            <p className="vc-help" role="status">
+              {t('settings.downloading', { model: status.download.label ?? selectedTtsDownload?.label ?? '' })}
+            </p>
+          )}
+          {!running && managerReady && status.ttsDownloads.length === 0 && (
+            <p className="vc-help">{t('settings.ttsDownloadNone')}</p>
           )}
         </div>
 

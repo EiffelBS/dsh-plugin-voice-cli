@@ -17,6 +17,15 @@
  * parsed by the same package rules and tracked apart from ASR models
  * (Catalog.vadModels/vadDownloads): they trim silence around dictations and
  * are never offered as speech-recognition models.
+ *
+ * Reading-voice (TTS) families are admitted only when the spec is a
+ * mono-task `tts` family whose packages are single-GGUF and installable by
+ * the same rules, and whose request options never require a reference
+ * voice: a reading voice must work from the text alone, so cloning and
+ * multi-task families (where `tts` may mean "clone this reference") stay
+ * unlisted. Their built-in voices are read from the spec's `voice_id`
+ * request option (or its `ui.builtin_voices`) and tracked apart from ASR
+ * models (Catalog.ttsModels/ttsDownloads).
  */
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, statfsSync, type Stats } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -35,6 +44,8 @@ type RawSpec = {
   packages?: unknown
   sources?: unknown
   options?: unknown
+  ui?: unknown
+  capabilities?: unknown
 }
 
 type RawPackage = {
@@ -83,6 +94,15 @@ export interface SpecFamily {
   languages: string[]
   acceptsLanguage: boolean
   packages: SpecPackage[]
+  /**
+   * Built-in voices declared by the spec (`voice_id` request option enum,
+   * falling back to `ui.builtin_voices`). Empty when the family declares
+   * none — including every ASR/VAD family and single-voice TTS families
+   * whose voice is baked into the weights.
+   */
+  voices: string[]
+  /** The spec's declared default voice, or empty when it declares none. */
+  defaultVoice: string
 }
 
 export interface InstalledModel extends ModelView {
@@ -106,6 +126,10 @@ export interface Catalog {
   vadModels: InstalledModel[]
   /** Default downloadable VAD package per VAD family, in trim-preference order. */
   vadDownloads: ModelView[]
+  /** Installed reading-voice (TTS) packages, in reading-preference order. */
+  ttsModels: InstalledModel[]
+  /** Default downloadable reading voice per TTS family, in reading-preference order. */
+  ttsDownloads: ModelView[]
 }
 
 /** Family preference for automatic selection; small, fast multilingual models first. */
@@ -142,6 +166,45 @@ function acceptsLanguageOption(options: unknown): boolean {
   if (!Array.isArray(request)) return false
   return request.some(entry => typeof entry === 'object' && entry !== null
     && (entry as { name?: unknown }).name === 'language')
+}
+
+function requestOptionsOf(spec: RawSpec): Array<Record<string, unknown>> {
+  if (typeof spec.options !== 'object' || spec.options === null) return []
+  const request = (spec.options as { request?: unknown }).request
+  if (!Array.isArray(request)) return []
+  return request.filter((entry): entry is Record<string, unknown> =>
+    typeof entry === 'object' && entry !== null && !Array.isArray(entry))
+}
+
+/**
+ * Built-in voices a spec declares for read-aloud: the `voice_id` request
+ * option's enum and default when present, otherwise the `ui` block's
+ * `builtin_voices`/`default_voice`. A blend expression (`a+b`) is never a
+ * declared voice — only the exact enum entries are offered, so a stored
+ * selection always names one real packaged voice.
+ */
+function specVoices(spec: RawSpec): { voices: string[]; defaultVoice: string } {
+  const voiceOption = requestOptionsOf(spec).find(entry => entry.name === 'voice_id')
+  if (voiceOption !== undefined) {
+    const voices = stringList(voiceOption.values)
+    if (voices.length > 0) {
+      const declaredDefault = text(voiceOption.default)
+      return {
+        voices,
+        defaultVoice: declaredDefault !== '' && voices.includes(declaredDefault) ? declaredDefault : voices[0]!,
+      }
+    }
+  }
+  if (typeof spec.ui === 'object' && spec.ui !== null) {
+    const ui = spec.ui as { builtin_voices?: unknown; default_voice?: unknown }
+    const voices = stringList(ui.builtin_voices)
+    const declaredDefault = text(ui.default_voice)
+    return {
+      voices,
+      defaultVoice: declaredDefault !== '' && voices.includes(declaredDefault) ? declaredDefault : (voices[0] ?? ''),
+    }
+  }
+  return { voices: [], defaultVoice: '' }
 }
 
 function isSafeRelativePath(value: string): boolean {
@@ -445,6 +508,7 @@ function parseSpecPackages(spec: RawSpec, allowMultiGguf: boolean): SpecPackage[
 function familyView(spec: RawSpec, packages: SpecPackage[]): SpecFamily {
   const family = text(spec.family)
   const languages = stringList(spec.languages).filter(lang => lang !== 'auto')
+  const { voices, defaultVoice } = specVoices(spec)
   return {
     family,
     displayName: text(spec.display_name) || family,
@@ -453,6 +517,8 @@ function familyView(spec: RawSpec, packages: SpecPackage[]): SpecFamily {
     languages,
     acceptsLanguage: acceptsLanguageOption(spec.options),
     packages,
+    voices,
+    defaultVoice,
   }
 }
 
@@ -481,6 +547,48 @@ export function parseVadSpec(raw: unknown): SpecFamily | undefined {
   const tasks = stringList(spec.tasks)
   if (!tasks.includes('vad')) return undefined
   const packages = parseSpecPackages(spec, true)
+  return packages === undefined ? undefined : familyView(spec, packages)
+}
+
+/**
+ * Parse one reading-voice (TTS) family spec into compatible packages.
+ *
+ * Only families that read from the text alone are admitted: the spec's
+ * tasks must be exactly `tts` (mono-task), its category must be `tts` when
+ * declared, no request option may be required under a reference-voice
+ * name, and every admitted package is a single-GGUF package the manager
+ * can install whole (`allowMultiGguf: false`) — the same discipline as
+ * single-GGUF ASR packages, applied to the families whose runtime needs
+ * nothing beyond `--text`. Kokoro, Supertonic, Piper, and KittenTTS are
+ * the families this admits in current catalogs; cloning families (F5-TTS,
+ * Chatterbox, …) declare extra tasks or required reference inputs and
+ * stay unlisted.
+ */
+export function parseTtsSpec(raw: unknown): SpecFamily | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const spec = raw as RawSpec
+  if (text(spec.family) === '') return undefined
+  const tasks = stringList(spec.tasks)
+  if (tasks.length !== 1 || tasks[0] !== 'tts') return undefined
+  const category = text(spec.category)
+  if (category !== '' && category !== 'tts') return undefined
+  const requiresReference = requestOptionsOf(spec).some(entry =>
+    entry.required === true
+    && typeof entry.name === 'string'
+    && ['voice_ref', 'reference_text', 'ref_audio', 'reference_audio', 'voice_samples', 'speaker_ref', 'speaker_refs', 'reference_voice'].includes(entry.name.toLowerCase()))
+  if (requiresReference) return undefined
+  // Multi-speaker families (VibeVoice in current catalogs) declare no
+  // required option yet still read only from speaker-labeled text plus
+  // reference WAVs per speaker — never from plain text alone.
+  const capabilities = (typeof spec.capabilities === 'object' && spec.capabilities !== null
+    ? (spec.capabilities as { tts?: unknown }).tts
+    : undefined)
+  if (Array.isArray(capabilities)
+    && capabilities.some(cap => typeof cap === 'string'
+      && ['multi_speaker', 'speaker_reference', 'voice_cloning'].includes(cap.toLowerCase()))) {
+    return undefined
+  }
+  const packages = parseSpecPackages(spec, false)
   return packages === undefined ? undefined : familyView(spec, packages)
 }
 
@@ -561,6 +669,11 @@ export function readVadSpecs(specsDir: string): SpecFamily[] {
   return readSpecsWith(specsDir, parseVadSpec)
 }
 
+/** Read all reading-voice (TTS) family specs in a directory, ignoring malformed entries. */
+export function readTtsSpecs(specsDir: string): SpecFamily[] {
+  return readSpecsWith(specsDir, parseTtsSpec)
+}
+
 function toView(model: InstalledModel | (ModelView & { path?: undefined })): ModelView {
   return {
     id: model.id,
@@ -572,6 +685,8 @@ function toView(model: InstalledModel | (ModelView & { path?: undefined })): Mod
     languages: model.languages,
     acceptsLanguage: model.acceptsLanguage,
     status: model.status,
+    voices: model.voices,
+    defaultVoice: model.defaultVoice,
   }
 }
 
@@ -583,7 +698,7 @@ export function readCatalog(cliPath: string, modelsRootSetting: string): Catalog
     : (cliPath === '' ? '' : defaultModelsRootForCli(cliPath))
   const specsDir = findSpecsDirForCli(cliPath, modelsRoot)
   if (specsDir === undefined) {
-    return { specsDir: undefined, families: [], models: [], downloads: [], vadModels: [], vadDownloads: [] }
+    return { specsDir: undefined, families: [], models: [], downloads: [], vadModels: [], vadDownloads: [], ttsModels: [], ttsDownloads: [] }
   }
   const families = readSpecs(specsDir)
   const installed: InstalledModel[] = []
@@ -603,6 +718,8 @@ export function readCatalog(cliPath: string, modelsRootSetting: string): Catalog
         languages: family.languages,
         acceptsLanguage: family.acceptsLanguage,
         status: family.status,
+        voices: family.voices,
+        defaultVoice: family.defaultVoice,
       }
       if (found !== undefined) {
         installed.push({ ...view, path: found.path, targetDirectory: pkg.targetDirectory, packageFiles: pkg.packageFiles, entryDeclaredBySpec: pkg.entryDeclaredBySpec })
@@ -625,6 +742,8 @@ export function readCatalog(cliPath: string, modelsRootSetting: string): Catalog
         languages: family.languages,
         acceptsLanguage: family.acceptsLanguage,
         status: family.status,
+        voices: family.voices,
+        defaultVoice: family.defaultVoice,
       })
     }
   }
@@ -664,6 +783,8 @@ export function readCatalog(cliPath: string, modelsRootSetting: string): Catalog
           languages: family.languages,
           acceptsLanguage: family.acceptsLanguage,
           status: family.status,
+          voices: family.voices,
+          defaultVoice: family.defaultVoice,
           path: found.path,
           targetDirectory: pkg.targetDirectory,
           packageFiles: pkg.packageFiles,
@@ -686,6 +807,8 @@ export function readCatalog(cliPath: string, modelsRootSetting: string): Catalog
         languages: family.languages,
         acceptsLanguage: family.acceptsLanguage,
         status: family.status,
+        voices: family.voices,
+        defaultVoice: family.defaultVoice,
       })
     }
   }
@@ -699,6 +822,65 @@ export function readCatalog(cliPath: string, modelsRootSetting: string): Catalog
     const rank = vadFamilyRank(a.family) - vadFamilyRank(b.family)
     return rank !== 0 ? rank : a.familyName.localeCompare(b.familyName) || a.id.localeCompare(b.id)
   })
+  // Reading-voice (TTS) families share the same specs folder and package
+  // rules; they are tracked separately so they never appear as ASR models
+  // (and the reverse holds), and only mono-task, text-only families reach
+  // this list (see parseTtsSpec).
+  const ttsFamilies = readTtsSpecs(specsDir)
+  const ttsInstalled: InstalledModel[] = []
+  const ttsDownloadsList: ModelView[] = []
+  for (const family of ttsFamilies) {
+    let familyInstalled = false
+    const compatible: SpecPackage[] = []
+    for (const pkg of family.packages) {
+      const found = installedPackage(modelsRoot, pkg)
+      const view: ModelView = {
+        id: pkg.id,
+        family: family.family,
+        familyName: family.displayName,
+        label: labelFor(family, pkg),
+        precision: pkg.precision,
+        sizeBytes: found?.sizeBytes ?? null,
+        languages: family.languages,
+        acceptsLanguage: family.acceptsLanguage,
+        status: family.status,
+        voices: family.voices,
+        defaultVoice: family.defaultVoice,
+      }
+      if (found !== undefined) {
+        ttsInstalled.push({ ...view, path: found.path, targetDirectory: pkg.targetDirectory, packageFiles: pkg.packageFiles, entryDeclaredBySpec: pkg.entryDeclaredBySpec })
+        familyInstalled = true
+      } else {
+        compatible.push(pkg)
+      }
+    }
+    if (!familyInstalled && compatible.length > 0) {
+      const chosenDownload = compatible.find(pkg => pkg.isDefault) ?? compatible[0]!
+      ttsDownloadsList.push({
+        id: chosenDownload.id,
+        family: family.family,
+        familyName: family.displayName,
+        label: labelFor(family, chosenDownload),
+        precision: chosenDownload.precision,
+        sizeBytes: chosenDownload.sizeBytes,
+        languages: family.languages,
+        acceptsLanguage: family.acceptsLanguage,
+        status: family.status,
+        voices: family.voices,
+        defaultVoice: family.defaultVoice,
+      })
+    }
+  }
+  ttsInstalled.sort((a, b) => {
+    const rank = ttsFamilyRank(a.family) - ttsFamilyRank(b.family)
+    if (rank !== 0) return rank
+    const size = (a.sizeBytes ?? Number.MAX_SAFE_INTEGER) - (b.sizeBytes ?? Number.MAX_SAFE_INTEGER)
+    return size !== 0 ? size : a.id.localeCompare(b.id)
+  })
+  ttsDownloadsList.sort((a, b) => {
+    const rank = ttsFamilyRank(a.family) - ttsFamilyRank(b.family)
+    return rank !== 0 ? rank : a.familyName.localeCompare(b.familyName) || a.id.localeCompare(b.id)
+  })
   return {
     specsDir,
     families,
@@ -706,6 +888,8 @@ export function readCatalog(cliPath: string, modelsRootSetting: string): Catalog
     downloads: downloads.map(view => toView(view)),
     vadModels: vadInstalled,
     vadDownloads: vadDownloads.map(view => toView(view)),
+    ttsModels: ttsInstalled,
+    ttsDownloads: ttsDownloadsList.map(view => toView(view)),
   }
 }
 
@@ -716,6 +900,29 @@ export function readCatalog(cliPath: string, modelsRootSetting: string): Catalog
 export function chooseVadModel(models: readonly InstalledModel[]): InstalledModel | undefined {
   const sorted = [...models].sort((a, b) => {
     const rank = vadFamilyRank(a.family) - vadFamilyRank(b.family)
+    if (rank !== 0) return rank
+    const size = (a.sizeBytes ?? Number.MAX_SAFE_INTEGER) - (b.sizeBytes ?? Number.MAX_SAFE_INTEGER)
+    return size !== 0 ? size : a.id.localeCompare(b.id)
+  })
+  return sorted[0]
+}
+
+/**
+ * Reading-voice family preference for automatic selection: Kokoro first
+ * (small, many built-in voices including French), then Supertonic
+ * (multilingual preset voices), Piper, and KittenTTS.
+ */
+const TTS_FAMILY_PREFERENCE = ['kokoro_tts', 'supertonic', 'piper_tts', 'kitten_tts']
+
+function ttsFamilyRank(family: string): number {
+  const index = TTS_FAMILY_PREFERENCE.indexOf(family)
+  return index === -1 ? TTS_FAMILY_PREFERENCE.length : index
+}
+
+/** Pick a recommended installed reading voice: preferred family first, then the smallest package. */
+export function chooseAutomaticTtsModel(models: readonly InstalledModel[]): InstalledModel | undefined {
+  const sorted = [...models].sort((a, b) => {
+    const rank = ttsFamilyRank(a.family) - ttsFamilyRank(b.family)
     if (rank !== 0) return rank
     const size = (a.sizeBytes ?? Number.MAX_SAFE_INTEGER) - (b.sizeBytes ?? Number.MAX_SAFE_INTEGER)
     return size !== 0 ? size : a.id.localeCompare(b.id)

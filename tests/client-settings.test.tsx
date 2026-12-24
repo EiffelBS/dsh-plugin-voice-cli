@@ -46,14 +46,17 @@ const t: Translate = (key, params) => {
 const qwen: ModelView = {
   id: 'qwen3_asr_0_6b_q8_0', family: 'qwen3_asr', familyName: 'Qwen3-ASR', label: 'Qwen3-ASR 0.6B Q8_0 GGUF',
   precision: 'q8_0', sizeBytes: 1_151_272_416, languages: ['zh', 'en', 'fr'], acceptsLanguage: true, status: 'supported',
+voices: [], defaultVoice: '',
 }
 const parakeet: ModelView = {
   id: 'parakeet_tdt_q8_0', family: 'parakeet_tdt', familyName: 'Parakeet-TDT', label: 'Parakeet-TDT 0.6B v3 Q8_0 GGUF',
   precision: 'q8_0', sizeBytes: 915_735_760, languages: ['en', 'fr', 'de'], acceptsLanguage: false, status: 'community',
+voices: [], defaultVoice: '',
 }
 const beta: ModelView = {
   id: 'beta_q8', family: 'beta_asr', familyName: 'Beta ASR', label: 'Beta ASR Q8', precision: 'q8_0',
   sizeBytes: 2_000_000_000, languages: ['en'], acceptsLanguage: false, status: 'supported',
+voices: [], defaultVoice: '',
 }
 
 function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
@@ -62,6 +65,7 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     settings: {
       cliPath: 'E:/tools/audio/audiocpp_cli.exe', modelsRoot: 'E:/models', model: '', backend: 'auto', language: 'fr',
       pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle', silenceStopSeconds: '0',
+    ttsModel: '', ttsVoice: '', ttsLanguage: 'auto',
     },
     editable: true,
     maxDurationSeconds: 120,
@@ -73,6 +77,10 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     catalog: { state: 'ready' },
     modelId: parakeet.id,
     autoModel: true,
+    ttsModelId: '',
+    ttsAutoModel: true,
+    ttsModels: [],
+    ttsDownloads: [],
     models: [parakeet, qwen],
     languages: parakeet.languages,
     backends: [
@@ -472,6 +480,7 @@ describe('SettingsPage', () => {
     const vad: ModelView = {
       id: 'pulsevad_2_1k_f32', family: 'pulsevad', familyName: 'PulseVAD', label: 'PulseVAD 2.1K GGUF F32',
       precision: 'f32', sizeBytes: 81408, languages: ['language_agnostic'], acceptsLanguage: false, status: 'supported',
+    voices: [], defaultVoice: '',
     }
     apiMocks.fetchStatus.mockReset().mockResolvedValue(status({
       settings: { ...status().settings, silenceStopSeconds: '2' },

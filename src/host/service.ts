@@ -16,9 +16,10 @@ import type {
   VoiceCliSettings,
   VoiceCliStatus,
 } from '../protocol.ts'
-import { PLUGIN_VERSION, normalizeIdleUnloadMs, normalizeMaxDurationSeconds, normalizePersistentServer, normalizeSilenceStopSeconds } from '../protocol.ts'
+import { MAX_TTS_TEXT_CHARS, PLUGIN_VERSION, normalizeIdleUnloadMs, normalizeMaxDurationSeconds, normalizePersistentServer, normalizeSilenceStopSeconds } from '../protocol.ts'
 import {
   chooseAutomaticModel,
+  chooseAutomaticTtsModel,
   chooseVadModel,
   deleteInstalledPackageFiles,
   freeSpaceBytesForPath,
@@ -31,10 +32,13 @@ import {
   detectSpeechWithCli,
   probeCli,
   resolveBackend,
+  synthesizeWithCli,
+  synthesisTimeoutMs,
   transcribeWithCli,
   transcriptionTimeoutMs,
   vadDetectionTimeoutMs,
   type CliProbe,
+  type SynthesizeRequest,
   type TranscribeRequest,
   type VadDetectionRequest,
 } from './cli.ts'
@@ -69,6 +73,8 @@ export interface VoiceCliServiceOptions {
   readCatalog?: (cliPath: string, modelsRoot: string) => Catalog
   probeManager?: (requestedPython: string, resolution: ManagerResolution | undefined, specsDir: string | undefined) => Promise<ManagerInfo>
   transcribe?: (request: TranscribeRequest) => Promise<string>
+  /** Test seam for the one-shot read-aloud synthesis (`--task tts`). */
+  synthesize?: (request: SynthesizeRequest) => Promise<Uint8Array>
   /** Test seam for the offline speech-detection pass used to trim silence. */
   detectSpeech?: (request: VadDetectionRequest) => Promise<SpeechSegment[]>
   /** Test seams for the persistent audio.cpp server transport. */
@@ -108,6 +114,7 @@ export class VoiceCliService {
   private detectionCache: { value: DetectedCli | undefined; at: number } | undefined
   private detectionInFlight: Promise<DetectedCli | undefined> | undefined
   private dictating = false
+  private speaking = false
 
   constructor(options: VoiceCliServiceOptions) {
     this.options = options
@@ -222,6 +229,15 @@ export class VoiceCliService {
     return { active: chooseAutomaticModel(catalog.models), auto: true, missingExplicit: false }
   }
 
+  /** Reading-voice counterpart of resolveSelectedModel, against the TTS catalog. */
+  private resolveSelectedTtsModel(settings: VoiceCliSettings, catalog: Catalog): { active?: InstalledModel; auto: boolean; missingExplicit: boolean } {
+    if (settings.ttsModel !== '') {
+      const active = catalog.ttsModels.find(model => model.id === settings.ttsModel)
+      return { active, auto: false, missingExplicit: active === undefined }
+    }
+    return { active: chooseAutomaticTtsModel(catalog.ttsModels), auto: true, missingExplicit: false }
+  }
+
   private freeSpaceFor(settings: VoiceCliSettings): number | null {
     const modelsRoot = effectiveModelsRoot(settings)
     if (modelsRoot === '') return null
@@ -247,6 +263,7 @@ export class VoiceCliService {
     const catalog = this.catalogFor(settings.cliPath, settings.modelsRoot, force)
     const manager = await this.managerFor(settings, probe, catalog, force)
     const selected = this.resolveSelectedModel(settings, catalog)
+    const selectedTts = this.resolveSelectedTtsModel(settings, catalog)
     const vadModel = chooseVadModel(catalog.vadModels)
     const backends = probe.state === 'ready' ? this.backendsFromProbe(probe) : []
     let activeBackend: BackendView | null = null
@@ -299,6 +316,10 @@ export class VoiceCliService {
       modelId: selected.active?.id ?? '',
       autoModel: selected.auto,
       models,
+      ttsModelId: selectedTts.active?.id ?? '',
+      ttsAutoModel: selectedTts.auto,
+      ttsModels: catalog.ttsModels.map(viewOf),
+      ttsDownloads: catalog.ttsDownloads,
       languages: selected.active?.languages ?? [],
       backends,
       activeBackend,
@@ -444,16 +465,96 @@ export class VoiceCliService {
     }
   }
 
+  /**
+   * Synthesize one text locally with the selected reading voice and return
+   * WAV bytes for the browser to play. One-shot CLI only: the persistent
+   * audiocpp_server session is pinned to the ASR model/task for dictation,
+   * so read-aloud pays a model load per request (a few seconds) instead of
+   * competing with dictation for the warm server. Only one synthesis runs
+   * at a time; a caller cancellation cancels the CLI child and is never
+   * reported as a failure. No network is touched: the text goes to the
+   * local CLI as a single argv entry and the audio comes back from its
+   * temporary output file.
+   */
+  async speak(text: string, signal?: AbortSignal): Promise<Uint8Array> {
+    if (this.speaking) throw new VoiceCliError('busy')
+    this.speaking = true
+    try {
+      if (this.lifetime.signal.aborted) throw new VoiceCliError('cancelled')
+      if (signal?.aborted) throw new VoiceCliError('cancelled')
+      const trimmed = text.trim()
+      if (trimmed === '') throw new VoiceCliError('empty')
+      if (trimmed.length > MAX_TTS_TEXT_CHARS) throw new VoiceCliError('text-too-long')
+      const settings = this.options.getSettings()
+      const probe = await this.probeFor(settings.cliPath, false)
+      if (probe.state === 'not-configured') throw new VoiceCliError('not-configured')
+      if (probe.state === 'missing') throw new VoiceCliError('cli-missing')
+      if (probe.state !== 'ready') throw new VoiceCliError('cli-failed', 'audio.cpp CLI could not be probed')
+      const catalog = this.catalogFor(settings.cliPath, settings.modelsRoot, false)
+      if (catalog.specsDir === undefined) throw new VoiceCliError('catalog-missing')
+      const selected = this.resolveSelectedTtsModel(settings, catalog)
+      if (selected.active === undefined) throw new VoiceCliError('model-missing')
+      const backend = resolveBackend(probe, settings.backend)
+      if (!backend.ok) throw new VoiceCliError('backend-unavailable')
+      // Only a voice the selected model's spec declares is ever passed;
+      // anything else (a stale setting from another model) falls back to
+      // the model's own default voice instead of failing the synthesis.
+      const voiceId = settings.ttsVoice !== '' && selected.active.voices.includes(settings.ttsVoice)
+        ? settings.ttsVoice
+        : ''
+      // An explicit reading language outside the model's declared
+      // languages is ignored, like the ASR language resolution: the
+      // voice/model default decides instead of erroring out.
+      const language = settings.ttsLanguage === ''
+        || settings.ttsLanguage === 'auto'
+        || (selected.active.languages.length > 0 && !selected.active.languages.includes(settings.ttsLanguage))
+        ? ''
+        : settings.ttsLanguage
+      const combinedSignal = signal === undefined
+        ? this.lifetime.signal
+        : AbortSignal.any([signal, this.lifetime.signal])
+      const run = this.options.synthesize ?? synthesizeWithCli
+      return await run({
+        cliPath: settings.cliPath,
+        modelPath: selected.active.path,
+        family: selected.active.family,
+        ...(selected.active.entryDeclaredBySpec
+          ? { modelSpecDir: catalog.specsDir }
+          : {}),
+        backendArgs: backend.args,
+        text: trimmed,
+        voiceId,
+        language,
+        signal: combinedSignal,
+        timeoutMs: synthesisTimeoutMs(trimmed.length),
+        tempBase: this.options.tempBase,
+      })
+    } catch (error) {
+      if (error instanceof VoiceCliError) {
+        if (error.technical !== undefined) {
+          console.warn(`[dsh-plugin-voice-cli] speech synthesis failed (${error.code}): ${error.technical}`)
+        }
+        throw error
+      }
+      const detail = error instanceof Error ? error.message : String(error)
+      console.warn(`[dsh-plugin-voice-cli] speech synthesis failed unexpectedly: ${detail}`)
+      throw new VoiceCliError('cli-failed', 'speech synthesis failed', detail)
+    } finally {
+      this.speaking = false
+    }
+  }
+
   /** Start installing one downloadable package from the current catalog. */
   async startDownload(packageId: string): Promise<DownloadStartResult> {
     if (this.downloadManager.isRunning()) return { ok: false, error: 'busy' }
     const settings = this.options.getSettings()
     const probe = await this.probeFor(settings.cliPath, false)
     const catalog = this.catalogFor(settings.cliPath, settings.modelsRoot, false)
-    // ASR downloads and speech-detection downloads share the manager flow;
-    // a VAD package id resolves against the VAD list, never the ASR picker.
+    // ASR, speech-detection, and reading-voice downloads share the manager
+    // flow; a package id resolves against its own list, never another picker.
     const target = catalog.downloads.find(option => option.id === packageId)
       ?? catalog.vadDownloads.find(option => option.id === packageId)
+      ?? catalog.ttsDownloads.find(option => option.id === packageId)
     if (target === undefined) throw new VoiceCliError('unknown-package')
     if (catalog.specsDir === undefined) throw new VoiceCliError('download-unavailable')
     const manager = await this.managerFor(settings, probe, catalog, true)
@@ -515,12 +616,13 @@ export class VoiceCliService {
    */
   removeInstalledModel(modelId: string): number {
     if (this.downloadManager.isRunning()) throw new VoiceCliError('download-busy')
-    if (this.dictating) throw new VoiceCliError('busy')
+    if (this.dictating || this.speaking) throw new VoiceCliError('busy')
     const settings = this.options.getSettings()
     const catalog = this.catalogFor(settings.cliPath, settings.modelsRoot, false)
     const model = catalog.models.find(option => option.id === modelId)
+      ?? catalog.ttsModels.find(option => option.id === modelId)
     if (model === undefined) throw new VoiceCliError('unknown-package')
-    if (settings.model === modelId) {
+    if (settings.model === modelId || settings.ttsModel === modelId) {
       throw new VoiceCliError('model-active', 'the selected model cannot be removed')
     }
     // A warm server may hold the removed checkpoint open; stop it first so

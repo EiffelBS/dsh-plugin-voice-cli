@@ -39,6 +39,7 @@ function writeSpec(dir: string): void {
     display_name: 'Alpha ASR',
     category: 'asr',
     status: 'supported',
+    voices: [], defaultVoice: '',
     tasks: ['asr'],
     languages: ['en'],
     options: { request: [] },

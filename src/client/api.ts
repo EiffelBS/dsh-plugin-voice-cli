@@ -115,6 +115,27 @@ export async function detectCli(): Promise<CliDetectOutcome> {
   throw failureOf(response, payload)
 }
 
+/**
+ * Ask the Host to synthesize one text locally with the selected reading
+ * voice and return the WAV audio as a Blob. The request never leaves this
+ * machine: the Host routes it to the local audio.cpp CLI and returns the
+ * generated audio bytes (played through a local object URL, never a URL
+ * fetch).
+ */
+export async function speakText(text: string, signal?: AbortSignal): Promise<Blob> {
+  const response = await fetchOrThrow(`${API_PREFIX}/speak`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text }),
+    ...(signal === undefined ? {} : { signal }),
+  })
+  if (!response.ok) {
+    const payload = await payloadOf(response)
+    throw failureOf(response, payload)
+  }
+  return response.blob()
+}
+
 /** Send one 16 kHz mono PCM16 WAV recording and return the transcript. */
 export async function transcribeWav(audio: Blob, signal: AbortSignal): Promise<string> {
   const response = await fetchOrThrow(`${API_PREFIX}/transcribe`, {

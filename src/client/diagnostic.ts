@@ -134,6 +134,18 @@ export function buildDiagnosticReport(status: VoiceCliStatus, t: Translate): str
     const vadLabel = status.vadDownloads.find(model => model.id === status.vadModelId)?.label ?? status.vadModelId
     lines.push(t('settings.diagnosticVadModel', { value: vadLabel }))
   }
+  lines.push(t('settings.diagnosticTtsModels', {
+    installed: status.ttsModels.length,
+    downloadable: status.ttsDownloads.length,
+  }))
+  if (status.ttsModelId === '') {
+    lines.push(t('settings.diagnosticTtsModel', { value: none }))
+  } else {
+    const ttsLabel = status.ttsModels.find(model => model.id === status.ttsModelId)?.label ?? status.ttsModelId
+    lines.push(status.ttsAutoModel
+      ? t('settings.diagnosticTtsModelAuto', { model: ttsLabel })
+      : t('settings.diagnosticTtsModelNamed', { model: ttsLabel }))
+  }
   lines.push(managerLine(status, t))
   lines.push(t('settings.diagnosticSetupIssue', { value: setupIssueText(status, t) }))
   return lines.join('\n')

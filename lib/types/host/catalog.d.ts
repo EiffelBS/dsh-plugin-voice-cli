@@ -27,6 +27,15 @@ export interface SpecFamily {
     languages: string[];
     acceptsLanguage: boolean;
     packages: SpecPackage[];
+    /**
+     * Built-in voices declared by the spec (`voice_id` request option enum,
+     * falling back to `ui.builtin_voices`). Empty when the family declares
+     * none — including every ASR/VAD family and single-voice TTS families
+     * whose voice is baked into the weights.
+     */
+    voices: string[];
+    /** The spec's declared default voice, or empty when it declares none. */
+    defaultVoice: string;
 }
 export interface InstalledModel extends ModelView {
     /** Absolute path to the package's entry GGUF checkpoint. */
@@ -48,6 +57,10 @@ export interface Catalog {
     vadModels: InstalledModel[];
     /** Default downloadable VAD package per VAD family, in trim-preference order. */
     vadDownloads: ModelView[];
+    /** Installed reading-voice (TTS) packages, in reading-preference order. */
+    ttsModels: InstalledModel[];
+    /** Default downloadable reading voice per TTS family, in reading-preference order. */
+    ttsDownloads: ModelView[];
 }
 /**
  * Find the model_specs directory from the folder beside the program.
@@ -73,10 +86,27 @@ export declare function parseSpec(raw: unknown): SpecFamily | undefined;
  * single-GGUF, offline-readable through `--task vad --segments-out`.
  */
 export declare function parseVadSpec(raw: unknown): SpecFamily | undefined;
+/**
+ * Parse one reading-voice (TTS) family spec into compatible packages.
+ *
+ * Only families that read from the text alone are admitted: the spec's
+ * tasks must be exactly `tts` (mono-task), its category must be `tts` when
+ * declared, no request option may be required under a reference-voice
+ * name, and every admitted package is a single-GGUF package the manager
+ * can install whole (`allowMultiGguf: false`) — the same discipline as
+ * single-GGUF ASR packages, applied to the families whose runtime needs
+ * nothing beyond `--text`. Kokoro, Supertonic, Piper, and KittenTTS are
+ * the families this admits in current catalogs; cloning families (F5-TTS,
+ * Chatterbox, …) declare extra tasks or required reference inputs and
+ * stay unlisted.
+ */
+export declare function parseTtsSpec(raw: unknown): SpecFamily | undefined;
 /** Read all ASR family specs in a directory, ignoring malformed entries. */
 export declare function readSpecs(specsDir: string): SpecFamily[];
 /** Read all speech-detection (VAD) family specs in a directory, ignoring malformed entries. */
 export declare function readVadSpecs(specsDir: string): SpecFamily[];
+/** Read all reading-voice (TTS) family specs in a directory, ignoring malformed entries. */
+export declare function readTtsSpecs(specsDir: string): SpecFamily[];
 /** Build installed models and downloadable packages for the current folders. */
 export declare function readCatalog(cliPath: string, modelsRootSetting: string): Catalog;
 /**
@@ -84,6 +114,8 @@ export declare function readCatalog(cliPath: string, modelsRootSetting: string):
  * first (the tiny PulseVAD student), then the smallest installed package.
  */
 export declare function chooseVadModel(models: readonly InstalledModel[]): InstalledModel | undefined;
+/** Pick a recommended installed reading voice: preferred family first, then the smallest package. */
+export declare function chooseAutomaticTtsModel(models: readonly InstalledModel[]): InstalledModel | undefined;
 /** Pick a recommended installed model: preferred family first, then the smallest package. */
 export declare function chooseAutomaticModel(models: readonly InstalledModel[]): InstalledModel | undefined;
 /** Public helper used by the service to map protocol views back to files. */

@@ -2,6 +2,6 @@
   "meta": {
     "title": "Voice CLI",
     "detail": "docs/DETAIL.es.md",
-    "description": "Dictado local con micrófono para el borrador del chat de DSH, impulsado por audio.cpp. audio.cpp no está incluido: instálelo primero para Windows, macOS o Linux desde https://github.com/0xShug0/audio.cpp/releases/latest. Después abra Plugins → Voice CLI, seleccione audiocpp_cli y su carpeta de modelos, y haga clic en el micrófono del cuadro de mensaje. Detenga la grabación para insertar la transcripción en el borrador y revisarla; no se envía nada hasta pulsar Enviar y el audio permanece en su equipo. Los atajos inician o detienen el dictado y deshacen la última transcripción. Solo se admiten modelos de voz GGUF de un solo archivo."
+    "description": "Dictado local con micrófono para el borrador del chat de DSH, impulsado por audio.cpp. audio.cpp no está incluido: instálelo primero para Windows, macOS o Linux desde https://github.com/0xShug0/audio.cpp/releases/latest. Después abra Plugins → Voice CLI, seleccione audiocpp_cli y su carpeta de modelos, y haga clic en el micrófono del cuadro de mensaje. Detenga la grabación para insertar la transcripción en el borrador y revisarla; no se envía nada hasta pulsar Enviar y el audio permanece en su equipo. Los atajos inician o detienen el dictado y deshacen la última transcripción. Solo se admiten modelos de voz GGUF de un solo archivo. También puede leer el borrador y los mensajes del asistente en voz alta, localmente, con una voz de síntesis de voz."
   }
 }

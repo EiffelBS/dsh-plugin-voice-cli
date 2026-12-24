@@ -6,6 +6,7 @@
  * so the shell owns layout, theme and lifecycle.
  */
 import { PACKAGE_NAME } from '../protocol.ts'
+import { ListenMessageButton } from './ListenMessageButton.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { SettingsPage } from './SettingsPage.tsx'
 import { openShortcutReference, registerVoiceShortcuts, type ShortcutsServiceLike } from './shortcuts.ts'
@@ -67,6 +68,15 @@ export function apply(ctx: ClientContext): void {
     locale: NS,
     inject: () => actions,
   }, VoiceButton))
+
+  // Read a finalized assistant message aloud, beside its copy/branch actions.
+  ctx.slots.inject('conversation.chat.assistant-actions', () => ctx.slots.register({
+    name: 'conversation.chat.assistant-actions',
+    id: 'listen',
+    order: 15,
+    locale: NS,
+    inject: () => actions,
+  }, ListenMessageButton))
 
   ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
     name: 'plugins.bundle.config',

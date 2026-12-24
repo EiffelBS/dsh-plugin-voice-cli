@@ -15,6 +15,14 @@ export declare function listPickerFiles(path: string): Promise<PickerListing>;
 export declare function pickProgramFile(initialPath: string, title: string): Promise<NativeProgramPick>;
 /** Ask the Host to search again for a verified audio.cpp program. */
 export declare function detectCli(): Promise<CliDetectOutcome>;
+/**
+ * Ask the Host to synthesize one text locally with the selected reading
+ * voice and return the WAV audio as a Blob. The request never leaves this
+ * machine: the Host routes it to the local audio.cpp CLI and returns the
+ * generated audio bytes (played through a local object URL, never a URL
+ * fetch).
+ */
+export declare function speakText(text: string, signal?: AbortSignal): Promise<Blob>;
 /** Send one 16 kHz mono PCM16 WAV recording and return the transcript. */
 export declare function transcribeWav(audio: Blob, signal: AbortSignal): Promise<string>;
 /** Ask the Host to start downloading one package from its computed catalog. */

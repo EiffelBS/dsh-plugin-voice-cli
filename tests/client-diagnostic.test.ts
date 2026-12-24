@@ -18,10 +18,12 @@ const t: Translate = (key, params) => {
 const parakeet: ModelView = {
   id: 'parakeet_tdt_q8_0', family: 'parakeet_tdt', familyName: 'Parakeet-TDT', label: 'Parakeet-TDT 0.6B v3 Q8_0 GGUF',
   precision: 'q8_0', sizeBytes: 915_735_760, languages: ['en', 'fr', 'de'], acceptsLanguage: false, status: 'community',
+voices: [], defaultVoice: '',
 }
 const qwen: ModelView = {
   id: 'qwen3_asr_0_6b_q8_0', family: 'qwen3_asr', familyName: 'Qwen3-ASR', label: 'Qwen3-ASR 0.6B Q8_0 GGUF',
   precision: 'q8_0', sizeBytes: 1_151_272_416, languages: ['zh', 'en', 'fr'], acceptsLanguage: true, status: 'supported',
+voices: [], defaultVoice: '',
 }
 
 function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
@@ -30,6 +32,7 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     settings: {
       cliPath: 'E:/tools/audio/audiocpp_cli.exe', modelsRoot: '', model: '', backend: 'auto', language: 'fr',
       pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle', silenceStopSeconds: '0',
+    ttsModel: '', ttsVoice: '', ttsLanguage: 'auto',
     },
     editable: true,
     maxDurationSeconds: 120,
@@ -41,6 +44,10 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     catalog: { state: 'ready' },
     modelId: parakeet.id,
     autoModel: true,
+    ttsModelId: '',
+    ttsAutoModel: true,
+    ttsModels: [],
+    ttsDownloads: [],
     models: [parakeet, qwen],
     languages: parakeet.languages,
     backends: [
@@ -85,6 +92,8 @@ describe('buildDiagnosticReport', () => {
       'Persistent audio.cpp server: off (audiocpp_cli is launched for each dictation)',
       'Stop on silence: Off (stop manually)',
       'Speech-detection model: none',
+      'Reading voices: 0 installed; 0 downloadable',
+      'Reading voice in use: none',
       'Model manager: ready (Python script at E:/tools/audio/tools/model_manager_v2.py; Python: python, version 3.13.15)',
       'Setup problem: none (ready to dictate)',
     ])
@@ -209,6 +218,6 @@ describe('buildDiagnosticReport', () => {
     expect(report).not.toContain('5_000_000_000')
     expect(report).not.toContain('5000000000')
     expect(report).not.toContain('transcription text')
-    expect(report.split('\n')).toHaveLength(15)
+    expect(report.split('\n')).toHaveLength(17)
   })
 })

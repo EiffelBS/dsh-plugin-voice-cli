@@ -115,5 +115,40 @@ export interface VadDetectionRequest {
  * files and the child process are cleaned up before this settles.
  */
 export declare function detectSpeechWithCli(request: VadDetectionRequest): Promise<SpeechSegment[]>;
+export interface SynthesizeRequest {
+    cliPath: string;
+    modelPath: string;
+    family: string;
+    /** Catalog folder to pass as `--model-spec-override`, as in TranscribeRequest. */
+    modelSpecDir?: string;
+    backendArgs: string[];
+    /** Plain text to read aloud. Carried as one `--text` argv entry (no shell). */
+    text: string;
+    /** Built-in voice id to pass as `--voice-id`, or empty to omit it (model default). */
+    voiceId: string;
+    /** Language code to pass as `--language`, or empty to omit it (voice/model decides). */
+    language: string;
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    tempBase?: string;
+}
+/**
+ * Synthesis time budget for one read-aloud request: at least two minutes
+ * (the one-shot path pays a full model load even for a sentence — measured
+ * about 5.6 s cold on CPU for Kokoro Q8_0), then 25 ms per character of
+ * text (slow CPU synthesis runs well under real time), capped at ten
+ * minutes. Callers pass the actual text length.
+ */
+export declare function synthesisTimeoutMs(textLength: number): number;
+/**
+ * Run one read-aloud synthesis through audiocpp_cli (`--task tts`) with a
+ * temporary output WAV, and return the WAV bytes. The verified upstream
+ * shape (audio.cpp 0.9.x docs and spike): `--task tts --family <family>
+ * --model <path> [--backend …] --text <text> --out <wav>`, with optional
+ * `--voice-id`/`--language` only when the caller resolved a declared
+ * voice/language for the selected model. All files and the child process
+ * are cleaned up before this settles.
+ */
+export declare function synthesizeWithCli(request: SynthesizeRequest): Promise<Uint8Array>;
 /** Exposed for callers that only need to know whether a probe found a usable executable. */
 export declare function cliExists(path: string): boolean;

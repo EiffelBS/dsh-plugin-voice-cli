@@ -6,7 +6,7 @@
 export const PACKAGE_NAME = 'dsh-plugin-voice-cli'
 export const API_PREFIX = '/api/voice-cli'
 /** Plugin version reported in status and in the copyable diagnostic. Kept in step with package.json by test. */
-export const PLUGIN_VERSION = '0.2.0'
+export const PLUGIN_VERSION = '0.3.0'
 
 /** Recording lengths offered in settings, in seconds (2, 5, and 10 minutes). */
 export const RECORDING_DURATION_OPTIONS = [120, 300, 600] as const
@@ -25,6 +25,19 @@ export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 export const AUDIO_SAMPLE_RATE = 16000
 /** Longest configuration value accepted by the Host. */
 export const MAX_PATH_LENGTH = 2048
+/**
+ * Longest text one read-aloud request may carry, in characters (about ten
+ * minutes of speech). The text travels to the audio.cpp CLI as a single
+ * `--text` argument, so the cap also stays well under the operating
+ * system's command-line length limit on every platform.
+ */
+export const MAX_TTS_TEXT_CHARS = 12000
+/**
+ * Largest synthesized WAV accepted back from the audio.cpp CLI, in bytes.
+ * The longest admitted text at the highest common TTS sample rate stays
+ * far below this; the bound only refuses a runaway or corrupt output file.
+ */
+export const MAX_TTS_AUDIO_BYTES = 96 * 1024 * 1024
 
 export const SETTINGS_KEYS = [
   'cliPath',
@@ -39,6 +52,9 @@ export const SETTINGS_KEYS = [
   'idleUnloadMs',
   'dictationMode',
   'silenceStopSeconds',
+  'ttsModel',
+  'ttsVoice',
+  'ttsLanguage',
 ] as const
 
 export type SettingsKey = (typeof SETTINGS_KEYS)[number]
@@ -86,6 +102,24 @@ export interface VoiceCliSettings {
    * release still stops the recording.
    */
   silenceStopSeconds: string
+  /**
+   * Installed reading-voice (TTS) package id, kept apart from the speech
+   * recognition model above. Empty automatically picks a recommended
+   * installed reading voice (see chooseAutomaticTtsModel in catalog.ts).
+   */
+  ttsModel: string
+  /**
+   * Built-in voice of the selected reading model (for example a Kokoro
+   * voice pack name), or empty to use the model's own default voice. Only
+   * voices the selected model's spec declares are ever passed to the CLI.
+   */
+  ttsVoice: string
+  /**
+   * Reading language code, or 'auto' (the default) to let the selected
+   * voice/model decide. An explicit code outside the selected model's
+   * declared languages is ignored rather than failing the synthesis.
+   */
+  ttsLanguage: string
 }
 
 /**
@@ -186,6 +220,7 @@ export type VoiceCliErrorCode =
   | 'backend-unavailable'
   | 'invalid-audio'
   | 'audio-too-long'
+  | 'text-too-long'
   | 'empty'
   | 'busy'
   | 'timeout'
@@ -229,6 +264,14 @@ export interface ModelView {
   /** True when the model accepts an explicit language request option. */
   acceptsLanguage: boolean
   status: string
+  /**
+   * Built-in voices the spec declares for a reading (TTS) model, in spec
+   * order. Empty for speech-recognition and speech-detection models, and
+   * for reading models whose voice is baked into the weights (Piper).
+   */
+  voices: string[]
+  /** The model's own default voice for reading models, or empty when none is declared. */
+  defaultVoice: string
 }
 
 export interface BackendView {
@@ -331,6 +374,19 @@ export interface VoiceCliStatus {
   /** True while the automatic model choice is active. */
   autoModel: boolean
   models: ModelView[]
+  /**
+   * Effective installed reading-voice (TTS) package id, resolved exactly
+   * like `modelId` but against the reading catalog: the explicitly chosen
+   * voice when installed, otherwise the automatic pick. Empty when no
+   * reading voice can be used yet.
+   */
+  ttsModelId: string
+  /** True while the automatic reading-voice choice is active. */
+  ttsAutoModel: boolean
+  /** Installed, text-only reading voices (see the TTS catalog rules). */
+  ttsModels: ModelView[]
+  /** Default downloadable reading voice per TTS family while none is installed. */
+  ttsDownloads: ModelView[]
   languages: string[]
   backends: BackendView[]
   activeBackend: BackendView | null
@@ -391,6 +447,11 @@ export type CliDetectOutcome =
 export type CliDetectResponse = ({ ok: true } & CliDetectOutcome) | ApiError
 
 export type ConfigSaveRequest = Partial<Record<SettingsKey, string>>
+
+/** One read-aloud request: the plain text to synthesize locally. */
+export interface SpeakRequest {
+  text: string
+}
 
 export type ConfigSaveResponse = { ok: true } | ApiError
 export type DownloadStartResponse = { ok: true } | ApiError

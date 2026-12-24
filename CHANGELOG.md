@@ -3,6 +3,29 @@
 What changed in each release, written for the people using the plugin.
 Installation and setup guidance lives in [`README.md`](README.md).
 
+## 0.3.0 - 2026-12-24
+
+### Added
+
+- **Read aloud, locally.** A speaker button beside the microphone now reads
+  the current draft with a local audio.cpp text-to-speech voice, and every
+  finalized assistant message gains a **Listen** action in its row that
+  reads that message the same way. Synthesis runs through the local
+  `audiocpp_cli --task tts` only: the text you listen to never leaves this
+  computer, there is no cloud speech service and nothing is billed per
+  character. Settings gain a **Reading voice** picker (kept apart from the
+  speech model), a built-in **Voice** choice when the model declares
+  several, a **Reading language**, an installed reading-voices list with
+  removal, and a **Get a reading voice** download section using the same
+  model manager as dictation. Only mono-task `tts` families that read from
+  the text alone with a single GGUF are offered (Kokoro, Supertonic,
+  Piper, KittenTTS in current catalogs; voice-cloning families are not).
+  Each reading starts the voice model again, so expect a few seconds
+  before sound begins, and one reading is capped at about 12,000
+  characters. Without a reading voice installed, **Listen** explains the
+  prerequisite and offers the settings. The copyable diagnostic now also
+  reports the reading voice in use.
+
 ## 0.2.0 - 2026-12-24
 
 ### Added

@@ -36,6 +36,9 @@ export interface Config {
   idleUnloadMs?: ConfigValue<string>
   dictationMode?: ConfigValue<string>
   silenceStopSeconds?: ConfigValue<string>
+  ttsModel?: ConfigValue<string>
+  ttsVoice?: ConfigValue<string>
+  ttsLanguage?: ConfigValue<string>
 }
 
 export const DEFAULT_SETTINGS: VoiceCliSettings = {
@@ -51,6 +54,9 @@ export const DEFAULT_SETTINGS: VoiceCliSettings = {
   idleUnloadMs: '600000',
   dictationMode: 'toggle',
   silenceStopSeconds: '0',
+  ttsModel: '',
+  ttsVoice: '',
+  ttsLanguage: 'auto',
 }
 
 /** Canonical string values accepted for the recording-length setting. */
@@ -90,6 +96,12 @@ export const Config = z.object({
     .description('Dictation shortcut mode: toggle (default, one press starts recording and the next press stops it) or push-to-talk (holding the shortcut records and releasing its main key stops and transcribes; a release that cannot be seen falls back to the stop button and the maximum recording length). Only the exact value "push-to-talk" enables hold-to-talk.'),
   silenceStopSeconds: z.string().default('0').volatile()
     .description('Automatic stop on silence, in seconds: 0 (off, default), 1, 2, 3, or 5. When set, a toggle-mode recording stops and transcribes by itself after that long without speech, and the Host trims leading/trailing silence with an installed audio.cpp speech-detection (VAD) model when one is available; any detection failure transcribes the recording untrimmed. Push-to-talk runs are unaffected. Values outside this set fall back to 0.'),
+  ttsModel: z.string().default('').volatile()
+    .description('Installed reading-voice (TTS) model package id, kept apart from the speech-recognition model. Empty automatically picks a recommended installed text-only reading voice.'),
+  ttsVoice: z.string().default('').volatile()
+    .description('Built-in voice id of the selected reading model (for example a Kokoro voice pack), or empty for the model default voice. Only a voice the selected model spec declares is ever passed to audio.cpp.'),
+  ttsLanguage: z.string().default('auto').volatile()
+    .description('Reading language code for read-aloud, or auto (default) to let the selected voice/model decide. A code the selected model does not declare is ignored.'),
 })
 
 function readField(value: unknown, fallback: string): string {
@@ -142,6 +154,9 @@ export function readSettings(config?: Config): VoiceCliSettings {
     silenceStopSeconds: String(normalizeSilenceStopSeconds(
       readField(config?.silenceStopSeconds, DEFAULT_SETTINGS.silenceStopSeconds),
     )),
+    ttsModel: readField(config?.ttsModel, DEFAULT_SETTINGS.ttsModel).trim(),
+    ttsVoice: readField(config?.ttsVoice, DEFAULT_SETTINGS.ttsVoice).trim(),
+    ttsLanguage: readField(config?.ttsLanguage, DEFAULT_SETTINGS.ttsLanguage).trim() || DEFAULT_SETTINGS.ttsLanguage,
   }
 }
 
@@ -159,6 +174,9 @@ export function parseSettingsPatch(input: unknown): { ok: true; patch: ConfigSav
     if (key === 'backend' && !/^(auto|[a-z0-9_-]{1,32})$/.test(value || 'auto')) return { ok: false }
     if (key === 'language' && !/^(auto|[A-Za-z0-9_-]{1,24})$/.test(value || 'auto')) return { ok: false }
     if (key === 'model' && value.length > 128) return { ok: false }
+    if (key === 'ttsModel' && !/^[a-z0-9_]{0,128}$/.test(value)) return { ok: false }
+    if (key === 'ttsVoice' && value.length > 128) return { ok: false }
+    if (key === 'ttsLanguage' && !/^(auto|[A-Za-z0-9_-]{1,24})$/.test(value || 'auto')) return { ok: false }
     if (key === 'maxDurationSeconds' && !RECORDING_DURATION_VALUES.has(value)) return { ok: false }
     if (key === 'persistentServer' && !PERSISTENT_SERVER_VALUES.has(value)) return { ok: false }
     if (key === 'idleUnloadMs' && !IDLE_UNLOAD_VALUES.has(value)) return { ok: false }

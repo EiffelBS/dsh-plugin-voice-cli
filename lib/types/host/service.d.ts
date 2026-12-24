@@ -1,6 +1,6 @@
 import type { VoiceCliSettings, VoiceCliStatus } from '../protocol.ts';
 import { type Catalog } from './catalog.ts';
-import { type CliProbe, type TranscribeRequest, type VadDetectionRequest } from './cli.ts';
+import { type CliProbe, type SynthesizeRequest, type TranscribeRequest, type VadDetectionRequest } from './cli.ts';
 import { type DetectedCli } from './detect-cli.ts';
 import { type DownloadStartResult, type ManagerProbeInfo, type ManagerResolution } from './download.ts';
 import { type AudioServerDeps } from './server.ts';
@@ -16,6 +16,8 @@ export interface VoiceCliServiceOptions {
     readCatalog?: (cliPath: string, modelsRoot: string) => Catalog;
     probeManager?: (requestedPython: string, resolution: ManagerResolution | undefined, specsDir: string | undefined) => Promise<ManagerInfo>;
     transcribe?: (request: TranscribeRequest) => Promise<string>;
+    /** Test seam for the one-shot read-aloud synthesis (`--task tts`). */
+    synthesize?: (request: SynthesizeRequest) => Promise<Uint8Array>;
     /** Test seam for the offline speech-detection pass used to trim silence. */
     detectSpeech?: (request: VadDetectionRequest) => Promise<SpeechSegment[]>;
     /** Test seams for the persistent audio.cpp server transport. */
@@ -36,6 +38,7 @@ export declare class VoiceCliService {
     private detectionCache;
     private detectionInFlight;
     private dictating;
+    private speaking;
     constructor(options: VoiceCliServiceOptions);
     private probeFor;
     /**
@@ -48,6 +51,8 @@ export declare class VoiceCliService {
     private managerFor;
     private backendsFromProbe;
     private resolveSelectedModel;
+    /** Reading-voice counterpart of resolveSelectedModel, against the TTS catalog. */
+    private resolveSelectedTtsModel;
     private freeSpaceFor;
     /** Build the complete status document for the settings page and mic preflight. */
     status(force?: boolean): Promise<VoiceCliStatus>;
@@ -61,6 +66,18 @@ export declare class VoiceCliService {
     refresh(): void;
     /** Validate and transcribe one WAV recording. Only one dictation runs at a time. */
     transcribe(audio: Uint8Array, signal?: AbortSignal): Promise<string>;
+    /**
+     * Synthesize one text locally with the selected reading voice and return
+     * WAV bytes for the browser to play. One-shot CLI only: the persistent
+     * audiocpp_server session is pinned to the ASR model/task for dictation,
+     * so read-aloud pays a model load per request (a few seconds) instead of
+     * competing with dictation for the warm server. Only one synthesis runs
+     * at a time; a caller cancellation cancels the CLI child and is never
+     * reported as a failure. No network is touched: the text goes to the
+     * local CLI as a single argv entry and the audio comes back from its
+     * temporary output file.
+     */
+    speak(text: string, signal?: AbortSignal): Promise<Uint8Array>;
     /** Start installing one downloadable package from the current catalog. */
     startDownload(packageId: string): Promise<DownloadStartResult>;
     cancelDownload(): boolean;

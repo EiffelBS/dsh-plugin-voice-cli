@@ -4,8 +4,11 @@ import { isAbsolute } from 'node:path'
 import {
   API_PREFIX,
   MAX_PATH_LENGTH,
+  MAX_TTS_AUDIO_BYTES,
+  MAX_TTS_TEXT_CHARS,
   MAX_UPLOAD_BYTES,
   type ConfigSaveRequest,
+  type SpeakRequest,
   type VoiceCliErrorCode,
 } from '../protocol.ts'
 import { parseSettingsPatch } from './config.ts'
@@ -32,6 +35,7 @@ function errorStatus(code: VoiceCliErrorCode): number {
     case 'invalid-request':
     case 'invalid-audio':
     case 'audio-too-long':
+    case 'text-too-long':
       return 400
     case 'forbidden':
       return 403
@@ -213,6 +217,53 @@ export function makeVoiceCliRoutes(service: VoiceCliService, saveSettings: SaveS
           writeApiError(res, errorStatus(error.code), error.code)
         } else {
           console.warn('[dsh-plugin-voice-cli] transcribe failed:', error)
+          writeApiError(res, 500, 'internal')
+        }
+      } finally {
+        res.off('close', onClose)
+      }
+    }),
+
+    route('/speak', async (req, res) => {
+      if (!guard(req, res)) return
+      if (req.method !== 'POST') return methodNotAllowed(res, 'POST')
+      let input: unknown
+      try {
+        // The text itself is capped again in the service; this bound only
+        // keeps the JSON body finite (the longest admitted text in its
+        // widest UTF-8 form, plus JSON string escaping headroom).
+        input = await readJsonBody(req, MAX_TTS_TEXT_CHARS * 6 + 1024)
+      } catch (error) {
+        if (error instanceof BodyTooLargeError) return writeApiError(res, 413, 'request-too-large')
+        return writeApiError(res, 400, 'invalid-request')
+      }
+      if (typeof input !== 'object' || input === null || Array.isArray(input)) return writeApiError(res, 400, 'invalid-request')
+      const text = (input as Partial<SpeakRequest>).text
+      if (typeof text !== 'string') return writeApiError(res, 400, 'invalid-request')
+      const controller = new AbortController()
+      const onClose = (): void => {
+        if (!res.writableEnded) controller.abort()
+      }
+      res.on('close', onClose)
+      try {
+        const audio = await service.speak(text, controller.signal)
+        if (res.writableEnded || res.destroyed) return
+        if (audio.byteLength > MAX_TTS_AUDIO_BYTES) {
+          return writeApiError(res, 500, 'internal')
+        }
+        res.writeHead(200, {
+          'content-type': 'audio/wav',
+          'content-length': String(audio.byteLength),
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+          'referrer-policy': 'no-referrer',
+        })
+        res.end(Buffer.from(audio.buffer, audio.byteOffset, audio.byteLength))
+      } catch (error) {
+        if (error instanceof VoiceCliError) {
+          writeApiError(res, errorStatus(error.code), error.code)
+        } else {
+          console.warn('[dsh-plugin-voice-cli] speak failed:', error)
           writeApiError(res, 500, 'internal')
         }
       } finally {

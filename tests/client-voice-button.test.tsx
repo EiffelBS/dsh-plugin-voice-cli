@@ -7,12 +7,24 @@ import { en } from '../src/client/locales.ts'
 const apiMocks = vi.hoisted(() => ({
   fetchStatus: vi.fn(),
   transcribeWav: vi.fn(),
+  speakText: vi.fn(),
 }))
 
 vi.mock('../src/client/api.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/client/api.ts')>()
-  return { ...actual, fetchStatus: apiMocks.fetchStatus, transcribeWav: apiMocks.transcribeWav }
+  return { ...actual, fetchStatus: apiMocks.fetchStatus, transcribeWav: apiMocks.transcribeWav, speakText: apiMocks.speakText }
 })
+
+const playerMocks = vi.hoisted(() => ({
+  playAudioBlob: vi.fn(),
+  stopCurrentPlayback: vi.fn(),
+  stops: [] as Array<ReturnType<typeof vi.fn>>,
+}))
+
+vi.mock('../src/client/player.ts', () => ({
+  playAudioBlob: playerMocks.playAudioBlob,
+  stopCurrentPlayback: playerMocks.stopCurrentPlayback,
+}))
 
 const recorderMocks = vi.hoisted(() => ({
   instances: [] as Array<{
@@ -65,7 +77,7 @@ const t: Translate = (key, params) => {
 function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
   return {
     pluginVersion: '0.1.1',
-    settings: { cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: 'C:/models', model: '', backend: 'auto', language: 'fr', pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle', silenceStopSeconds: '0' },
+    settings: { cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: 'C:/models', model: '', backend: 'auto', language: 'fr', pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle', silenceStopSeconds: '0', ttsModel: '', ttsVoice: '', ttsLanguage: 'auto' },
     editable: true,
     maxDurationSeconds: 120,
     silenceStopSeconds: 0,
@@ -76,6 +88,10 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     catalog: { state: 'ready' },
     modelId: 'model_q8',
     autoModel: true,
+    ttsModelId: '',
+    ttsAutoModel: true,
+    ttsModels: [],
+    ttsDownloads: [],
     models: [],
     languages: ['fr', 'en'],
     backends: [{ id: 'cuda', label: 'CUDA', deviceName: 'CUDA0' }],
@@ -720,6 +736,65 @@ describe('VoiceButton', () => {
     act(() => { control.pressDictation?.('Space') })
     await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
     expect(recorderMocks.instances[0]?.options?.silenceStopSeconds).toBe(0)
+  })
+})
+
+describe('VoiceButton read-aloud', () => {
+  beforeEach(() => {
+    playerMocks.playAudioBlob.mockReset().mockImplementation(() => {
+      const stop = vi.fn()
+      playerMocks.stops.push(stop)
+      return stop
+    })
+    playerMocks.stopCurrentPlayback.mockReset()
+    apiMocks.speakText.mockReset().mockResolvedValue(new Blob([new Uint8Array(44)], { type: 'audio/wav' }))
+  })
+
+  it('offers a listen button beside the microphone', () => {
+    renderButton()
+    expect(screen.getByRole('button', { name: en.listen })).toBeTruthy()
+    expect(screen.getByRole('button', { name: en.dictate })).toBeTruthy()
+  })
+
+  it('explains instead of listening when the draft is empty', async () => {
+    renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.listen }))
+    expect(await screen.findByText(en.listenEmpty)).toBeTruthy()
+    expect(apiMocks.speakText).not.toHaveBeenCalled()
+  })
+
+  it('guides to settings when no reading voice is installed', async () => {
+    const button = renderButton()
+    button.seedDraft('Bonjour le monde')
+    fireEvent.click(screen.getByRole('button', { name: en.listen }))
+    expect(await screen.findByText(en.listenNoModel)).toBeTruthy()
+    expect(apiMocks.speakText).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: en.openSettings }))
+    // The settings action is exercised through the feedback surface.
+    expect(screen.getByText(en.listenNoModel)).toBeTruthy()
+  })
+
+  it('reads the draft aloud locally and stops cleanly', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({ ttsModelId: 'kokoro_82m_q8_0', ttsAutoModel: true }))
+    const button = renderButton()
+    button.seedDraft('Bonjour le monde')
+    fireEvent.click(screen.getByRole('button', { name: en.listen }))
+    await waitFor(() => expect(apiMocks.speakText).toHaveBeenCalledWith('Bonjour le monde', expect.any(AbortSignal)))
+    await waitFor(() => expect(screen.getByText(en.playing)).toBeTruthy())
+    expect(playerMocks.playAudioBlob).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: en.stopListening }))
+    expect(playerMocks.stops[0]).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByRole('button', { name: en.listen })).toBeTruthy())
+  })
+
+  it('maps a synthesis failure to a plain explanation', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({ ttsModelId: 'kokoro_82m_q8_0', ttsAutoModel: true }))
+    apiMocks.speakText.mockRejectedValue(new ApiFailure('cli-failed', 503))
+    const button = renderButton()
+    button.seedDraft('Bonjour le monde')
+    fireEvent.click(screen.getByRole('button', { name: en.listen }))
+    expect(await screen.findByText(en.listenFailed)).toBeTruthy()
+    expect(playerMocks.playAudioBlob).not.toHaveBeenCalled()
   })
 })
 

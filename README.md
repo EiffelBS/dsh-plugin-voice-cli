@@ -2,7 +2,7 @@
 
 Local speech-to-text dictation for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH), powered by [audio.cpp](https://github.com/0xShug0/audio.cpp).
 
-The plugin adds a microphone button to the chat composer. Record a sentence, stop, and the transcript is inserted into the draft for review. You can also start or stop dictation from a keyboard shortcut, and undo the last transcript with a toolbar icon or another shortcut. Nothing is sent to a model until you press Send, and the audio never leaves your computer.
+The plugin adds a microphone button to the chat composer. Record a sentence, stop, and the transcript is inserted into the draft for review. You can also start or stop dictation from a keyboard shortcut, and undo the last transcript with a toolbar icon or another shortcut. Nothing is sent to a model until you press Send, and the audio never leaves your computer. In the other direction, a speaker button beside the microphone — and a **Listen** action on every assistant message — reads the draft or the message aloud with a local audio.cpp text-to-speech voice, again without anything leaving your computer.
 
 ![Voice CLI adds a microphone button to the composer and a settings card to the Plugins page](docs/preview.svg)
 
@@ -42,6 +42,7 @@ brew install audio-cpp
 - **Keyboard shortcuts, editable in DSH.** Start or stop dictation from the keyboard and undo the last transcript with another shortcut. Both commands appear in DSH's keyboard shortcuts dialog and can be rebound or cleared there. The plugin settings include an **Open keyboard shortcuts** link that opens this dialog directly.
 - **One-step undo for the last transcript.** After insertion, an undo icon appears beside the microphone. It undoes that dictation in the draft's own history and puts the caret back in the editor. The offer disappears as soon as you make a newer draft edit, so later text is never undone by mistake.
 - **Local recognition through audio.cpp.** Uses the `audiocpp_cli` executable you already have and the speech-recognition models installed in your models folder. No cloud transcription provider is involved.
+- **Read aloud, locally.** The speaker button beside the microphone reads the current draft with an installed audio.cpp text-to-speech voice, and every finalized assistant message gains a **Listen** action in its action row that reads that message. Synthesis runs through the same local `audiocpp_cli` (`--task tts`): the text never leaves this machine, there is no cloud text-to-speech service and nothing is billed per character. Reading voices are selected apart from the speech model (**Reading voice** in settings, with an optional built-in **Voice** and **Reading language**), downloaded from the same catalog and manager, and removed the same way. Each reading starts the voice model again, so expect a few seconds before the sound begins. Without a reading voice installed, Listen explains the prerequisite and offers the settings, exactly like dictation without a speech model.
 - **Optional persistent server mode.** Under **Advanced**, **Persistent server** keeps `audiocpp_server` warm with the selected model between dictations instead of launching `audiocpp_cli` each time (measured about 240 ms vs about 1450 ms per dictation on a 7.4-second clip, audio.cpp 0.9.7, identical text). It is off by default, and any server failure falls back to the one-shot CLI with a 60-second cooldown before retrying. While it is on, **Unload the speech model when idle** can instead free the model's memory after 1, 5, or 30 minutes without dictation (never by default); the next dictation then reloads the model and takes a little longer to start.
 - **Model discovery and selection.** Lists installed GGUF speech-recognition models from audio.cpp's own `model_specs`, grouped by family — single-file packages and multi-file packages whose spec declares how their files combine — with an automatic choice that prefers small fast multilingual models.
 - **Optional in-app model downloads.** When audio.cpp's native model manager is present beside the program, the settings page can start a model download and show its progress — no Python needed. Installations without the native manager keep working through Python 3 and `tools/model_manager_v2.py`. Downloads use audio.cpp's catalog and package manager, not a copy maintained here.
@@ -58,6 +59,7 @@ brew install audio-cpp
 - An installed audio.cpp release with `audiocpp_cli` (tested with audio.cpp `0.9.7`; see [Install audio.cpp first](#install-audiocpp-first)), its `model_specs` folder, and its `tools` folder for downloads.
 - Typecheck, tests, and build run on Windows, macOS, and Linux in CI for every release; the manual on-machine smoke checklist for macOS and Linux (native dialogs, dictation, downloads) is documented in [docs/platform-validation.md](docs/platform-validation.md) and is still to be ticked on real machines.
 - At least one installed audio.cpp speech-recognition model in GGUF format. Safetensors packages, non-speech-recognition families, and multi-GGUF packages whose spec does not declare how the runtime combines their files are not listed as compatible.
+- For read-aloud only: an installed text-to-speech (TTS) model in GGUF format from a mono-task `tts` family that reads from the text alone (such as Kokoro, Supertonic, Piper, or KittenTTS). Voice-cloning families are not offered as reading voices. Dictation works without one.
 - For in-app downloads only: an audio.cpp release that ships the native `audiocpp_model_manager` program needs nothing else. Releases without it (including the v0.9.9 Windows and Linux archives) need Python 3 and `tools/model_manager_v2.py`, both included in audio.cpp's full releases.
 
 The plugin is meant for a DSH Host running on the same computer as the browser. Its Host routes accept loopback requests only. Browsers also require a secure context for microphone access: `http://localhost`, `http://127.0.0.1`, DSH Desktop, or HTTPS.
@@ -73,7 +75,7 @@ dsh plugin --profile web add dsh-plugin-voice-cli
 Pinned to a version:
 
 ```sh
-dsh plugin --profile web add dsh-plugin-voice-cli@0.2.0
+dsh plugin --profile web add dsh-plugin-voice-cli@0.3.0
 ```
 
 From a local checkout (build first if you changed sources):
@@ -87,7 +89,7 @@ dsh plugin --profile web add link:/absolute/path/to/dsh-plugin-voice-cli
 From GitHub, pinned to a release tag:
 
 ```sh
-dsh plugin --profile web add github:EiffelBS/dsh-plugin-voice-cli#v0.2.0
+dsh plugin --profile web add github:EiffelBS/dsh-plugin-voice-cli#v0.3.0
 ```
 
 Use the profile you actually run (`--profile web` for a standalone web server; choose your Desktop profile when installing into DSH Desktop). Restart the DSH instance after adding the bundle, then confirm **Voice CLI** appears under **Plugins**.
@@ -108,6 +110,7 @@ dsh plugin --profile web remove dsh-plugin-voice-cli
 6. Keep **Compute backend** on **Automatic** to use the fastest device the CLI reports (for example CUDA), or pick a specific backend.
 7. Choose a **Language** if the selected model accepts a language hint; otherwise the model detects it automatically.
 8. Click **Save settings**. The status line changes to **Ready to dictate from the chat composer**, and the CLI version is shown beside the path field.
+9. Optional, for read-aloud: keep **Reading voice** on **Automatic** or pick an installed reading voice, choose a built-in **Voice** when the model declares several, and a **Reading language** if you want an explicit one. Download a reading voice from **Get a reading voice** at the bottom of the page when none is installed. Dictation works without one.
 
 If you prefer editing the profile configuration directly, the same settings are stored in the plugin's entry under the `voice-cli` row. Changes made through the page are saved in the active profile with DSH's configuration editor.
 
@@ -119,6 +122,12 @@ If you prefer editing the profile configuration directly, the same settings are 
 4. While the local model runs, the toolbar shows **Transcribing…**. The transcript is inserted into the draft and focus returns to the editor when recognition finishes.
 5. To revert that dictation, click the undo icon beside the microphone (or press the undo shortcut below). The icon is available only while the dictation is still the latest draft edit.
 6. Review and edit the text, then send the message normally.
+
+To listen instead of reading:
+
+1. Click the speaker button beside the microphone. The current draft is synthesized locally with the selected reading voice and read aloud; click the stop button (or press **Escape**) to stop. Starting a dictation or changing session also stops the reading.
+2. On any finalized assistant message, the **Listen** action in its row (beside Copy and Branch) reads that message the same way; click it again to stop.
+3. The composer shows **Preparing the reading voice…** while the local model loads — expect a few seconds — then **Reading aloud…**. An empty draft, a missing program setup, or a missing reading voice explains what to do in place, with an **Open settings** action where that is the fix. One reading carries at most about 12,000 characters (roughly ten minutes of speech); longer texts ask you to shorten them first.
 
 Toolbar behavior:
 
@@ -148,6 +157,7 @@ To change them, open **Plugins → Voice CLI** and select **Open keyboard shortc
 ## Privacy and security
 
 - Audio is recorded in the browser and uploaded by same-origin `fetch` to the local DSH Host. It is written to a private temporary file only for the duration of the CLI call and removed afterwards. With **Stop recording on silence** on and a speech-detection model installed, the same file first goes through a short local detection pass (`audiocpp_cli --task vad`) that only locates speech; the detection temp files are removed the same way, and nothing leaves the machine.
+- Read-aloud sends the draft or message text by same-origin `fetch` to the same local Host, which passes it to the local `audiocpp_cli --task tts` as a single argument (no shell) and returns the generated WAV; the browser plays it from a local object URL. The text is never sent to a cloud speech service, and the only network use remains the explicit model downloads you start in settings. Texts are capped at 12,000 characters per reading.
 - The Host launches `audiocpp_cli` directly with argument arrays — there is no shell. The CLI path must point to an existing file before the plugin will run it.
 - When **Persistent server** is on, the Host instead launches `audiocpp_server` beside the program (verified by its `--version` probe first), bound to `127.0.0.1` on a freshly picked free port, and sends each recording there as a local multipart request. Readiness is triple-checked (child alive, `/health`, and `/v1/models` reporting the exact model started) because a second server on an occupied port can linger without serving. The server is started with at most one resident model and the configured idle-unload delay (`--idle-unload-ms`, `0` = never by default): after that long without dictation it drops the model from memory, and the next dictation reloads it lazily in the same server process. Saving any setting, starting a download, removing a model, or unloading the plugin stops the warm server; any failure falls back to the one-shot CLI.
 - Automatic detection only runs `--version`, without a shell, on executable files that already exist in the searched folders, and only a candidate that reports an audio.cpp version is ever offered. Nothing is saved until you click **Save settings**.
@@ -177,6 +187,9 @@ To change them, open **Plugins → Voice CLI** and select **Open keyboard shortc
 | `idleUnloadMs` | `600000` | Idle-unload delay in milliseconds for the persistent server: `0` (never unload), `60000` (1 minute), `300000` (5 minutes), `600000` (10 minutes, the default), or `1800000` (30 minutes). Passed to `audiocpp_server` as `--idle-unload-ms` (with `--max-loaded-models 1`); after that long without dictation the server drops the resident model and the next dictation reloads it. Only applies while `persistentServer` is `on`; values outside the set fall back to `600000`. |
 | `dictationMode` | `toggle` | `push-to-talk` makes the dictation shortcut hold-to-talk: holding it records and releasing its main key stops and transcribes (a missed release falls back to the stop button and the maximum recording length). `toggle` (the default) keeps press-to-start, press-to-stop; values outside the set fall back to `toggle`. |
 | `silenceStopSeconds` | `0` | Automatic stop on silence in seconds: `0` (off, the default), `1`, `2`, `3`, or `5`. When set, a toggle-mode recording (microphone button or toggle shortcut) stops and transcribes after that long without speech; push-to-talk runs are unaffected. With an audio.cpp speech-detection model installed (PulseVAD, FireRed VAD, or GigaAM VAD from the catalog), leading/trailing silence is also trimmed before transcription; any detection failure transcribes the recording untrimmed. Values outside the set fall back to `0`. |
+| `ttsModel` | empty | Installed reading-voice (TTS) package ID, kept apart from the speech-recognition `model`. Empty selects a recommended installed reading voice automatically (Kokoro first, then Supertonic, Piper, KittenTTS). |
+| `ttsVoice` | empty | Built-in voice of the selected reading model (for example a Kokoro voice pack), passed as `--voice-id` only when the selected model's spec declares it. Empty uses the model's own default voice. |
+| `ttsLanguage` | `auto` | Reading language code, or `auto` (the default) to let the selected voice/model decide. A code the selected model does not declare is ignored. |
 
 Settings are volatile: saving them applies immediately without restarting the Host plugin.
 
@@ -191,6 +204,8 @@ On a Homebrew install there is no `model_specs` beside the command in `<prefix>/
 A package counts as installed only when every file it declares is present at its expected path inside the models folder, so the list always reflects the folder on disk — a package missing one companion file is offered for download again instead of failing when dictation starts. Examples: `Qwen3-ASR-0.6B-GGUF/qwen3-asr-0.6b-q8_0.gguf`, and the multi-file `VibeVoice-ASR-BitNet/` folder with its two GGUFs and tokenizer files.
 
 Speech-detection (VAD) families from the same catalog — PulseVAD, FireRed VAD, and GigaAM VAD in current releases — follow the same package rules but are tracked apart from speech-recognition models: they are never offered in the **Speech model** picker. When **Stop recording on silence** is on, the lightest installed one (PulseVAD's 2.1K student first) trims silence around your words before transcription, and the **Advanced** settings offer its download when none is installed yet. The measurement behind this design — real `audiocpp_cli --task vad` runs, output shape, and latency — is recorded in [docs/vad-spike.md](docs/vad-spike.md).
+
+Reading voices follow the same package rules with one extra discipline: only mono-task `tts` families whose packages are single GGUF files and whose spec never requires a reference voice are offered, because a reading voice must work from the text alone. In current catalogs that admits Kokoro (with its built-in voice packs), Supertonic (preset voices M1–M5/F1–F5), Piper (the voice is baked into each model's weights), and KittenTTS; voice-cloning families such as F5-TTS or Chatterbox, and multi-GGUF reading packages, stay unlisted. Built-in voices are read from each spec's declared `voice_id` choices and offered under **Voice**; the model's own default applies when none is chosen. Reading voices are listed under **Installed reading voices**, downloadable under **Get a reading voice**, and removable like speech models — kept apart from the speech-recognition lists in both directions.
 
 In-app downloads call audio.cpp's own manager:
 
@@ -220,6 +235,7 @@ If in-app downloads are unavailable, the settings page explains which prerequisi
 - Undo of the last transcript is a single draft-history step. It is offered only until a newer draft edit or Session change; otherwise use DSH's normal editor undo.
 - Multi-GGUF packages are listed only for mono-task ASR families whose spec declares how the runtime combines the files. One current example needs an extra step after download: VibeVoice-ASR-BitNet's upstream GGUFs carry tensor type ids from the VibeASR.cpp fork, so audio.cpp asks for one in-place pass of its `tools/community_models/convert_vibeasr_gguf.py --in-place` (on each GGUF) before the CLI can load them. The download itself installs all four files; until that conversion runs, dictation with this model fails with the CLI's conversion hint.
 - Recording stops at the configured maximum length (two minutes by default, up to ten). Very long recordings take proportionally longer to transcribe, and some speech models work less accurately on them or fail; when that happens the error message names the limit instead of a generic failure.
+- Read-aloud is one-shot synthesis: each request launches `audiocpp_cli --task tts`, so the first seconds are model loading (measured about 5.6 s cold on CPU for Kokoro Q8_0, including a short sentence). The persistent server mode stays dictation-only — it is pinned to the speech model, so readings do not compete with it for the warm server. One reading is capped at about 12,000 characters; the **Listen** action on an assistant message reads the rendered message text around its action row.
 - DSH updates can change client slot or service contracts. If the plugin does not load after a DSH upgrade, check the Plugins page for errors before enabling version exemptions.
 
 ## Troubleshooting
@@ -236,6 +252,8 @@ If in-app downloads are unavailable, the settings page explains which prerequisi
 | Microphone access failed | Allow microphone permission for DSH in the browser or operating system. Use `localhost`, `127.0.0.1`, or HTTPS. |
 | Transcription fails or times out | Try another backend (**Automatic** or **CPU**), check free memory, or inspect the DSH Host log. Very large models take longer to load, and transcription time grows with the recording length. |
 | Download button is disabled | Check the prerequisite message under **Get a speech model**; the native model manager, or Python plus `model_manager_v2.py`, is needed. |
+| Listen says a reading voice is needed | Download one under **Get a reading voice** in the plugin settings (or install a text-only TTS GGUF in the models folder), save settings, then listen again. |
+| Reading fails or sounds wrong-language | Check **Reading voice**, **Voice**, and **Reading language** in settings: for some models the explicit language must match the selected voice, and switching the language back to Automatic lets the voice decide. |
 | Plugins page reports that Voice CLI could not sync | Reload the DSH page once to clear browser-side plugin state; the Host enablement is unchanged. If it repeats, check the DSH Host log and confirm the DSH version matches the plugin's supported engine range. |
 
 ## Development
