@@ -36,7 +36,7 @@ export declare const MAX_TTS_TEXT_CHARS = 12000;
  * far below this; the bound only refuses a runaway or corrupt output file.
  */
 export declare const MAX_TTS_AUDIO_BYTES: number;
-export declare const SETTINGS_KEYS: readonly ["cliPath", "modelsRoot", "model", "backend", "language", "pythonPath", "modelManagerPath", "maxDurationSeconds", "persistentServer", "idleUnloadMs", "dictationMode", "silenceStopSeconds", "ttsModel", "ttsVoice", "ttsLanguage", "autoReadAfterInsert", "autoReadAssistantReplies", "readAloudScope"];
+export declare const SETTINGS_KEYS: readonly ["cliPath", "modelsRoot", "model", "backend", "language", "pythonPath", "modelManagerPath", "maxDurationSeconds", "persistentServer", "idleUnloadMs", "dictationMode", "silenceStopSeconds", "ttsModel", "ttsVoice", "ttsLanguage", "autoReadAfterInsert", "autoReadAssistantReplies"];
 export type SettingsKey = (typeof SETTINGS_KEYS)[number];
 /** Persisted plugin configuration with every field resolved to a string. */
 export interface VoiceCliSettings {
@@ -119,14 +119,6 @@ export interface VoiceCliSettings {
      * closes while the conversation is open.
      */
     autoReadAssistantReplies: string;
-    /**
-     * Which texts read-aloud may read, stored as 'both' (the default), 'draft',
-     * or 'assistant'. 'draft' keeps the composer Listen button and the
-     * automatic read-after-insert; 'assistant' keeps only the per-message
-     * Listen actions on finalized assistant replies; 'both' keeps every
-     * surface. Anything else falls back to 'both'.
-     */
-    readAloudScope: string;
 }
 /**
  * Resolve a stored setting (number or numeric string) to one of the offered
@@ -197,15 +189,6 @@ export type AutoReadAssistantRepliesMode = (typeof AUTO_READ_ASSISTANT_REPLIES_O
  * unknown stored string can never start speaking a reply by surprise.
  */
 export declare function normalizeAutoReadAssistantReplies(value: unknown): AutoReadAssistantRepliesMode;
-/** Texts read-aloud may read: the composer draft, assistant replies, or both (the default). */
-export declare const READ_ALOUD_SCOPE_OPTIONS: readonly ["both", "draft", "assistant"];
-export type ReadAloudScope = (typeof READ_ALOUD_SCOPE_OPTIONS)[number];
-/**
- * Resolve a stored read-aloud scope setting to one of the offered scopes.
- * Anything else — including a missing value — falls back to 'both', so a
- * hand-edited config cannot hide every Listen surface by surprise.
- */
-export declare function normalizeReadAloudScope(value: unknown): ReadAloudScope;
 export type VoiceCliErrorCode = 'not-configured' | 'cli-missing' | 'cli-failed' | 'catalog-missing' | 'model-missing' | 'backend-unavailable' | 'invalid-audio' | 'audio-too-long' | 'text-too-long' | 'empty' | 'busy' | 'timeout' | 'cancelled' | 'download-unavailable' | 'download-busy' | 'insufficient-disk-space' | 'model-active' | 'unknown-package' | 'invalid-request' | 'request-too-large' | 'forbidden' | 'method-not-allowed' | 'config-unavailable' | 'config-save-failed' | 'internal';
 export interface ApiError {
     ok: false;

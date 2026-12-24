@@ -1,7 +1,7 @@
 /** Composer microphone activity: dictation, draft insertion, and undo of the last transcript. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
-import { DEFAULT_RECORDING_SECONDS, MAX_TTS_TEXT_CHARS, normalizeAutoReadAfterInsert, normalizeDictationMode, normalizeReadAloudScope, normalizeSilenceStopSeconds, type ConfigSaveRequest, type DictationMode, type ReadAloudScope, type VoiceCliStatus } from '../protocol.ts'
+import { DEFAULT_RECORDING_SECONDS, MAX_TTS_TEXT_CHARS, normalizeAutoReadAfterInsert, normalizeDictationMode, normalizeSilenceStopSeconds, type ConfigSaveRequest, type DictationMode, type VoiceCliStatus } from '../protocol.ts'
 import { failureCode, fetchStatus, saveSettings, speakText, transcribeWav } from './api.ts'
 import { AssistantFinalizationObserver } from './AssistantFinalizationObserver.tsx'
 import {
@@ -217,10 +217,6 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   const [quickSaving, setQuickSaving] = useState(false)
   const [quickSaveErrorKey, setQuickSaveErrorKey] = useState<string | null>(null)
   const [quickSettingsFailed, setQuickSettingsFailed] = useState(false)
-  // Which texts read-aloud may read (composer draft surfaces), refreshed
-  // by every status fetch like the dictation mode. Defaults to 'both' so
-  // the composer Listen button is present until the first fetch resolves.
-  const [readAloudScope, setReadAloudScope] = useState<ReadAloudScope>('both')
   const [, setDraftTick] = useState(0)
   const generation = useRef(0)
   const rootRef = useRef<HTMLSpanElement>(null)
@@ -530,7 +526,6 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
       const status = await fetchStatus(false, abort.signal)
       if (run !== listenGenerationRef.current) return
       if (normalizeAutoReadAfterInsert(status.settings?.autoReadAfterInsert) !== 'on'
-        || normalizeReadAloudScope(status.settings?.readAloudScope) === 'assistant'
         || status.cli.state !== 'ready' || status.ttsModelId === '') {
         listenAbortRef.current = undefined
         return
@@ -968,7 +963,6 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     const mode = normalizeDictationMode(status.settings?.dictationMode)
     dictationModeRef.current = mode
     autoReadAfterInsertRef.current = normalizeAutoReadAfterInsert(status.settings?.autoReadAfterInsert) === 'on'
-    setReadAloudScope(normalizeReadAloudScope(status.settings?.readAloudScope))
     if (mode === 'push-to-talk' && shortcutStartedRef.current) pushToTalkRef.current = true
     else if (mode === 'toggle') pushToTalkRef.current = false
     maxDurationRef.current = status.maxDurationSeconds > 0 ? status.maxDurationSeconds : DEFAULT_RECORDING_SECONDS
@@ -1235,7 +1229,6 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     void fetchStatus(false, controller.signal).then(status => {
       dictationModeRef.current = normalizeDictationMode(status.settings?.dictationMode)
       autoReadAfterInsertRef.current = normalizeAutoReadAfterInsert(status.settings?.autoReadAfterInsert) === 'on'
-      setReadAloudScope(normalizeReadAloudScope(status.settings?.readAloudScope))
     }).catch(() => undefined)
     return () => { controller.abort() }
   }, [])
@@ -1290,7 +1283,6 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
       const next = await fetchStatus(true)
       if (run !== quickGenerationRef.current) return
       setQuickStatus(next)
-      setReadAloudScope(normalizeReadAloudScope(next.settings?.readAloudScope))
     } catch {
       if (run !== quickGenerationRef.current) return
       setQuickLoadFailed(true)
@@ -1325,7 +1317,6 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
         const next = await fetchStatus(true)
         if (run !== quickGenerationRef.current) return
         setQuickStatus(next)
-        setReadAloudScope(normalizeReadAloudScope(next.settings?.readAloudScope))
         setQuickLoadFailed(false)
         setAnnouncement('settings.saved')
       } catch {
@@ -1518,7 +1509,6 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
         >
           <MicrophoneIcon size={18} />
         </button>
-        {readAloudScope !== 'assistant' && (
           <button
             type="button"
             className="vc-trigger"
@@ -1529,8 +1519,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
             onClick={() => { void listenToDraft() }}
           >
             <SpeakerIcon size={18} />
-          </button>
-        )}
+        </button>
         {canUndo && (
           <button
             type="button"

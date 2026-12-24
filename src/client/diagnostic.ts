@@ -10,7 +10,7 @@
  * its prerequisites, in the user's language, so the person sharing
  * the report can read the preview and check the paths before pasting it.
  */
-import { PLUGIN_VERSION, normalizeAutoReadAssistantReplies, normalizeAutoReadAfterInsert, normalizeReadAloudScope, normalizeSilenceStopSeconds, type BackendView, type ReadAloudScope, type VoiceCliStatus } from '../protocol.ts'
+import { PLUGIN_VERSION, normalizeAutoReadAssistantReplies, normalizeAutoReadAfterInsert, normalizeSilenceStopSeconds, type BackendView, type VoiceCliStatus } from '../protocol.ts'
 import type { Translate } from './VoiceButton.tsx'
 
 function backendLabel(backend: BackendView): string {
@@ -155,14 +155,6 @@ export function buildDiagnosticReport(status: VoiceCliStatus, t: Translate): str
     value: t(normalizeAutoReadAssistantReplies(status.settings.autoReadAssistantReplies) === 'on'
       ? 'settings.persistentServerOn'
       : 'settings.persistentServerOff'),
-  }))
-  const scopeLabels: Record<ReadAloudScope, string> = {
-    both: 'settings.readingScopeBoth',
-    draft: 'settings.readingScopeDraft',
-    assistant: 'settings.readingScopeAssistant',
-  }
-  lines.push(t('settings.diagnosticReadingScope', {
-    value: t(scopeLabels[normalizeReadAloudScope(status.settings.readAloudScope)]),
   }))
   lines.push(managerLine(status, t))
   lines.push(t('settings.diagnosticSetupIssue', { value: setupIssueText(status, t) }))

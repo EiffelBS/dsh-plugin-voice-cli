@@ -97,7 +97,7 @@ const t: Translate = (key, params) => {
 function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
   return {
     pluginVersion: '0.1.1',
-    settings: { cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: 'C:/models', model: '', backend: 'auto', language: 'fr', pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle', silenceStopSeconds: '0', ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off', autoReadAssistantReplies: 'off', readAloudScope: 'both' },
+    settings: { cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: 'C:/models', model: '', backend: 'auto', language: 'fr', pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle', silenceStopSeconds: '0', ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off', autoReadAssistantReplies: 'off' },
     editable: true,
     maxDurationSeconds: 120,
     silenceStopSeconds: 0,
@@ -1194,18 +1194,6 @@ describe('VoiceButton read-aloud', () => {
     const button = renderButton()
     await dictate(button)
     await waitForIdleWithTranscript(button)
-    expect(apiMocks.speakText).not.toHaveBeenCalled()
-    expect(playerMocks.playAudioBlob).not.toHaveBeenCalled()
-  })
-
-  it('hides the composer Listen button and skips auto-read when the scope is assistant-only', async () => {
-    apiMocks.fetchStatus.mockResolvedValue(autoReadStatus({
-      settings: { ...autoReadStatus().settings, readAloudScope: 'assistant' },
-    }))
-    const button = renderButton()
-    await dictate(button)
-    await waitForIdleWithTranscript(button)
-    expect(screen.queryByRole('button', { name: en.listen })).toBeNull()
     expect(apiMocks.speakText).not.toHaveBeenCalled()
     expect(playerMocks.playAudioBlob).not.toHaveBeenCalled()
   })

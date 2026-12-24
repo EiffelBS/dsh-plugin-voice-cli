@@ -172,14 +172,8 @@ export declare const en: {
     readonly 'settings.autoReadAssistantRepliesLabel': "Read assistant replies aloud automatically";
     readonly 'settings.autoReadAssistantRepliesHelp': "Off by default. When on, each assistant reply is read aloud as soon as it finishes — no extra click, and only the final reply text, never the thinking or tool calls above it. Replies already in the conversation are never read, and neither are older replies you scroll back to: only a reply that finishes while this page is open. It needs the read-aloud scope above to include assistant replies. It never speaks while you are dictating or while another reading is playing, and starting a new dictation stops it. Without a reading voice installed, or when a reply is too long to read, nothing is read and the conversation continues as usual. Each reading reloads the reading voice, so expect a few seconds before it starts.";
     readonly 'settings.autoReadAssistantRepliesHelpNoVoice': "No reading voice is installed yet, so nothing will be read aloud until you download one under Get a reading voice below.";
-    readonly 'settings.readingScopeLabel': "Read-aloud scope";
-    readonly 'settings.readingScopeHelp': "Composer Listen buttons and the automatic read-after-insert count as the draft; the Listen buttons on assistant replies count as replies.";
-    readonly 'settings.readingScopeBoth': "Both";
-    readonly 'settings.readingScopeDraft': "Chat draft only";
-    readonly 'settings.readingScopeAssistant': "Assistant replies only";
     readonly 'settings.diagnosticAutoReadAfterInsert': "Read transcript after inserting: {value}";
     readonly 'settings.diagnosticAutoReadAssistantReplies': "Read assistant replies automatically: {value}";
-    readonly 'settings.diagnosticReadingScope': "Read-aloud scope: {value}";
     readonly 'settings.maxDurationLabel': "Maximum recording length";
     readonly 'settings.maxDurationHelp': "How long one dictation may run. Recording stops cleanly at this length and transcribes what was recorded. Longer dictations take proportionally longer to transcribe, and some models work less accurately on very long recordings.";
     readonly 'settings.maxDuration2Minutes': "2 minutes";

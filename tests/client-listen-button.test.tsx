@@ -48,7 +48,7 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     settings: {
       cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: '', model: '', backend: 'auto', language: 'fr',
       pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0',
-      dictationMode: 'toggle', silenceStopSeconds: '0', ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off', autoReadAssistantReplies: 'off', readAloudScope: 'both',
+      dictationMode: 'toggle', silenceStopSeconds: '0', ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off', autoReadAssistantReplies: 'off',
     },
     editable: true,
     maxDurationSeconds: 120,
@@ -256,17 +256,6 @@ describe('ListenMessageButton', () => {
     fireEvent.click(screen.getByRole('button', { name: en.stopListening }))
     expect(playerMocks.stops[0]).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.getByRole('button', { name: en.listenMessage })).toBeTruthy())
-  })
-
-  it('renders nothing when the read-aloud scope is draft-only', async () => {
-    apiMocks.fetchStatus.mockResolvedValue(status({
-      settings: { ...status().settings, readAloudScope: 'draft' },
-    }))
-    renderMessageButton()
-    await waitFor(() => expect(apiMocks.fetchStatus).toHaveBeenCalled())
-    // Let the mount fetch settle into its scope decision.
-    await waitFor(() => expect(screen.queryByRole('button', { name: en.listenMessage })).toBeNull())
-    expect(apiMocks.speakText).not.toHaveBeenCalled()
   })
 
   it('reads a reply aloud on its own when the turn just finalized and the setting is on', async () => {

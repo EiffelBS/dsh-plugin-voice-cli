@@ -199,7 +199,6 @@ To change them, open **Plugins → Voice CLI** and select **Open keyboard shortc
 | `ttsLanguage` | `auto` | Reading language code, or `auto` (the default) to let the selected voice/model decide. A code the selected model does not declare is ignored. |
 | `autoReadAfterInsert` | `off` | `on` reads back only the just-inserted transcript after a successful insertion (direct dictation, or clicking **Insert** on a kept transcript), in the background, when a reading voice is installed. Off by default; a missing voice or a failed reading never changes dictation. Values outside the set fall back to `off`. |
 | `autoReadAssistantReplies` | `off` | `on` reads a finalized assistant reply aloud automatically when its turn finishes while the conversation page is open (final reply text only), provided the read-aloud scope includes assistant replies and a reading voice is installed. History already on screen, replies reached only by scrolling, and reloads are never read; dictation in progress or another reading makes the automatic reading wait, and a new dictation stops it. Off by default; values outside the set fall back to `off`. |
-| `readAloudScope` | `both` | Which texts read-aloud may read: `both` (composer Listen buttons, automatic read-after-insert, and the Listen actions on assistant replies), `draft` (composer surfaces only), or `assistant` (reply actions only). Values outside the set fall back to `both`. |
 
 Settings are volatile: saving them applies immediately without restarting the Host plugin.
 

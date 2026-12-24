@@ -37,8 +37,6 @@ import { playAudioBlob, stopCurrentPlayback } from './player.ts'
 import {
   MAX_TTS_TEXT_CHARS,
   normalizeAutoReadAssistantReplies,
-  normalizeReadAloudScope,
-  type ReadAloudScope,
 } from '../protocol.ts'
 import { CLIENT_CSS } from './styles.ts'
 import type { Translate } from './VoiceButton.tsx'
@@ -71,10 +69,6 @@ export function ListenMessageButton(props: ListenMessageButtonProps): ReactNode 
       }
   const [phase, setPhase] = useState<ListenPhase>('idle')
   const [notice, setNotice] = useState<Notice | null>(null)
-  // Read-aloud scope from the Host status: the per-message actions only
-  // exist when the scope includes assistant replies. Unknown until the
-  // first fetch resolves, and absent when the scope is draft-only.
-  const [scope, setScope] = useState<ReadAloudScope | undefined>(undefined)
   const rootRef = useRef<HTMLSpanElement>(null)
   const generationRef = useRef(0)
   const abortRef = useRef<AbortController | undefined>(undefined)
@@ -90,15 +84,6 @@ export function ListenMessageButton(props: ListenMessageButtonProps): ReactNode 
     phaseRef.current = phase
   }, [phase])
 
-  useEffect(() => {
-    let cancelled = false
-    void fetchStatus(false).then((status) => {
-      if (!cancelled) setScope(normalizeReadAloudScope(status.settings?.readAloudScope))
-    }).catch(() => {
-      if (!cancelled) setScope('both')
-    })
-    return () => { cancelled = true }
-  }, [])
 
   const releaseClaimIfCurrent = useCallback((generation: number): void => {
     if (generation !== generationRef.current) return
@@ -154,11 +139,6 @@ export function ListenMessageButton(props: ListenMessageButtonProps): ReactNode 
     try {
       const status = await fetchStatus(false, abort.signal)
       if (generation !== generationRef.current) return
-      if (normalizeReadAloudScope(status.settings?.readAloudScope) === 'draft') {
-        releaseClaimIfCurrent(generation)
-        setPhase('idle')
-        return
-      }
       if (status.cli.state !== 'ready') {
         failWith({ key: 'listenSetupNeeded', action: 'settings' }, generation)
         return
@@ -239,7 +219,6 @@ export function ListenMessageButton(props: ListenMessageButtonProps): ReactNode 
       const status = await fetchStatus(false, abort.signal)
       if (generation !== generationRef.current) return
       if (normalizeAutoReadAssistantReplies(status.settings?.autoReadAssistantReplies) !== 'on'
-        || normalizeReadAloudScope(status.settings?.readAloudScope) === 'draft'
         || status.cli.state !== 'ready' || status.ttsModelId === '') {
         autoReadingRef.current = false
         releaseClaimIfCurrent(generation)
@@ -320,17 +299,15 @@ export function ListenMessageButton(props: ListenMessageButtonProps): ReactNode 
     })
   }, [props.sessionId, stopListening, tryStartAutoRead])
 
-  // First look once the button actually renders (the scope fetch decides
-  // that): a hint finalized moments ago, just before this action mounted,
-  // is still honored within its freshness window.
+  // First look once the button actually renders: a hint finalized moments
+  // ago, just before this action mounted, is still honored within its
+  // freshness window.
   useEffect(() => {
-    if (scope === undefined || scope === 'draft') return
     tryStartAutoRead('mount')
-  }, [scope, tryStartAutoRead])
+  }, [tryStartAutoRead])
 
   const busy = phase !== 'idle'
   const label = phase === 'idle' ? t('listenMessage') : t('stopListening')
-  if (scope === undefined || scope === 'draft') return null
   return (
     <span ref={rootRef} className="vc-listenAction">
       <style>{CLIENT_CSS}</style>

@@ -32,7 +32,7 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     settings: {
       cliPath: 'E:/tools/audio/audiocpp_cli.exe', modelsRoot: '', model: '', backend: 'auto', language: 'fr',
       pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle', silenceStopSeconds: '0',
-    ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off', autoReadAssistantReplies: 'off', readAloudScope: 'both',
+    ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off', autoReadAssistantReplies: 'off',
     },
     editable: true,
     maxDurationSeconds: 120,
@@ -96,7 +96,6 @@ describe('buildDiagnosticReport', () => {
       'Reading voice in use: none',
       'Read transcript after inserting: Off',
       'Read assistant replies automatically: Off',
-      'Read-aloud scope: Both',
       'Model manager: ready (Python script at E:/tools/audio/tools/model_manager_v2.py; Python: python, version 3.13.15)',
       'Setup problem: none (ready to dictate)',
     ])
@@ -239,6 +238,6 @@ describe('buildDiagnosticReport', () => {
     expect(report).not.toContain('5_000_000_000')
     expect(report).not.toContain('5000000000')
     expect(report).not.toContain('transcription text')
-    expect(report.split('\n')).toHaveLength(20)
+    expect(report.split('\n')).toHaveLength(19)
   })
 })
