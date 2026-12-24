@@ -84,7 +84,6 @@ export function ListenMessageButton(props: ListenMessageButtonProps): ReactNode 
     phaseRef.current = phase
   }, [phase])
 
-
   const releaseClaimIfCurrent = useCallback((generation: number): void => {
     if (generation !== generationRef.current) return
     releaseAssistantReading(readingKeyRef.current as string)
@@ -103,6 +102,17 @@ export function ListenMessageButton(props: ListenMessageButtonProps): ReactNode 
 
   // Stop synthesis/playback when the action unmounts (message leaves the view).
   useEffect(() => stopListening, [stopListening])
+
+  // Escape stops this reading from anywhere in the window, even when the
+  // message itself has been scrolled out of view.
+  useEffect(() => {
+    if (phase === 'idle') return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') stopListening()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => { window.removeEventListener('keydown', onKeyDown) }
+  }, [phase, stopListening])
 
   const failWith = useCallback((next: Notice, generation: number): void => {
     if (generation !== generationRef.current) return

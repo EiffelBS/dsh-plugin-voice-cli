@@ -5,11 +5,13 @@ import { DEFAULT_RECORDING_SECONDS, MAX_TTS_TEXT_CHARS, normalizeAutoReadAfterIn
 import { failureCode, fetchStatus, saveSettings, speakText, transcribeWav } from './api.ts'
 import { AssistantFinalizationObserver } from './AssistantFinalizationObserver.tsx'
 import {
+  assistantReadingHolder,
   createReadingKey,
   forceClaimAssistantReading,
   notifyAssistantDictationStarted,
   releaseAssistantReading,
   setAssistantDictationBusy,
+  subscribeAssistantAutoRead,
   tryClaimAssistantReading,
   type UseChatLike,
   type UseSessionLike,
@@ -1213,6 +1215,20 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     }
   }, [sessionId])
 
+  // A reading owned elsewhere (an automatic assistant reply, or a manual
+  // message Listen whose button may be scrolled out of view) gets a stop
+  // affordance right here in the composer cluster: stopping the shared
+  // player releases its owner through the normal playback callbacks.
+  const [externalReading, setExternalReading] = useState(false)
+  useEffect(() => {
+    const sync = (): void => {
+      const holder = assistantReadingHolder()
+      setExternalReading(holder !== null && holder !== listenKeyRef.current)
+    }
+    sync()
+    return subscribeAssistantAutoRead(sync)
+  }, [])
+
   useEffect(() => {
     if (locked && phase !== 'idle') resetToIdle()
     if (locked && listenPhase !== 'idle') stopListening()
@@ -1520,6 +1536,19 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
           >
             <SpeakerIcon size={18} />
         </button>
+        {externalReading && phase === 'idle' && listenPhase === 'idle' && (
+          <button
+            type="button"
+            className="vc-trigger"
+            aria-label={t('stopListening')}
+            title={t('stopListening')}
+            disabled={locked}
+            onMouseDown={keepComposerFocus}
+            onClick={() => { stopCurrentPlayback() }}
+          >
+            <StopIcon size={16} />
+          </button>
+        )}
         {canUndo && (
           <button
             type="button"

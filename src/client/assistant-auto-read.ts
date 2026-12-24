@@ -117,7 +117,9 @@ export function assistantReadingHolder(): string | null {
 /** Take the shared voice when free; false while another reading owns it. */
 export function tryClaimAssistantReading(key: string): boolean {
   if (readingHolder !== null && readingHolder !== key) return false
+  const wasFree = readingHolder === null
   readingHolder = key
+  if (wasFree) notify({ kind: 'availability', sessionId: '' })
   return true
 }
 
@@ -166,6 +168,7 @@ export function claimPendingAssistantRead(
   if (readingHolder !== null && readingHolder !== readingKey) return 'wait'
   pending.delete(pendingKey(sessionId, turn))
   readingHolder = readingKey
+  notify({ kind: 'availability', sessionId })
   return 'start'
 }
 

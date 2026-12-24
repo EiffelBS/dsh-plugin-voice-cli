@@ -258,6 +258,16 @@ describe('ListenMessageButton', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: en.listenMessage })).toBeTruthy())
   })
 
+  it('stops the reading on Escape from anywhere in the window', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({ ttsModelId: 'kokoro_82m_q8_0' }))
+    renderMessageButton()
+    fireEvent.click(await screen.findByRole('button', { name: en.listenMessage }))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stopListening })).toBeTruthy())
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(playerMocks.stops[0]).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByRole('button', { name: en.listenMessage })).toBeTruthy())
+  })
+
   it('reads a reply aloud on its own when the turn just finalized and the setting is on', async () => {
     apiMocks.fetchStatus.mockResolvedValue(status({
       settings: { ...status().settings, autoReadAssistantReplies: 'on' },

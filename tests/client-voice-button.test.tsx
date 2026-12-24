@@ -3,6 +3,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelView, VoiceCliStatus } from '../src/protocol.ts'
 import { en } from '../src/client/locales.ts'
+import {
+  createReadingKey,
+  releaseAssistantReading,
+  resetAssistantAutoReadState,
+  tryClaimAssistantReading,
+} from '../src/client/assistant-auto-read.ts'
 
 const apiMocks = vi.hoisted(() => ({
   fetchStatus: vi.fn(),
@@ -306,6 +312,8 @@ beforeEach(() => {
   })
   window.localStorage.clear()
   window.getSelection()?.removeAllRanges()
+  resetAssistantAutoReadState()
+  playerMocks.stopCurrentPlayback.mockReset()
 })
 
 afterEach(() => {
@@ -1243,6 +1251,16 @@ describe('VoiceButton read-aloud', () => {
     expect(button.state.text).toBe('Bonjour le monde')
     expect(screen.queryByText(en.autoReadFailed)).toBeNull()
     expect(screen.queryByText(en.listenFailed)).toBeNull()
+  })
+
+  it('shows a stop button in the composer while another reading owns the voice', async () => {
+    renderButton()
+    const key = createReadingKey('external-test')
+    act(() => { expect(tryClaimAssistantReading(key)).toBe(true) })
+    const stop = await screen.findByRole('button', { name: en.stopListening })
+    fireEvent.click(stop)
+    expect(playerMocks.stopCurrentPlayback).toHaveBeenCalledTimes(1)
+    act(() => { releaseAssistantReading(key) })
   })
 
   it('announces discreetly when playback itself fails', async () => {
