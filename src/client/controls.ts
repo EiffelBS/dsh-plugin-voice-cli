@@ -263,10 +263,48 @@ function proseOfRoots(roots: readonly Element[], exclude: Element): string {
   const blocks: string[] = []
   for (const candidate of candidates) {
     if (candidates.some(other => other !== candidate && other.contains(candidate))) continue
-    const text = (candidate.textContent ?? '').replace(/\s+/g, ' ').trim()
+    const text = spokenText(textExcludingCode(candidate))
     if (text !== '') blocks.push(text)
   }
   return blocks.join('\n').trim()
+}
+
+/**
+ * Text of an element with inline-code and code-block subtrees removed:
+ * paths, commands, and identifiers in `code` formatting are meant to be
+ * seen, not heard letter by letter.
+ */
+function textExcludingCode(element: Element): string {
+  const pieces: string[] = []
+  const visit = (node: Node): void => {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType === 3) {
+        pieces.push(child.textContent ?? '')
+        continue
+      }
+      if (child.nodeType !== 1) continue
+      const childElement = child as Element
+      if (childElement.tagName === 'CODE' || childElement.tagName === 'PRE') continue
+      visit(childElement)
+    }
+  }
+  visit(element)
+  return pieces.join('')
+}
+
+/**
+ * Tidy read-aloud text after code removal: collapse whitespace, drop
+ * empty brackets the removed span may leave behind, and pull closing
+ * punctuation back against the preceding word.
+ */
+function spokenText(text: string): string {
+  return text
+    .replace(/\s+/g, ' ')
+    .replace(/\(\s*\)/g, '')
+    .replace(/\[\s*\]/g, '')
+    .replace(/\s+([,.)\]])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 /**
@@ -297,6 +335,7 @@ function plainTextOfRoots(roots: readonly Element[], anchor: Element, tail: Elem
       const element = child as Element
       if (element === ownRoot || element === anchor || anchor.contains(element)) continue
       if (element.tagName === 'BUTTON' || element.tagName === 'STYLE' || element.tagName === 'SCRIPT') continue
+      if (element.tagName === 'CODE' || element.tagName === 'PRE') continue
       if (element.closest('[data-turn-process], [data-turn-process-messages], [data-turn-process-tool-calls], [data-turn-process-subagents]') !== null) continue
       // The tail's action row (copy/like/share, token usage, clock time)
       // lives inside the tail; metadata there is never reply text.
@@ -307,7 +346,7 @@ function plainTextOfRoots(roots: readonly Element[], anchor: Element, tail: Elem
     }
   }
   for (const root of roots) visit(root)
-  return pieces.join(' ').replace(/\s+/g, ' ').trim()
+  return spokenText(pieces.join(' '))
 }
 
 /**
@@ -341,7 +380,7 @@ function proseTextOf(container: Element, exclude: Element): string {
     // Outermost prose elements only: a candidate inside another candidate
     // is already covered by its ancestor's text.
     if (candidates.some(other => other !== candidate && other.contains(candidate))) continue
-    const text = (candidate.textContent ?? '').replace(/\s+/g, ' ').trim()
+    const text = spokenText(textExcludingCode(candidate))
     if (text !== '') blocks.push(text)
   }
   return blocks.join('\n').trim()

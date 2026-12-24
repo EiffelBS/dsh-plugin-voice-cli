@@ -215,7 +215,7 @@ describe('ListenMessageButton', () => {
     process.setAttribute('data-turn-process', '6')
     process.textContent = 'Terminé en 7s'
     const markdown = document.createElement('div')
-    markdown.innerHTML = '<p>Salut ! 👋 Ça va ?</p><ul><li><strong>Coder</strong> : lire et écrire des fichiers.</li><li>Explorer le projet.</li></ul>'
+    markdown.innerHTML = '<p>Salut ! 👋 Ça va ?</p><ul><li><strong>Coder</strong> : lire et écrire des fichiers dans ton espace de travail (<code>E:\\Documents\\deepseek-harness\\default-workspace</code>).</li><li>Explorer le projet.</li></ul>'
     const tail = document.createElement('div')
     tail.setAttribute('data-turn-tail', '6')
     const actions = document.createElement('div')
@@ -229,7 +229,7 @@ describe('ListenMessageButton', () => {
     column.append(previousTail, process, markdown, tail)
     host.append(column)
     document.body.append(host)
-    expect(assistantTextForAction(anchor)).toBe('Salut ! 👋 Ça va ?\nCoder : lire et écrire des fichiers.\nExplorer le projet.')
+    expect(assistantTextForAction(anchor)).toBe('Salut ! 👋 Ça va ?\nCoder : lire et écrire des fichiers dans ton espace de travail.\nExplorer le projet.')
   })
 
   it('explains the missing reading voice and offers the settings', async () => {
