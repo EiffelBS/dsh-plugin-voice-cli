@@ -72,6 +72,13 @@ export const CLIENT_CSS = `
 .vc-installRow dd { margin: 0; min-width: 0; font-size: 12px; line-height: 1.75; overflow-wrap: anywhere; }
 .vc-installRow code { padding: 1px 4px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 4px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; overflow-wrap: anywhere; }
 .vc-installExamples .vc-help { margin: 0; }
++.vc-credits { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
++.vc-creditText { margin: 0; font-size: 12px; line-height: 1.6; color: var(--dsw-alias-label-secondary); }
++.vc-creditLink { display: inline-flex; align-items: center; gap: 6px; color: var(--dsw-alias-link); font-weight: 600; text-decoration: none; vertical-align: middle; }
++.vc-creditLink:hover { text-decoration: underline; }
++.vc-creditAvatar { border-radius: 50%; flex: none; background: var(--dsw-alias-bg-layer-1); }
++.vc-starButton { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; flex: none; }
++.vc-starButton:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
 .vc-platformLink { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-link); font-size: 12px; font-weight: 500; line-height: 1.35; text-decoration: none; transition: background-color .15s ease; }
 .vc-platformLink:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .vc-platformLink:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }

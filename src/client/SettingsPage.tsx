@@ -19,8 +19,15 @@ import {
 import { cancelDownload, detectCli, failureCode, fetchStatus, pickProgramFile, removeModel, saveSettings, startDownload } from './api.ts'
 import { copyTextToClipboard } from './controls.ts'
 import { buildDiagnosticReport } from './diagnostic.ts'
-import { CopyIcon, FileIcon, FolderIcon, PasteIcon } from './icons.tsx'
-import { AUDIO_CPP_LATEST_RELEASE_URL } from './links.ts'
+import { CopyIcon, FileIcon, FolderIcon, PasteIcon, StarIcon } from './icons.tsx'
+import {
+  AUDIO_CPP_CREATOR_AVATAR_URL,
+  AUDIO_CPP_CREATOR_NAME,
+  AUDIO_CPP_CREATOR_URL,
+  AUDIO_CPP_LATEST_RELEASE_URL,
+  AUDIO_CPP_REPO_URL,
+  VOICE_CLI_REPO_URL,
+} from './links.ts'
 import { ProgramPicker } from './ProgramPicker.tsx'
 import { CLIENT_CSS } from './styles.ts'
 import type { Translate } from './VoiceButton.tsx'
@@ -658,6 +665,35 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
               </div>
             </dl>
             <p className="vc-help">{t('install.hint')}</p>
+          </div>
+          <div className="vc-credits">
+            <p className="vc-creditText">
+              {t('credits.poweredBy')}{' '}
+              <a className="vc-creditLink" href={AUDIO_CPP_REPO_URL} target="_blank" rel="noopener noreferrer">
+                <img
+                  className="vc-creditAvatar"
+                  src={AUDIO_CPP_CREATOR_AVATAR_URL}
+                  alt=""
+                  width={20}
+                  height={20}
+                  loading="lazy"
+                />
+                audio.cpp
+              </a>{' '}
+              {t('credits.createdBy')}{' '}
+              <a className="vc-creditLink" href={AUDIO_CPP_CREATOR_URL} target="_blank" rel="noopener noreferrer">
+                @{AUDIO_CPP_CREATOR_NAME}
+              </a>
+            </p>
+            <a
+              className="vc-secondary vc-starButton"
+              href={VOICE_CLI_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <StarIcon size={15} />
+              {t('credits.starPlugin')}
+            </a>
           </div>
         </section>
 

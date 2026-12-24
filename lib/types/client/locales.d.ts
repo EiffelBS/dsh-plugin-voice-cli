@@ -38,6 +38,9 @@ export declare const en: {
     readonly 'install.exampleMacIntel': "macOS, Intel";
     readonly 'install.exampleLinux': "Linux x64, simplest (CPU)";
     readonly 'install.hint': "Download a file whose name contains bin, such as the examples above. Files containing lib are developer libraries, not the program. For CUDA, download both the bin and matching cudart archives and unpack them into the same folder. Unpack the whole archive and keep its folders beside the program.";
+    readonly 'credits.poweredBy': "Powered by";
+    readonly 'credits.createdBy': "created by";
+    readonly 'credits.starPlugin': "Star Voice CLI on GitHub";
     readonly setupChecking: "Checking voice setup…";
     readonly setupNeeded: "Voice dictation needs a quick setup. Choose the audio.cpp program and an installed speech model in the plugin settings.";
     readonly setupManual: "Open the Plugins page and choose Voice CLI to finish setup.";
