@@ -78,6 +78,21 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
 function renderMessageButton(): { host: HTMLElement; openSettings: ReturnType<typeof vi.fn> } {
   const host = document.createElement('div')
   const turn = document.createElement('div')
+  const process = document.createElement('div')
+  process.setAttribute('data-turn-process', '2')
+  const thinking = document.createElement('p')
+  thinking.textContent = 'Thinking should not be read'
+  process.append(thinking)
+  const toolCalls = document.createElement('div')
+  toolCalls.setAttribute('data-turn-process-tool-calls', '1')
+  const toolOutput = document.createElement('p')
+  toolOutput.textContent = 'Tool output should not be read'
+  toolCalls.append(toolOutput)
+  const reasoning = document.createElement('div')
+  reasoning.className = 'x_reasoning preview'
+  const reasoningText = document.createElement('p')
+  reasoningText.textContent = 'Reasoning preview should not be read'
+  reasoning.append(reasoningText)
   const assistant = document.createElement('div')
   const paragraph = document.createElement('p')
   paragraph.textContent = 'Bonjour le monde'
@@ -85,7 +100,7 @@ function renderMessageButton(): { host: HTMLElement; openSettings: ReturnType<ty
   tail.setAttribute('data-turn-tail', '3')
   assistant.append(paragraph)
   tail.append(document.createElement('div'))
-  turn.append(assistant, tail)
+  turn.append(process, toolCalls, reasoning, assistant, tail)
   host.append(turn)
   document.body.append(host)
   const mount = document.createElement('div')
@@ -121,6 +136,27 @@ describe('ListenMessageButton', () => {
     document.body.append(editor)
     expect(draftTextOf(editor)).toBe('Premier paragraphe.\nDeuxième paragraphe.')
     expect(host).toBeTruthy()
+  })
+
+  it('reads only the reply inside the turn tail, never the process narration around it', () => {
+    const host = document.createElement('div')
+    const turn = document.createElement('div')
+    const process = document.createElement('div')
+    process.setAttribute('data-turn-process', '2')
+    const thinking = document.createElement('p')
+    thinking.textContent = 'Thinking beside the tail'
+    process.append(thinking)
+    const tail = document.createElement('div')
+    tail.setAttribute('data-turn-tail', '4')
+    const reply = document.createElement('p')
+    reply.textContent = 'Réponse finale'
+    tail.append(reply)
+    turn.append(process, tail)
+    host.append(turn)
+    document.body.append(host)
+    const anchor = document.createElement('button')
+    tail.append(anchor)
+    expect(assistantTextForAction(anchor)).toBe('Réponse finale')
   })
 
   it('explains the missing reading voice and offers the settings', async () => {

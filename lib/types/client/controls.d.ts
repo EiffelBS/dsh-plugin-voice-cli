@@ -73,6 +73,15 @@ export declare function draftTextOf(editor: HTMLElement | null): string;
  * collect its outermost prose elements (paragraphs, headings, list items,
  * quotes) outside the tail. Returns '' when no prose can be found, in
  * which case the caller explains instead of reading something wrong.
+ *
+ * Only the final reply is read — never the turn's thinking or tool-call
+ * process blocks (the shell's own copy action likewise keeps only text
+ * blocks). The tail element itself is the reply container, so its prose
+ * wins first; the ancestor fallback additionally skips every process
+ * subtree, feature-detected from the shell's turn-process markers and
+ * reasoning/thinking/tool module classes. Returns '' when no reply prose
+ * can be found, in which case the caller explains instead of reading
+ * something wrong.
  */
 export declare function assistantTextForAction(anchor: HTMLElement | null): string;
 /** Copy text to the clipboard, with a textarea fallback for older engines. */

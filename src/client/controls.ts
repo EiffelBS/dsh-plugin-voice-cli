@@ -184,11 +184,22 @@ export function draftTextOf(editor: HTMLElement | null): string {
  * collect its outermost prose elements (paragraphs, headings, list items,
  * quotes) outside the tail. Returns '' when no prose can be found, in
  * which case the caller explains instead of reading something wrong.
+ *
+ * Only the final reply is read — never the turn's thinking or tool-call
+ * process blocks (the shell's own copy action likewise keeps only text
+ * blocks). The tail element itself is the reply container, so its prose
+ * wins first; the ancestor fallback additionally skips every process
+ * subtree, feature-detected from the shell's turn-process markers and
+ * reasoning/thinking/tool module classes. Returns '' when no reply prose
+ * can be found, in which case the caller explains instead of reading
+ * something wrong.
  */
 export function assistantTextForAction(anchor: HTMLElement | null): string {
   if (anchor === null || !anchor.isConnected) return ''
   const tail = anchor.closest('[data-turn-tail]')
   if (tail === null) return ''
+  const tailText = proseTextOf(tail, anchor)
+  if (tailText !== '') return tailText
   let container: HTMLElement | null = tail.parentElement
   while (container !== null && container !== anchor.ownerDocument.body) {
     if (container.querySelectorAll('[data-turn-tail]').length > 1) break
@@ -199,9 +210,32 @@ export function assistantTextForAction(anchor: HTMLElement | null): string {
   return ''
 }
 
-function proseTextOf(container: HTMLElement, exclude: Element): string {
+/**
+ * Whether a prose candidate belongs to the turn's process narration
+ * (thinking/reasoning or tool calls) rather than the final reply.
+ * Feature-detected from the shell's markers: `data-turn-process*`
+ * containers, or a reasoning/thinking/tool module class on an ancestor
+ * (hashed CSS-module class names keep those words as suffixes).
+ */
+function isProcessProse(candidate: Element): boolean {
+  if (candidate.closest('[data-turn-process], [data-turn-process-messages], [data-turn-process-tool-calls], [data-turn-process-subagents]') !== null) {
+    return true
+  }
+  let ancestor: Element | null = candidate
+  while (ancestor !== null) {
+    const className = typeof ancestor.className === 'string' ? ancestor.className.toLowerCase() : ''
+    if (className.includes('reasoning') || className.includes('thinking')
+      || className.includes('tool-call') || className.includes('toolcall') || className.includes('_tool')) {
+      return true
+    }
+    ancestor = ancestor.parentElement
+  }
+  return false
+}
+
+function proseTextOf(container: Element, exclude: Element): string {
   const candidates = [...container.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, blockquote')]
-    .filter(candidate => !exclude.contains(candidate))
+    .filter(candidate => !exclude.contains(candidate) && !isProcessProse(candidate))
   const blocks: string[] = []
   for (const candidate of candidates) {
     // Outermost prose elements only: a candidate inside another candidate
