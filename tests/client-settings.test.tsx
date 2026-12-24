@@ -764,13 +764,20 @@ describe('SettingsPage', () => {
     // The direct python.org route stays available beside the guided session.
     const link = screen.getByRole('link', { name: en['settings.downloadPythonLink'] }) as HTMLAnchorElement
     expect(link.href).toBe('https://www.python.org/downloads/')
-    fireEvent.click(screen.getByRole('button', { name: en['settings.guidedInstallPython'] }))
-    expect(startGuidedSession).toHaveBeenCalledTimes(1)
-    const prompt = startGuidedSession.mock.calls[0]?.[0] ?? ''
-    expect(prompt).toContain('Help me install Python 3')
-    expect(prompt).toContain('--version')
-    expect(prompt).toContain('https://www.python.org/downloads/')
-    expect(await screen.findByText(en['settings.guidedSessionOpened'])).toBeTruthy()
+    // Pin the OS to Windows: the prompt content is OS-adapted (the Linux
+    // route names distro packages instead of python.org).
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Win32' })
+    try {
+      fireEvent.click(screen.getByRole('button', { name: en['settings.guidedInstallPython'] }))
+      expect(startGuidedSession).toHaveBeenCalledTimes(1)
+      const prompt = startGuidedSession.mock.calls[0]?.[0] ?? ''
+      expect(prompt).toContain('Help me install Python 3')
+      expect(prompt).toContain('--version')
+      expect(prompt).toContain('https://www.python.org/downloads/')
+      expect(await screen.findByText(en['settings.guidedSessionOpened'])).toBeTruthy()
+    } finally {
+      delete (navigator as { platform?: string }).platform
+    }
     // The prompt travelled as the session draft: no fallback copy is shown.
     expect(screen.queryByLabelText(en['settings.guidedInstallPython'])).toBeNull()
   })
