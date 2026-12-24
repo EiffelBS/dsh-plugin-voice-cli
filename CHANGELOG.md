@@ -3,8 +3,42 @@
 What changed in each release, written for the people using the plugin.
 Installation and setup guidance lives in [`README.md`](README.md).
 
-## Unreleased
 
+## 0.3.0 - 2026-12-24
+
+### Added
+
+- **Push-to-talk dictation.** Under **Advanced**, **How the dictation
+  shortcut works** can switch from toggle (press to start, press again to
+  stop) to hold-to-speak: holding the shortcut records, releasing its main
+  key stops and transcribes, repeat presses while holding are ignored, and
+  a missed release falls back to the stop button and the maximum recording
+  length. The microphone button works as before in both modes.
+- **Optional stop on silence.** Under **Advanced**, **Stop recording on
+  silence** (off by default; 1, 2, 3, or 5 seconds) ends a toggle-mode
+  dictation by itself after that long without speech, and with a small
+  speech-detection model installed (the settings page offers the download,
+  about 80 KB for the lightest one) leading and trailing silence is also
+  trimmed before transcription; detection failures transcribe the recording
+  untrimmed. Push-to-talk dictation is unchanged.
+- **Read aloud, locally.** A speaker button beside the microphone now reads
+  the current draft with a local audio.cpp text-to-speech voice, and every
+  finalized assistant message gains a **Listen** action in its row that
+  reads that message the same way. Synthesis runs through the local
+  `audiocpp_cli --task tts` only: the text you listen to never leaves this
+  computer, there is no cloud speech service and nothing is billed per
+  character. Settings gain a **Reading voice** picker (kept apart from the
+  speech model), a built-in **Voice** choice when the model declares
+  several, a **Reading language**, an installed reading-voices list with
+  removal, and a **Get a reading voice** download section using the same
+  model manager as dictation. Only mono-task `tts` families that read from
+  the text alone with a single GGUF are offered (Kokoro, Supertonic,
+  Piper, KittenTTS in current catalogs; voice-cloning families are not).
+  Each reading starts the voice model again, so expect a few seconds
+  before sound begins, and one reading is capped at about 12,000
+  characters. Without a reading voice installed, **Listen** explains the
+  prerequisite and offers the settings. The copyable diagnostic now also
+  reports the reading voice in use.
 ### Added
 
 - **Settings save themselves.** The settings page no longer has a Save
@@ -73,29 +107,6 @@ Installation and setup guidance lives in [`README.md`](README.md).
   that fails to transcribe is retried in its place when the capture ends
   and reported if it still fails; nothing is dropped silently. Push-to-talk
   dictation is unchanged.
-
-## 0.3.0 - 2026-12-24
-
-### Added
-
-- **Read aloud, locally.** A speaker button beside the microphone now reads
-  the current draft with a local audio.cpp text-to-speech voice, and every
-  finalized assistant message gains a **Listen** action in its row that
-  reads that message the same way. Synthesis runs through the local
-  `audiocpp_cli --task tts` only: the text you listen to never leaves this
-  computer, there is no cloud speech service and nothing is billed per
-  character. Settings gain a **Reading voice** picker (kept apart from the
-  speech model), a built-in **Voice** choice when the model declares
-  several, a **Reading language**, an installed reading-voices list with
-  removal, and a **Get a reading voice** download section using the same
-  model manager as dictation. Only mono-task `tts` families that read from
-  the text alone with a single GGUF are offered (Kokoro, Supertonic,
-  Piper, KittenTTS in current catalogs; voice-cloning families are not).
-  Each reading starts the voice model again, so expect a few seconds
-  before sound begins, and one reading is capped at about 12,000
-  characters. Without a reading voice installed, **Listen** explains the
-  prerequisite and offers the settings. The copyable diagnostic now also
-  reports the reading voice in use.
 
 ## 0.2.0 - 2026-12-24
 
