@@ -112,6 +112,25 @@ function realpathOf(path: string): string | undefined {
 }
 
 /**
+ * Canonical form of a root that passes through a Homebrew `opt/audio-cpp`
+ * symlink: resolve the link itself to the Cellar keg it points at, so the
+ * opt spelling and the Cellar spelling collapse to one candidate (and the
+ * Cellar path, which survives `brew upgrade` reasoning, is what callers
+ * report). Roots without an opt segment, and unresolved links, pass through.
+ */
+function canonicalOptRoot(root: string, api: PathApi, useFs: boolean): string {
+  if (!useFs) return root
+  const segments = root.split(api.sep)
+  const index = segments.findIndex((segment, position) => segment === 'opt' && segments[position + 1] === 'audio-cpp')
+  if (index < 0) return root
+  const link = segments.slice(0, index + 2).join(api.sep) || api.sep
+  const real = realpathOf(link)
+  if (real === undefined) return root
+  const suffix = segments.slice(index + 2)
+  return suffix.length > 0 ? api.join(real, ...suffix) : real
+}
+
+/**
  * Seed file paths for one configured program: as written, realpath, wrapper
  * target. Filesystem seeds are skipped when a caller asks about another
  * platform's paths, so pure path derivation stays deterministic in tests.
@@ -249,7 +268,8 @@ export function installRootsForCli(cliPath: string, options: InstallLayoutOption
       roots.push(api.join(prefix, 'Cellar', 'audio-cpp', version))
     }
   }
-  return dedupe(roots.map(root => normalizeAbsolute(api, root)))
+  const useFs = platform === process.platform
+  return dedupe(roots.map(root => normalizeAbsolute(api, canonicalOptRoot(normalizeAbsolute(api, root), api, useFs))))
 }
 
 /**
