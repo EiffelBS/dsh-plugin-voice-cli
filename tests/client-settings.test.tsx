@@ -200,6 +200,8 @@ describe('SettingsPage', () => {
     const renderFactorySlot = vi.fn((_name: 'directory.browser', owner: DirectoryPickerOwnerProps) => (
       <div data-testid="directory-picker" data-busy={String(owner.busy)} />
     ))
+    const saved = status({ settings: { ...status().settings, modelsRoot: 'D:/Speech Models' } })
+    apiMocks.fetchStatus.mockReset().mockResolvedValueOnce(status()).mockResolvedValueOnce(saved)
     renderPage({ renderFactorySlot, canBrowseDirectories: () => true })
     await screen.findByText(en['settings.ready'])
     const browseButtons = screen.getAllByRole('button', { name: en['settings.browseFolder'] })
@@ -210,6 +212,7 @@ describe('SettingsPage', () => {
     const modelsPicker = renderFactorySlot.mock.calls.at(-1)?.[1] as DirectoryPickerOwnerProps
     act(() => { modelsPicker.onPicked('D:/Speech Models') })
     expect((screen.getByLabelText(en['settings.modelsRootLabel']) as HTMLInputElement).value).toBe('D:/Speech Models')
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ modelsRoot: 'D:/Speech Models' }))
     expect(screen.queryByTestId('directory-picker')).toBeNull()
 
     fireEvent.click(browseButtons[0])
@@ -228,6 +231,8 @@ describe('SettingsPage', () => {
       .mockResolvedValueOnce(pickerListing('E:/tools/audio/bin', [
         { name: 'audiocpp_cli.exe', path: 'E:/tools/audio/bin/audiocpp_cli.exe', kind: 'file' },
       ], { parent: 'E:/tools/audio' }))
+    const saved = status({ settings: { ...status().settings, cliPath: 'E:/tools/audio/bin/audiocpp_cli.exe' } })
+    apiMocks.fetchStatus.mockReset().mockResolvedValueOnce(status()).mockResolvedValueOnce(saved)
     renderPage()
     await screen.findByText(en['settings.ready'])
     fireEvent.click(screen.getByRole('button', { name: en['settings.chooseProgram'] }))
@@ -245,15 +250,19 @@ describe('SettingsPage', () => {
     fireEvent.click(choose)
     await waitFor(() => expect(screen.queryByRole('dialog', { name: en['filePicker.title'] })).toBeNull())
     expect((screen.getByLabelText(en['settings.cliLabel']) as HTMLInputElement).value).toBe('E:/tools/audio/bin/audiocpp_cli.exe')
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ cliPath: 'E:/tools/audio/bin/audiocpp_cli.exe' }))
   })
 
   it('uses the native system file dialog first and fills the picked executable', async () => {
     apiMocks.pickProgramFile.mockResolvedValueOnce({ outcome: 'picked', path: 'E:/native/audiocpp_cli.exe' })
+    const saved = status({ settings: { ...status().settings, cliPath: 'E:/native/audiocpp_cli.exe' } })
+    apiMocks.fetchStatus.mockReset().mockResolvedValueOnce(status()).mockResolvedValueOnce(saved)
     renderPage()
     await screen.findByText(en['settings.ready'])
     fireEvent.click(screen.getByRole('button', { name: en['settings.chooseProgram'] }))
     expect(apiMocks.pickProgramFile).toHaveBeenCalledWith('E:/tools/audio/audiocpp_cli.exe', en['filePicker.title'])
     await waitFor(() => expect((screen.getByLabelText(en['settings.cliLabel']) as HTMLInputElement).value).toBe('E:/native/audiocpp_cli.exe'))
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ cliPath: 'E:/native/audiocpp_cli.exe' }))
     expect(screen.queryByRole('dialog', { name: en['filePicker.title'] })).toBeNull()
     expect(apiMocks.listPickerFiles).not.toHaveBeenCalled()
   })
@@ -290,10 +299,13 @@ describe('SettingsPage', () => {
     const readText = vi.fn().mockResolvedValue('  "E:\\tools\\audio.cpp\\audiocpp_cli.exe"  ')
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } })
     try {
+      const saved = status({ settings: { ...status().settings, cliPath: 'E:\\tools\\audio.cpp\\audiocpp_cli.exe' } })
+      apiMocks.fetchStatus.mockReset().mockResolvedValueOnce(status()).mockResolvedValueOnce(saved).mockResolvedValue(status())
       renderPage()
       await screen.findByText(en['settings.ready'])
       fireEvent.click(screen.getByRole('button', { name: `${en['settings.pastePath']} : ${en['settings.cliLabel']}` }))
       await waitFor(() => expect((screen.getByLabelText(en['settings.cliLabel']) as HTMLInputElement).value).toBe('E:\\tools\\audio.cpp\\audiocpp_cli.exe'))
+      await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ cliPath: 'E:\\tools\\audio.cpp\\audiocpp_cli.exe' }))
       expect(readText).toHaveBeenCalledTimes(1)
 
       readText.mockRejectedValueOnce(new Error('denied'))
@@ -314,7 +326,8 @@ describe('SettingsPage', () => {
   })
 
   it('fills the program field from automatic detection while the saved path is empty', async () => {
-    apiMocks.fetchStatus.mockReset().mockResolvedValue(status({
+    const saved = status({ settings: { ...status().settings, cliPath: 'E:/found/audiocpp_cli.exe' } })
+    const detected = status({
       settings: { ...status().settings, cliPath: '' },
       cli: { state: 'not-configured' },
       detectedCli: { path: 'E:/found/audiocpp_cli.exe', version: '0.9.9' },
@@ -322,24 +335,30 @@ describe('SettingsPage', () => {
       setupIssue: 'cli',
       backends: [],
       activeBackend: null,
-    }))
+    })
+    apiMocks.fetchStatus.mockReset().mockResolvedValueOnce(detected).mockResolvedValueOnce(saved)
     renderPage()
     const cli = await screen.findByLabelText(en['settings.cliLabel']) as HTMLInputElement
     await waitFor(() => expect(cli.value).toBe('E:/found/audiocpp_cli.exe'))
     expect(screen.getByText('Found audio.cpp 0.9.9.')).toBeTruthy()
     expect(screen.queryByText(en['settings.cliNotConfigured'])).toBeNull()
-    const save = screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement
-    expect(save.disabled).toBe(false)
+    // No Save button: the offered detectable path is applied automatically.
+    expect(screen.queryByRole('button', { name: en['settings.save'] })).toBeNull()
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ cliPath: 'E:/found/audiocpp_cli.exe' }), { timeout: 3000 })
+    await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
   })
 
   it('fills the program field when Detect automatically finds a program', async () => {
     apiMocks.detectCli.mockResolvedValueOnce({ outcome: 'found', path: 'D:/auto/audiocpp_cli.exe', version: '1.0.0' })
+    const saved = status({ settings: { ...status().settings, cliPath: 'D:/auto/audiocpp_cli.exe' } })
+    apiMocks.fetchStatus.mockReset().mockResolvedValueOnce(status()).mockResolvedValueOnce(saved)
     renderPage()
     await screen.findByText(en['settings.ready'])
     fireEvent.click(screen.getByRole('button', { name: en['settings.cliDetect'] }))
     await waitFor(() => expect(apiMocks.detectCli).toHaveBeenCalledTimes(1))
     await waitFor(() => expect((screen.getByLabelText(en['settings.cliLabel']) as HTMLInputElement).value).toBe('D:/auto/audiocpp_cli.exe'))
     expect(screen.getByText('Found audio.cpp 1.0.0.')).toBeTruthy()
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ cliPath: 'D:/auto/audiocpp_cli.exe' }))
   })
 
   it('leaves the program field unchanged when no program is detected', async () => {
@@ -370,8 +389,10 @@ describe('SettingsPage', () => {
     expect(screen.getByText('Currently using CUDA (CUDA0 (NVIDIA GeForce RTX 4090)).')).toBeTruthy()
     expect((screen.getByLabelText(en['settings.languageLabel']) as HTMLSelectElement).disabled).toBe(true)
     expect(screen.getByText(en['settings.languageAutomaticOnly'])).toBeTruthy()
-    const save = screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement
-    expect(save.disabled).toBe(true)
+    // Automatic saving: no Save button, and nothing pending at first load.
+    expect(screen.queryByRole('button', { name: en['settings.save'] })).toBeNull()
+    expect(screen.queryByText(en['settings.saving'])).toBeNull()
+    expect(screen.queryByText(en['settings.saved'])).toBeNull()
   })
 
   it('enables languages for a model that accepts them and saves the model choice', async () => {
@@ -390,9 +411,7 @@ describe('SettingsPage', () => {
     expect(languageSelect.disabled).toBe(false)
     expect(languageSelect.value).toBe('fr')
     expect(new Set([...languageSelect.options].map(option => option.value))).toEqual(new Set(['auto', 'en', 'fr', 'zh']))
-    const save = screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement
-    expect(save.disabled).toBe(false)
-    fireEvent.click(save)
+    // The selector saves at once, with no button to click.
     await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ model: qwen.id }))
     await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
   })
@@ -410,9 +429,6 @@ describe('SettingsPage', () => {
     expect([...select.options].map(option => option.value)).toEqual(['120', '300', '600'])
     expect(screen.getByText(en['settings.maxDurationHelp'])).toBeTruthy()
     fireEvent.change(select, { target: { value: '600' } })
-    const save = screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement
-    expect(save.disabled).toBe(false)
-    fireEvent.click(save)
     await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ maxDurationSeconds: '600' }))
     await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
   })
@@ -430,9 +446,6 @@ describe('SettingsPage', () => {
     expect([...select.options].map(option => option.value)).toEqual(['off', 'on'])
     expect(screen.getByText(en['settings.persistentServerHelp'])).toBeTruthy()
     fireEvent.change(select, { target: { value: 'on' } })
-    const save = screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement
-    expect(save.disabled).toBe(false)
-    fireEvent.click(save)
     await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ persistentServer: 'on' }))
     await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
   })
@@ -449,9 +462,6 @@ describe('SettingsPage', () => {
     expect([...select.options].map(option => option.value)).toEqual(['toggle', 'push-to-talk'])
     expect(screen.getByText(en['settings.dictationModeHelp'])).toBeTruthy()
     fireEvent.change(select, { target: { value: 'push-to-talk' } })
-    const save = screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement
-    expect(save.disabled).toBe(false)
-    fireEvent.click(save)
     await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ dictationMode: 'push-to-talk' }))
     await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
   })
@@ -469,9 +479,6 @@ describe('SettingsPage', () => {
     expect([...select.options].map(option => option.value)).toEqual(['0', '1', '2', '3', '5'])
     expect(screen.getByText(en['settings.silenceStopHelp'])).toBeTruthy()
     fireEvent.change(select, { target: { value: '2' } })
-    const save = screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement
-    expect(save.disabled).toBe(false)
-    fireEvent.click(save)
     await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ silenceStopSeconds: '2' }))
     await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
   })
@@ -505,9 +512,6 @@ describe('SettingsPage', () => {
     // No reading voice is installed in this fixture, so the choice says
     // plainly that nothing will be read aloud yet.
     expect(screen.getByText(en['settings.autoReadAfterInsertHelpNoVoice'])).toBeTruthy()
-    const save = screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement
-    expect(save.disabled).toBe(false)
-    fireEvent.click(save)
     await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ autoReadAfterInsert: 'on' }))
     await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
   })
@@ -538,9 +542,6 @@ describe('SettingsPage', () => {
     // No reading voice is installed in this fixture, so the choice says
     // plainly that nothing will be read aloud yet.
     expect(screen.getByText(en['settings.autoReadAssistantRepliesHelpNoVoice'])).toBeTruthy()
-    const save = screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement
-    expect(save.disabled).toBe(false)
-    fireEvent.click(save)
     await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ autoReadAssistantReplies: 'on' }))
     await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
   })
@@ -611,24 +612,67 @@ describe('SettingsPage', () => {
     expect(screen.getByText(en['settings.idleUnloadHelp'])).toBeTruthy()
 
     fireEvent.change(idleSelect, { target: { value: '60000' } })
-    const save = screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement
-    expect(save.disabled).toBe(false)
-    fireEvent.click(save)
-    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ persistentServer: 'on', idleUnloadMs: '60000' }))
+    // Both picks land in flight together: the first change starts its save,
+    // the second is coalesced into the same serialized pipeline instead of
+    // a storm of patches.
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ persistentServer: 'on' }))
     await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
+    expect(apiMocks.saveSettings).toHaveBeenCalledTimes(1)
+    expect(idleSelect.value).toBe('60000')
   })
 
-  it('explains blocked saves and maps save failures to readable feedback', async () => {
+  it('restores the saved path and maps automatic save failures to readable feedback', async () => {
     apiMocks.saveSettings.mockRejectedValue(new Error('unexpected failure'))
     renderPage()
     const cli = await screen.findByLabelText(en['settings.cliLabel']) as HTMLInputElement
     fireEvent.change(cli, { target: { value: 'D:/new/audiocpp_cli.exe' } })
-    fireEvent.click(screen.getByRole('button', { name: en['settings.save'] }))
+    fireEvent.blur(cli)
     await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ cliPath: 'D:/new/audiocpp_cli.exe' }))
     await waitFor(() => expect(screen.getByText(en['settings.saveFailed'])).toBeTruthy())
+    // The failed value is not left on screen pretending to be saved.
+    await waitFor(() => expect(cli.value).toBe('E:/tools/audio/audiocpp_cli.exe'))
   })
 
-  it('clears an explicit model that is no longer installed and asks to save', async () => {
+  it('saves a typed path once on blur, coalescing keystrokes instead of saving mid-word', async () => {
+    const saved = status({ settings: { ...status().settings, cliPath: 'D:/typed/audiocpp_cli.exe' } })
+    apiMocks.fetchStatus.mockReset().mockResolvedValueOnce(status()).mockResolvedValueOnce(saved)
+    renderPage()
+    const cli = await screen.findByLabelText(en['settings.cliLabel']) as HTMLInputElement
+    fireEvent.change(cli, { target: { value: 'D:/typed/audiocpp' } })
+    fireEvent.change(cli, { target: { value: 'D:/typed/audiocpp_cli.exe' } })
+    // Still typing: nothing persisted yet, and the pending indicator shows.
+    expect(apiMocks.saveSettings).not.toHaveBeenCalled()
+    expect(screen.getByText(en['settings.saving'])).toBeTruthy()
+    fireEvent.blur(cli)
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledTimes(1))
+    expect(apiMocks.saveSettings).toHaveBeenCalledWith({ cliPath: 'D:/typed/audiocpp_cli.exe' })
+    await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
+    expect(cli.value).toBe('D:/typed/audiocpp_cli.exe')
+  })
+
+  it('saves a typed path after a short pause without waiting for blur', async () => {
+    const saved = status({ settings: { ...status().settings, pythonPath: 'D:/tools/python.exe' } })
+    apiMocks.fetchStatus.mockReset().mockResolvedValueOnce(status()).mockResolvedValueOnce(saved)
+    renderPage()
+    const python = await screen.findByLabelText(en['settings.pythonLabel']) as HTMLInputElement
+    fireEvent.change(python, { target: { value: 'D:/tools/python.exe' } })
+    expect(apiMocks.saveSettings).not.toHaveBeenCalled()
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ pythonPath: 'D:/tools/python.exe' }), { timeout: 3000 })
+    await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
+  })
+
+  it('restores the previous choice when an automatic selector save fails', async () => {
+    apiMocks.saveSettings.mockRejectedValue(new Error('unexpected failure'))
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    const select = screen.getByLabelText(en['settings.persistentServerLabel']) as HTMLSelectElement
+    fireEvent.change(select, { target: { value: 'on' } })
+    expect(select.value).toBe('on')
+    await waitFor(() => expect(screen.getByText(en['settings.saveFailed'])).toBeTruthy())
+    await waitFor(() => expect(select.value).toBe('off'))
+  })
+
+  it('clears an explicit model that is no longer installed without asking to save', async () => {
     const stale = status({
       settings: { ...status().settings, model: 'gone_q8' },
       modelId: '',
@@ -640,10 +684,7 @@ describe('SettingsPage', () => {
     const modelSelect = await screen.findByLabelText(en['settings.modelLabel']) as HTMLSelectElement
     expect(modelSelect.value).toBe('')
     expect(screen.getByText(en['settings.modelExplicitMissing'])).toBeTruthy()
-    const save = screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement
-    expect(save.disabled).toBe(false)
-    fireEvent.click(save)
-    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ model: '' }))
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ model: '' }), { timeout: 3000 })
   })
 
   it('starts a listed download, shows progress, and selects the finished model', async () => {
@@ -653,11 +694,20 @@ describe('SettingsPage', () => {
       downloads: [],
       download: { state: 'done', packageId: beta.id, label: beta.label, percent: 100 },
     })
+    const savedDone = status({
+      models: [parakeet, beta, qwen],
+      downloads: [],
+      download: { state: 'done', packageId: beta.id, label: beta.label, percent: 100 },
+      settings: { ...status().settings, model: beta.id },
+      modelId: beta.id,
+      autoModel: false,
+    })
     let calls = 0
     apiMocks.fetchStatus.mockReset().mockImplementation(async () => {
       calls += 1
       if (calls === 1) return status()
-      return calls === 2 ? running : done
+      if (calls === 2) return running
+      return calls === 3 ? done : savedDone
     })
     renderPage()
     const downloadSelect = await screen.findByLabelText(en['settings.downloadLabel']) as HTMLSelectElement
@@ -667,7 +717,10 @@ describe('SettingsPage', () => {
     const progress = await screen.findByRole('progressbar', {}, { timeout: 3000 })
     expect(progress.getAttribute('aria-valuenow')).toBe('40')
     expect(screen.getByRole('button', { name: en['settings.downloadCancel'] })).toBeTruthy()
-    await waitFor(() => expect(screen.getByText('Beta ASR Q8 is ready. Save settings to use it.')).toBeTruthy(), { timeout: 4000 })
+    await waitFor(() => expect(screen.getByText('Beta ASR Q8 is ready and selected.')).toBeTruthy(), { timeout: 4000 })
+    // Finishing the download selects the model through the same automatic
+    // save as picking it in the selector.
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ model: beta.id }))
     const modelSelect = screen.getByLabelText(en['settings.modelLabel']) as HTMLSelectElement
     expect(modelSelect.value).toBe(beta.id)
   })
@@ -781,7 +834,7 @@ describe('SettingsPage', () => {
     const cli = await screen.findByLabelText(en['settings.cliLabel']) as HTMLInputElement
     expect(cli.disabled).toBe(true)
     expect(screen.getByText(en['settings.readOnly'])).toBeTruthy()
-    expect((screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: en['settings.save'] })).toBeNull()
   })
 
   it('formats byte sizes with a unit a person can decide with', () => {
@@ -944,7 +997,7 @@ describe('SettingsPage', () => {
       fireEvent.change(cli, { target: { value: 'E:/moved/audiocpp_cli.exe' } })
       expect(await screen.findByText(en['settings.diagnosticUnsaved'])).toBeTruthy()
 
-      fireEvent.click(screen.getByRole('button', { name: en['settings.save'] }))
+      fireEvent.blur(cli)
       await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ cliPath: 'E:/moved/audiocpp_cli.exe' }))
       expect(await screen.findByText(en['settings.diagnosticStale'])).toBeTruthy()
       const preview = container.querySelector('textarea.vc-diagnosticText') as HTMLTextAreaElement

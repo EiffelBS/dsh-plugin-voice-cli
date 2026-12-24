@@ -186,13 +186,30 @@ function requestOptionsOf(spec: RawSpec): Array<Record<string, unknown>> {
 }
 
 /**
- * Built-in voices a spec declares for read-aloud: the `voice_id` request
- * option's enum and default when present, otherwise the `ui` block's
- * `builtin_voices`/`default_voice`. A blend expression (`a+b`) is never a
- * declared voice — only the exact enum entries are offered, so a stored
- * selection always names one real packaged voice.
+ * Built-in voices a spec declares for read-aloud: the `ui` block's
+ * `builtin_voices`/`default_voice` when present (the list the binary
+ * accepts), otherwise the `voice_id` request option's enum and default.
+ * A blend expression (`a+b`) is never a declared voice — only exact
+ * listed entries are offered, so a stored selection always names one
+ * real packaged voice.
  */
 function specVoices(spec: RawSpec): { voices: string[]; defaultVoice: string } {
+  // The spec's curated `ui.builtin_voices` list wins: it matches the voice
+  // table the binary actually accepts. The `voice_id` request enum can be
+  // far larger (hundreds of case/language variants for KittenTTS) with ids
+  // the binary rejects as unknown, which silently fell back to the default
+  // voice. The enum remains the fallback for families without a ui list.
+  if (typeof spec.ui === 'object' && spec.ui !== null) {
+    const ui = spec.ui as { builtin_voices?: unknown; default_voice?: unknown }
+    const voices = stringList(ui.builtin_voices)
+    if (voices.length > 0) {
+      const declaredDefault = text(ui.default_voice)
+      return {
+        voices,
+        defaultVoice: declaredDefault !== '' && voices.includes(declaredDefault) ? declaredDefault : voices[0]!,
+      }
+    }
+  }
   const voiceOption = requestOptionsOf(spec).find(entry => entry.name === 'voice_id')
   if (voiceOption !== undefined) {
     const voices = stringList(voiceOption.values)
@@ -202,15 +219,6 @@ function specVoices(spec: RawSpec): { voices: string[]; defaultVoice: string } {
         voices,
         defaultVoice: declaredDefault !== '' && voices.includes(declaredDefault) ? declaredDefault : voices[0]!,
       }
-    }
-  }
-  if (typeof spec.ui === 'object' && spec.ui !== null) {
-    const ui = spec.ui as { builtin_voices?: unknown; default_voice?: unknown }
-    const voices = stringList(ui.builtin_voices)
-    const declaredDefault = text(ui.default_voice)
-    return {
-      voices,
-      defaultVoice: declaredDefault !== '' && voices.includes(declaredDefault) ? declaredDefault : (voices[0] ?? ''),
     }
   }
   return { voices: [], defaultVoice: '' }

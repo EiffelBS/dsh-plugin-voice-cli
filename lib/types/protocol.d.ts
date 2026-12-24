@@ -320,8 +320,9 @@ export interface VoiceCliStatus {
     catalog: CatalogView;
     /**
      * Automatic-detection suggestion, present only while no program path is
-     * configured. It is a proposal for the settings field, not a saved setting:
-     * dictation still requires saving it.
+     * configured. It is a proposal for the settings field, not a saved setting
+     * by itself; the settings page saves it automatically like any other
+     * change it shows.
      */
     detectedCli?: DetectedCliView;
     /** Effective installed model id, or empty when none can be used. */

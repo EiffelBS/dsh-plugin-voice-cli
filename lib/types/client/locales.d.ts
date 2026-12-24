@@ -141,11 +141,11 @@ export declare const en: {
     readonly 'settings.ttsDownloadIntro': "Download a text-to-speech reading voice from audio.cpp’s catalog. Like the speech model, it is saved in the models folder above and runs only on this computer.";
     readonly 'settings.ttsDownloadLabel': "Reading voice to download";
     readonly 'settings.ttsDownloadButton': "Download reading voice";
-    readonly 'settings.ttsDownloadDone': "{model} is ready. Save settings to listen with it.";
+    readonly 'settings.ttsDownloadDone': "{model} is ready and selected.";
     readonly 'settings.ttsDownloadNone': "No additional reading voice is listed by this audio.cpp installation.";
     readonly 'settings.ttsInstalledHeading': "Installed reading voices";
     readonly 'settings.ttsInstalledIntro': "Reading voices already on this computer. Removing one deletes its files and frees the space it uses.";
-    readonly 'settings.ttsModelInUse': "Active reading voice. To remove it, choose Automatic (or another voice) in Reading voice above and save settings first.";
+    readonly 'settings.ttsModelInUse': "Active reading voice. To remove it, choose Automatic (or another voice) in Reading voice above.";
     readonly 'settings.advanced': "Advanced";
     readonly 'settings.dictationModeLabel': "How the dictation shortcut works";
     readonly 'settings.dictationModeToggle': "Press once to start, press again to stop";
@@ -209,7 +209,7 @@ export declare const en: {
     readonly 'settings.saving': "Saving…";
     readonly 'settings.saved': "Settings saved.";
     readonly 'settings.saveFailed': "Could not save settings. Try again.";
-    readonly 'settings.downloadBusySave': "A model is downloading. Wait for it to finish before saving.";
+    readonly 'settings.downloadBusySave': "A model is downloading. Your changes will be saved when it finishes.";
     readonly 'settings.readOnly': "Settings are read-only in this profile.";
     readonly 'settings.cliFound': "Found audio.cpp {version}.";
     readonly 'settings.cliMissing': "No audio.cpp program was found at this path.";
@@ -224,7 +224,7 @@ export declare const en: {
     readonly 'settings.downloading': "Downloading {model}…";
     readonly 'settings.downloadingUnknown': "Downloading model…";
     readonly 'settings.downloadCancel': "Cancel download";
-    readonly 'settings.downloadDone': "{model} is ready. Save settings to use it.";
+    readonly 'settings.downloadDone': "{model} is ready and selected.";
     readonly 'settings.downloadFailed': "The model download failed. Check your connection and try again.";
     readonly 'settings.downloadAlreadyRunning': "A model is already downloading.";
     readonly 'settings.downloadCancelled': "Download cancelled.";
@@ -245,11 +245,11 @@ export declare const en: {
     readonly 'settings.removeConfirm': "Remove {model}? Its files will be deleted from this computer, freeing {size}.";
     readonly 'settings.removeConfirmNoSize': "Remove {model}? Its files will be deleted from this computer.";
     readonly 'settings.removeConfirmButton': "Remove model";
-    readonly 'settings.modelInUse': "Active model. To remove it, choose Automatic (or another model) in Recognition model above and save settings first.";
+    readonly 'settings.modelInUse': "Active model. To remove it, choose Automatic (or another model) in Recognition model above.";
     readonly 'settings.modelRemoved': "{model} removed.";
     readonly 'settings.modelRemovedFreed': "{model} removed, freeing {size}.";
     readonly 'settings.modelRemoveFailed': "Could not remove {model}. Try again.";
-    readonly 'settings.modelActiveCannotRemove': "That model is currently selected. Choose Automatic above, save settings, then remove it.";
+    readonly 'settings.modelActiveCannotRemove': "That model is currently selected. Choose Automatic above, then remove it.";
     readonly 'settings.downloadNeedsSize': "This model needs about {size} of space.";
     readonly 'settings.downloadSpaceFree': "{free} is free where models are stored.";
     readonly 'settings.downloadInsufficientSpace': "Not enough space: this model needs about {size}, but only {free} is free where models are stored. Remove another model or free up space, then try again.";
@@ -295,7 +295,7 @@ export declare const en: {
     readonly 'settings.diagnosticSetupIssue': "Setup problem: {value}";
     readonly 'settings.diagnosticIssueNone': "none (ready to dictate)";
     readonly 'settings.diagnosticBannerHint': "Copy a diagnostic for a bug report";
-    readonly 'settings.diagnosticUnsaved': "Unsaved changes below are not included — save settings first, then copy again.";
+    readonly 'settings.diagnosticUnsaved': "Changes that have not been saved yet are not included.";
     readonly 'settings.diagnosticStale': "Settings have changed since this diagnostic was copied. Copy it again for an up-to-date report.";
     readonly 'settings.diagnosticIssueModelNone': "No compatible speech model is installed.";
     readonly 'settings.diagnosticIssueModelMissing': "The selected speech model is not installed in the models folder.";

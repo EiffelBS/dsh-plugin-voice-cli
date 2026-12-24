@@ -69,6 +69,9 @@ type PathField = 'cliPath' | 'modelsRoot'
 type PathNotice = { field: PathField; key: string }
 type DetectNotice = { tone: 'ok' | 'info' | 'error'; key: string; version?: string }
 
+/** Typing pause after which a text/path field saves without waiting for blur. */
+const TEXT_SAVE_DEBOUNCE_MS = 600
+
 /**
  * Human-readable byte size for model footprints and free space: the number
  * a person decides with, shown with its unit. Binary units, one decimal.
@@ -165,7 +168,8 @@ function initialDraft(status: VoiceCliStatus): VoiceCliSettings {
     }
   }
   // Offer the first verified program the Host found while the saved path is
-  // empty. The field stays editable; saving is what applies it.
+  // empty. The field stays editable; the automatic save applies it like any
+  // other change (see the first-ready-render save below).
   if (draft.cliPath === '' && status.detectedCli !== undefined) {
     draft = { ...draft, cliPath: status.detectedCli.path }
   }
@@ -245,6 +249,16 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const [guidedFallback, setGuidedFallback] = useState<{ topic: GuidedInstallTopic; text: string } | null>(null)
   const diagnosticSectionRef = useRef<HTMLElement | null>(null)
   const diagnosticCopyRef = useRef<HTMLButtonElement | null>(null)
+  // Synchronous mirrors of the latest status/draft for the save loop: state
+  // updates are asynchronous, but a burst of changes must compute each patch
+  // from the newest values, never from a stale render.
+  const statusRef = useRef<VoiceCliStatus | null>(null)
+  const draftRef = useRef<VoiceCliSettings | null>(null)
+  const saveTimerRef = useRef<number | null>(null)
+  const saveRunningRef = useRef(false)
+  const downloadRunningRef = useRef(false)
+  const unmountedRef = useRef(false)
+  const initialSyncDoneRef = useRef(false)
   const previousDownloadState = useRef<string>('idle')
   // Package id of a speech-detection download started from the silence-stop
   // field: finishing it must not select it as the speech-recognition model.
@@ -265,10 +279,17 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const refresh = useCallback(async (force: boolean, preserveDraft: boolean, signal?: AbortSignal): Promise<VoiceCliStatus | undefined> => {
     try {
       const next = await fetchStatus(force, signal)
+      statusRef.current = next
+      downloadRunningRef.current = next.download.state === 'running'
       setStatus(next)
       setLoadState('ready')
       if (!preserveDraft) setDetectNotice(null)
-      setDraft(previous => (preserveDraft && previous !== null ? previous : initialDraft(next)))
+      // A preserved draft is kept verbatim (the user may be typing through a
+      // background refresh); a fresh draft comes from initialDraft, whose
+      // own cleanups are then saved like any other change.
+      const nextDraft = preserveDraft && draftRef.current !== null ? draftRef.current : initialDraft(next)
+      draftRef.current = nextDraft
+      setDraft(nextDraft)
       setDownloadId(previous => (next.downloads.some(option => option.id === previous) ? previous : (next.downloads[0]?.id ?? '')))
       setTtsDownloadId(previous => (next.ttsDownloads.some(option => option.id === previous) ? previous : (next.ttsDownloads[0]?.id ?? '')))
       return next
@@ -278,6 +299,154 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
       return undefined
     }
   }, [])
+
+  /**
+   * Replace the draft everywhere at once: the ref is what the save loop and
+   * the dependent-reset patches read synchronously, the state re-renders.
+   */
+  const applyDraft = useCallback((next: VoiceCliSettings): void => {
+    draftRef.current = next
+    setDraft(next)
+  }, [])
+
+  const clearSaveTimer = useCallback((): void => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = null
+    }
+  }, [])
+
+  /**
+   * The one save pipeline. Every change — selector picks, typed paths after
+   * their debounce, blur flushes, programmatic picks — lands here with the
+   * full normalized draft, and only the keys that differ from the last
+   * saved Host status travel as the patch (the same diff the old manual
+   * Save sent, dependent resets included via updateField). Saves are
+   * serialized: while one is in flight, further edits only move the draft,
+   * and the loop picks them up as the next patch. A successful save reads
+   * the fresh Host status back, exactly as the manual Save did, so every
+   * action that depends on saved settings sees current values. A failed
+   * save restores the previously saved values for the keys it carried
+   * (unless the user already changed them again) and shows the error:
+   * the page never claims a value is saved when it is not.
+   */
+  const runSaveLoop = useCallback(async (): Promise<void> => {
+    if (saveRunningRef.current) return
+    saveRunningRef.current = true
+    setSaving(true)
+    try {
+      for (;;) {
+        if (unmountedRef.current) return
+        const status = statusRef.current
+        const draft = draftRef.current
+        if (status === null || draft === null || !status.editable) return
+        // The Host refuses config saves while a download runs: keep the
+        // edits pending (the footer says so) and flush when it ends.
+        if (downloadRunningRef.current) return
+        const normalized = normalizeSettings(draft)
+        const patch: ConfigSaveRequest = {}
+        for (const key of SETTINGS_KEYS) {
+          if (normalized[key] !== status.settings[key]) patch[key] = normalized[key]
+        }
+        if (Object.keys(patch).length === 0) return
+        const attemptedRaw = draft
+        setSaveNotice(null)
+        try {
+          await saveSettings(patch)
+        } catch (error) {
+          if (unmountedRef.current) return
+          if (failureCode(error) === 'download-busy') {
+            // A download started between the check above and the POST: the
+            // choice stays in the draft and is flushed when it ends.
+            return
+          }
+          const current = draftRef.current
+          if (current !== null) {
+            const restored = { ...current }
+            for (const key of Object.keys(patch) as SettingsKey[]) {
+              if (current[key] === attemptedRaw[key] || current[key] === normalized[key]) {
+                restored[key] = status.settings[key]
+              }
+            }
+            applyDraft(restored)
+          }
+          setSaveNotice({ tone: 'error', key: 'settings.saveFailed' })
+          return
+        }
+        if (unmountedRef.current) return
+        const next = await refresh(true, true)
+        if (unmountedRef.current) return
+        const current = draftRef.current
+        if (current !== null) {
+          // Adopt the saved values for keys untouched since the attempt;
+          // keys edited in flight keep the user's newer draft values and
+          // are picked up by the next loop pass.
+          const savedValues = next !== undefined ? next.settings : { ...status.settings, ...patch }
+          const reconciled = { ...current }
+          for (const key of SETTINGS_KEYS) {
+            if (current[key] === attemptedRaw[key] || current[key] === normalized[key]) {
+              reconciled[key] = savedValues[key]
+            }
+          }
+          if (next === undefined) {
+            // The save landed but the fresh status could not be read: keep
+            // the attempted values as the locally known saved baseline
+            // until the next successful refresh replaces them.
+            const baseline = { ...status, settings: { ...status.settings, ...patch } }
+            statusRef.current = baseline
+            setStatus(baseline)
+          }
+          applyDraft(reconciled)
+        }
+        setSaveNotice({ tone: 'ok', key: 'settings.saved' })
+        // A text edit made while this save was in flight has its own
+        // debounce timer; let it fire instead of persisting a half-typed
+        // value right now.
+        if (saveTimerRef.current !== null) return
+        // Otherwise loop: edits made in flight become the next patch.
+      }
+    } finally {
+      saveRunningRef.current = false
+      if (!unmountedRef.current) setSaving(false)
+    }
+  }, [applyDraft, refresh])
+
+  /** Save pending changes now (selectors already saved stay saved). */
+  const flushSave = useCallback((): void => {
+    clearSaveTimer()
+    if (saveRunningRef.current || unmountedRef.current) return
+    if (downloadRunningRef.current) return
+    void runSaveLoop()
+  }, [clearSaveTimer, runSaveLoop])
+
+  /** Save typed text/paths after a short pause, coalescing keystrokes. */
+  const scheduleDeferredSave = useCallback((): void => {
+    clearSaveTimer()
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null
+      flushSave()
+    }, TEXT_SAVE_DEBOUNCE_MS)
+  }, [clearSaveTimer, flushSave])
+
+  useEffect(() => () => {
+    unmountedRef.current = true
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current)
+  }, [])
+
+  // The draft prepared by initialDraft on load (the detected program while
+  // none is saved, a stale saved model/voice cleaned up) already differs
+  // from the saved settings before the user touches anything. With no Save
+  // button left, that difference would sit pending forever, so the first
+  // ready render schedules the same deferred save a typed field gets.
+  useEffect(() => {
+    if (initialSyncDoneRef.current || status === null || draft === null) return
+    initialSyncDoneRef.current = true
+    if (!status.editable) return
+    const normalized = normalizeSettings(draft)
+    if (SETTINGS_KEYS.some(key => normalized[key] !== status.settings[key])) {
+      scheduleDeferredSave()
+    }
+  }, [draft, scheduleDeferredSave, status])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -305,7 +474,8 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
       if (packageId !== '' && packageId === ttsDownloadRef.current) {
         ttsDownloadRef.current = ''
         vadDownloadRef.current = ''
-        setDraft(previousDraft => (previousDraft === null ? previousDraft : { ...previousDraft, ttsModel: packageId, ttsVoice: '' }))
+        const currentDraft = draftRef.current
+        if (currentDraft !== null) applyDraft({ ...currentDraft, ttsModel: packageId, ttsVoice: '' })
         setDownloadNotice({ tone: 'ok', key: 'settings.ttsDownloadDone', model: modelLabel })
       } else if (packageId !== '' && packageId === vadDownloadRef.current) {
         vadDownloadRef.current = ''
@@ -314,9 +484,8 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
       } else {
         vadDownloadRef.current = ''
         ttsDownloadRef.current = ''
-        if (packageId !== '') {
-          setDraft(previousDraft => (previousDraft === null ? previousDraft : { ...previousDraft, model: packageId }))
-        }
+        const currentDraft = draftRef.current
+        if (packageId !== '' && currentDraft !== null) applyDraft({ ...currentDraft, model: packageId })
         setDownloadNotice({ tone: 'ok', key: 'settings.downloadDone', model: modelLabel })
       }
     } else if (current === 'failed') {
@@ -328,9 +497,15 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
       ttsDownloadRef.current = ''
       setDownloadNotice({ tone: 'info', key: 'settings.downloadCancelled' })
     }
-  }, [status?.download.state])
+    // The download that blocked saves is over: apply the selection the
+    // finished download just made, plus anything typed/changed meanwhile.
+    flushSave()
+  }, [applyDraft, flushSave, status?.download.state])
 
   const normalizedDraft = useMemo(() => (draft === null ? null : normalizeSettings(draft)), [draft])
+  // Normalized draft versus the last saved Host settings. With automatic
+  // saving this no longer means "forgot to click Save": it means not saved
+  // yet — a typing pause, a save in flight, or a running download.
   const dirty = normalizedDraft !== null && status !== null
     && SETTINGS_KEYS.some(key => normalizedDraft[key] !== status.settings[key])
 
@@ -366,50 +541,34 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
     void refresh(true, false)
   }, [refresh])
 
-  const updateField = useCallback((key: SettingsKey, value: string): void => {
+  /**
+   * Apply one field change to the draft, dependent resets included, then
+   * save through the one pipeline: selectors/toggles at once, typed
+   * text/paths (`deferred`) after the typing pause or on blur. Complete
+   * values from a picker, a paste, or detection save at once too.
+   */
+  const updateField = useCallback((key: SettingsKey, value: string, deferred = false): void => {
     setSaveNotice(null)
     if (key === 'cliPath') setDetectNotice(null)
-    setDraft(previous => {
-      if (previous === null) return previous
-      const next = { ...previous, [key]: value }
-      // Dependent values (language, built-in voice, reading language) follow
-      // the same resets as the quick options popup: see model-selection.ts.
-      if (key === 'model' && status !== null) Object.assign(next, speechModelPatch(status, value, next.language))
-      if (key === 'ttsModel' && status !== null) Object.assign(next, readingVoicePatch(status, value, next.ttsVoice, next.ttsLanguage))
-      return next
-    })
-  }, [status])
-
-  const submit = useCallback(async (): Promise<void> => {
-    if (draft === null || status === null || saving) return
-    const normalized = normalizeSettings(draft)
-    setDraft(normalized)
-    const patch: ConfigSaveRequest = {}
-    for (const key of SETTINGS_KEYS) {
-      if (normalized[key] !== status.settings[key]) patch[key] = normalized[key]
-    }
-    if (Object.keys(patch).length === 0) return
-    setSaving(true)
-    setSaveNotice(null)
-    try {
-      await saveSettings(patch)
-      setSaveNotice({ tone: 'ok', key: 'settings.saved' })
-      await refresh(true, false)
-    } catch (error) {
-      const code = failureCode(error)
-      setSaveNotice({
-        tone: 'error',
-        key: code === 'download-busy' ? 'settings.downloadBusySave' : 'settings.saveFailed',
-      })
-    } finally {
-      setSaving(false)
-    }
-  }, [draft, refresh, saving, status])
+    const previous = draftRef.current
+    if (previous === null) return
+    const next = { ...previous, [key]: value }
+    // Dependent values (language, built-in voice, reading language) follow
+    // the same resets as the quick options popup: see model-selection.ts.
+    const currentStatus = statusRef.current
+    if (key === 'model' && currentStatus !== null) Object.assign(next, speechModelPatch(currentStatus, value, next.language))
+    if (key === 'ttsModel' && currentStatus !== null) Object.assign(next, readingVoicePatch(currentStatus, value, next.ttsVoice, next.ttsLanguage))
+    applyDraft(next)
+    if (deferred) scheduleDeferredSave()
+    else flushSave()
+  }, [applyDraft, flushSave, scheduleDeferredSave])
 
   const handleSubmit = useCallback((event: FormEvent<HTMLFormElement>): void => {
+    // No Save button any more: Enter inside a text field flushes its
+    // pending value instead of submitting anything.
     event.preventDefault()
-    void submit()
-  }, [submit])
+    flushSave()
+  }, [flushSave])
 
   const startPackageDownload = useCallback(async (packageId: string): Promise<void> => {
     if (packageId === '' || downloadBusy || status === null) return
@@ -570,7 +729,9 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   }
 
   const canEdit = status.editable
-  const lockedForEdit = !canEdit || saving
+  // Saving no longer locks the fields: the save loop serializes patches, so
+  // the user can keep typing or picking while one is in flight.
+  const lockedForEdit = !canEdit
   const running = downloadState === 'running'
   const managerReady = status.manager.state === 'ready'
   const acceptsLanguage = draftModel?.acceptsLanguage === true
@@ -666,7 +827,8 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
 
   const handlePathInput = (field: PathField, value: string): void => {
     setPathNotice(null)
-    updateField(field, value)
+    // Typed paths save after a typing pause or on blur, never mid-word.
+    updateField(field, value, true)
   }
 
   const runDetect = async (): Promise<void> => {
@@ -891,7 +1053,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
           </span>
         </div>
 
-        <form className="vc-form" onSubmit={handleSubmit} noValidate>
+        <form className="vc-form" onSubmit={handleSubmit} noValidate aria-busy={saving || undefined}>
           <div className="vc-field">
             <label className="vc-fieldLabel" htmlFor={`${baseId}-cli`}>{t('settings.cliLabel')}</label>
             <div className="vc-fieldControl">
@@ -903,6 +1065,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                   value={draft.cliPath}
                   placeholder={t('settings.cliPlaceholder')}
                   onChange={(event) => handlePathInput('cliPath', event.target.value)}
+                  onBlur={() => flushSave()}
                   disabled={lockedForEdit}
                   spellCheck={false}
                   autoComplete="off"
@@ -977,6 +1140,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                   value={draft.modelsRoot}
                   placeholder={t('settings.modelsRootPlaceholder')}
                   onChange={(event) => handlePathInput('modelsRoot', event.target.value)}
+                  onBlur={() => flushSave()}
                   disabled={lockedForEdit}
                   spellCheck={false}
                   autoComplete="off"
@@ -1352,7 +1516,8 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                     type="text"
                     value={draft.pythonPath}
                     placeholder={t('settings.pythonPlaceholder')}
-                    onChange={(event) => updateField('pythonPath', event.target.value)}
+                    onChange={(event) => updateField('pythonPath', event.target.value, true)}
+                    onBlur={() => flushSave()}
                     disabled={lockedForEdit}
                     spellCheck={false}
                     autoComplete="off"
@@ -1369,7 +1534,8 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                     type="text"
                     value={draft.modelManagerPath}
                     placeholder={t('settings.managerPlaceholder')}
-                    onChange={(event) => updateField('modelManagerPath', event.target.value)}
+                    onChange={(event) => updateField('modelManagerPath', event.target.value, true)}
+                    onBlur={() => flushSave()}
                     disabled={lockedForEdit}
                     spellCheck={false}
                     autoComplete="off"
@@ -1381,21 +1547,18 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
           </details>
 
           <div className="vc-settingsFooter">
-            <button
-              type="submit"
-              className="vc-primary"
-              disabled={!canEdit || saving || !dirty || running}
-            >
-              {t(saving ? 'settings.saving' : 'settings.save')}
-            </button>
-            {saveNotice !== null && (
+            {saveNotice?.tone === 'error' ? (
+              <p className="vc-errorText" role="alert">{t(saveNotice.key)}</p>
+            ) : saving || dirty ? (
+              <p className="vc-help" role="status">{t('settings.saving')}</p>
+            ) : saveNotice !== null ? (
               <p
-                className={saveNotice.tone === 'ok' ? 'vc-successText' : 'vc-errorText'}
-                role={saveNotice.tone === 'ok' ? 'status' : 'alert'}
+                className="vc-successText"
+                role="status"
               >
                 {t(saveNotice.key)}
               </p>
-            )}
+            ) : null}
             {!canEdit && <p className="vc-help">{t('settings.readOnly')}</p>}
             {running && <p className="vc-help">{t('settings.downloadBusySave')}</p>}
           </div>

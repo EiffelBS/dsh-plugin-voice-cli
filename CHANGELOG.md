@@ -7,6 +7,14 @@ Installation and setup guidance lives in [`README.md`](README.md).
 
 ### Added
 
+- **Settings save themselves.** The settings page no longer has a Save
+  button: choices (models, voices, languages, modes) apply the moment you
+  pick them, and typed paths save after a short pause or when you leave the
+  field, so a half-typed path is never stored. The bottom of the form shows
+  **Saving…** / **Settings saved.** as things happen; if a save fails, the
+  previous value comes back and the error is shown right there — the page
+  never pretends an unsaved value is in effect. Changes made while a model
+  downloads are kept and saved as soon as the download finishes.
 - **Guided installation sessions.** When a prerequisite is missing — Python 3
   for model downloads, or the audio.cpp program itself — the settings page
   now offers to open a new DSH session with step-by-step installation

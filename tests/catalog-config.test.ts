@@ -695,6 +695,16 @@ describe('reading voice (TTS) catalog', () => {
     expect(parsed?.defaultVoice).toBe('F1')
   })
 
+  it('prefers the curated ui voice list over a larger voice_id enum', () => {
+    // KittenTTS declares hundreds of enum variants the binary rejects as
+    // unknown voice ids; its ui list is the subset the binary accepts.
+    const parsed = parseTtsSpec(ttsSpec({
+      ui: { builtin_voices: ['Bella', 'Leo'], default_voice: 'Leo' },
+    }))
+    expect(parsed?.voices).toEqual(['Bella', 'Leo'])
+    expect(parsed?.defaultVoice).toBe('Leo')
+  })
+
   it('reports installed reading voices apart from ASR and offers missing families for download', () => {
     const root = tempDir()
     const cliDir = join(root, 'release')
