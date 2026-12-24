@@ -5,6 +5,7 @@ export declare const en: {
     readonly starting: "Preparing the microphone…";
     readonly recording: "Recording…";
     readonly recordingLeft: "{time} left";
+    readonly pushToTalkHint: "Release the shortcut key when you are done speaking.";
     readonly transcribing: "Transcribing…";
     readonly cancel: "Cancel";
     readonly stop: "Stop and transcribe";
@@ -106,6 +107,10 @@ export declare const en: {
     readonly 'settings.backendAutoCurrent': "Currently using {backend}.";
     readonly 'settings.backendHelp': "Where the model runs. Automatic prefers the fastest available device.";
     readonly 'settings.advanced': "Advanced";
+    readonly 'settings.dictationModeLabel': "How the dictation shortcut works";
+    readonly 'settings.dictationModeToggle': "Press once to start, press again to stop";
+    readonly 'settings.dictationModePushToTalk': "Hold to speak, release to transcribe";
+    readonly 'settings.dictationModeHelp': "With push-to-talk, hold the dictation shortcut while you speak and let go of its main key to transcribe. If a release is missed, for example when the window lost focus, use the stop button — or the maximum recording length, which still applies.";
     readonly 'settings.maxDurationLabel': "Maximum recording length";
     readonly 'settings.maxDurationHelp': "How long one dictation may run. Recording stops cleanly at this length and transcribes what was recorded. Longer dictations take proportionally longer to transcribe, and some models work less accurately on very long recordings.";
     readonly 'settings.maxDuration2Minutes': "2 minutes";

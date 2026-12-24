@@ -140,6 +140,8 @@ Voice CLI registers two editable commands in DSH's shortcut catalog:
 
 On Linux Desktop the defaults are `Ctrl+Shift+D` for dictation and `Ctrl+Alt+U` for undo, because DSH reserves Space and the primary-modifier `Z` chord there. Linux Web has no default binding for these commands.
 
+By default the dictation shortcut toggles: one press starts recording, the next stops it. Under **Advanced** in the plugin settings, **How the dictation shortcut works** can switch it to push-to-talk instead: hold the shortcut while you speak and release its main key to transcribe (modifiers may come up first; only the main key ends the recording). A second press while holding does nothing. If a release is missed — for example when the window lost focus — the recording keeps running until you click the stop button or reach the maximum recording length, which applies in both modes. The microphone button and undo behave the same either way.
+
 To change them, open **Plugins → Voice CLI** and select **Open keyboard shortcuts** below **Voice dictation**. The same dialog opens from DSH's **Settings → General** keyboard shortcuts row, or with `Ctrl+/` (`⌘/` on macOS) when no settings or other modal dialog is open. Search for **Voice CLI**, select a command row, and record a new combination; the same dialog can clear a binding or restore its default. The commands work while the DSH window is focused and a Voice CLI composer is visible; they are not operating-system-wide global hotkeys and are ignored while a modal or terminal owns input.
 
 ## Privacy and security
@@ -172,6 +174,7 @@ To change them, open **Plugins → Voice CLI** and select **Open keyboard shortc
 | `maxDurationSeconds` | `120` | Maximum recording length in seconds: `120` (2 minutes), `300` (5 minutes), or `600` (10 minutes). Recording stops cleanly at this length and transcribes what was recorded; values outside the set fall back to `120`. |
 | `persistentServer` | `off` | `on` keeps `audiocpp_server` (beside the CLI or in the install layout) warm with the selected model/backend between dictations, bound to loopback on a free port, and verifies it reports the exact model before use. Any failure falls back to one-shot `audiocpp_cli`. The warm server stops when settings are saved, a download starts, a model is removed, or the plugin unloads. |
 | `idleUnloadMs` | `600000` | Idle-unload delay in milliseconds for the persistent server: `0` (never unload), `60000` (1 minute), `300000` (5 minutes), `600000` (10 minutes, the default), or `1800000` (30 minutes). Passed to `audiocpp_server` as `--idle-unload-ms` (with `--max-loaded-models 1`); after that long without dictation the server drops the resident model and the next dictation reloads it. Only applies while `persistentServer` is `on`; values outside the set fall back to `600000`. |
+| `dictationMode` | `toggle` | `push-to-talk` makes the dictation shortcut hold-to-talk: holding it records and releasing its main key stops and transcribes (a missed release falls back to the stop button and the maximum recording length). `toggle` (the default) keeps press-to-start, press-to-stop; values outside the set fall back to `toggle`. |
 
 Settings are volatile: saving them applies immediately without restarting the Host plugin.
 

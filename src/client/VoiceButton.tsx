@@ -1,7 +1,7 @@
 /** Composer microphone activity: dictation, draft insertion, and undo of the last transcript. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
-import { DEFAULT_RECORDING_SECONDS, type VoiceCliStatus } from '../protocol.ts'
+import { DEFAULT_RECORDING_SECONDS, normalizeDictationMode, type DictationMode, type VoiceCliStatus } from '../protocol.ts'
 import { failureCode, fetchStatus, transcribeWav } from './api.ts'
 import {
   copyTextToClipboard,
@@ -9,6 +9,7 @@ import {
   editorSelectionRange,
   findDraftEditor,
   focusDraftEditor,
+  isModifierKeyCode,
   registerVoiceControl,
   type VoiceControl,
 } from './controls.ts'
@@ -174,6 +175,14 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   const historyCloseRef = useRef<HTMLButtonElement>(null)
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const historyViaKeyboardRef = useRef(false)
+  // Push-to-talk run state. The dictation mode is refreshed by every status
+  // fetch (mount warm-up and dictation start); pushToTalk* describe the run
+  // in flight and are only set when it began from a shortcut press.
+  const dictationModeRef = useRef<DictationMode>('toggle')
+  const pushToTalkRef = useRef(false)
+  const pushToTalkMainKeyRef = useRef<string | undefined>(undefined)
+  const pushToTalkReleasedRef = useRef(false)
+  const shortcutStartedRef = useRef(false)
 
   const clearTimers = useCallback((): void => {
     if (timerRef.current !== undefined) {
@@ -201,8 +210,16 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     releaseResources()
   }, [releaseResources])
 
+  const clearPushToTalk = useCallback((): void => {
+    pushToTalkRef.current = false
+    pushToTalkMainKeyRef.current = undefined
+    pushToTalkReleasedRef.current = false
+    shortcutStartedRef.current = false
+  }, [])
+
   const resetToIdle = useCallback((): void => {
     cancelActive()
+    clearPushToTalk()
     pendingRef.current = undefined
     spanRef.current = undefined
     setPending(undefined)
@@ -211,16 +228,17 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     setHistoryOpen(false)
     setConfirmClear(false)
     setPhase('idle')
-  }, [cancelActive])
+  }, [cancelActive, clearPushToTalk])
 
   const showFeedback = useCallback((next: Feedback): void => {
     cancelActive()
+    clearPushToTalk()
     setPending(undefined)
     pendingRef.current = undefined
     setElapsed(0)
     setFeedback(next)
     setPhase('feedback')
-  }, [cancelActive])
+  }, [cancelActive, clearPushToTalk])
 
   const captureSpan = useCallback((): unknown => {
     try {
@@ -289,6 +307,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
       if (run !== generation.current) return
       recorderRef.current = undefined
       if (error instanceof RecorderError && (error.kind === 'cancelled' || error.kind === 'empty')) {
+        clearPushToTalk()
         if (error.kind === 'empty') showFeedback({ key: 'captureFailed', tone: 'error', action: 'retry' })
         return
       }
@@ -325,6 +344,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
         focusDraftEditor(editor)
         generation.current += 1
         spanRef.current = undefined
+        clearPushToTalk()
         rememberUndo(trimmed, nextRevision)
         setAnnouncement('')
         setFeedback(null)
@@ -333,6 +353,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
         generation.current += 1
         pendingRef.current = trimmed
         setPending(trimmed)
+        clearPushToTalk()
         setFeedback({ key: 'conflict', tone: 'info', action: 'insert' })
         setPhase('feedback')
       }
@@ -347,7 +368,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
         longAudio: wav.size > 44 + DEFAULT_RECORDING_SECONDS * 32000,
       }))
     }
-  }, [captureRevision, clearTimers, inputActions, locateEditor, rememberUndo, showFeedback])
+  }, [captureRevision, clearPushToTalk, clearTimers, inputActions, locateEditor, rememberUndo, showFeedback])
 
   const beginDictation = useCallback(async (): Promise<void> => {
     if (locked) return
@@ -377,6 +398,14 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
       showFeedback({ key: 'setupNeeded', tone: 'error', action: 'settings' })
       return
     }
+    // The freshest setting wins for this run: a shortcut-started run in
+    // push-to-talk mode watches for the main-key release, while a run the
+    // setting now places back in toggle mode leaves stopping to the next
+    // press (or the stop button).
+    const mode = normalizeDictationMode(status.settings?.dictationMode)
+    dictationModeRef.current = mode
+    if (mode === 'push-to-talk' && shortcutStartedRef.current) pushToTalkRef.current = true
+    else if (mode === 'toggle') pushToTalkRef.current = false
     maxDurationRef.current = status.maxDurationSeconds > 0 ? status.maxDurationSeconds : DEFAULT_RECORDING_SECONDS
     setLimitSeconds(maxDurationRef.current)
     editorRef.current = findDraftEditor(rootRef.current) ?? (editorRef.current?.isConnected ? editorRef.current : null)
@@ -413,6 +442,12 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     autoStopRef.current = setTimeout(() => {
       void finishDictation(run)
     }, Math.max(1, maxDurationRef.current) * 1000)
+    // The key may already have come up while setup was running: finish now
+    // instead of waiting for a release that will never be seen again.
+    if (pushToTalkRef.current && pushToTalkReleasedRef.current) {
+      pushToTalkReleasedRef.current = false
+      void finishDictation(run)
+    }
   }, [cancelActive, finishDictation, inputActions, locked, resolveInsertionSpan, showFeedback])
 
   const insertPending = useCallback((): void => {
@@ -466,16 +501,60 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
 
   const commandsRef = useRef<VoiceControl>({
     toggleDictation: () => undefined,
+    pressDictation: () => undefined,
+    releaseDictation: () => undefined,
+    isPushToTalk: () => false,
     undoLastTranscription: () => undefined,
     canUndo: () => false,
   })
   commandsRef.current = {
     toggleDictation: () => {
       if (locked) return
-      if (phase === 'idle') void beginDictation()
+      // In push-to-talk mode a press only ever starts; stopping is the
+      // main key's release (or the stop button), never a second press.
+      if (dictationModeRef.current === 'push-to-talk') {
+        commandsRef.current.pressDictation?.()
+        return
+      }
+      if (phase === 'idle') {
+        // Remember the shortcut origin: if the freshest setting (read by
+        // beginDictation) has since switched to push-to-talk, this run
+        // still watches for the main-key release.
+        shortcutStartedRef.current = true
+        void beginDictation()
+      }
       else if (phase === 'recording') void finishDictation()
       else if (phase === 'checking' || phase === 'starting') resetToIdle()
     },
+    pressDictation: (mainKeyCode?: string) => {
+      if (locked) return
+      // A second press while starting or recording (including key repeat
+      // from holding the chord) is ignored: it must not toggle back off.
+      if (phase !== 'idle') return
+      pushToTalkRef.current = true
+      pushToTalkMainKeyRef.current = mainKeyCode
+      pushToTalkReleasedRef.current = false
+      shortcutStartedRef.current = true
+      void beginDictation()
+    },
+    releaseDictation: (mainKeyCode?: string) => {
+      if (locked || !pushToTalkRef.current) return
+      const main = pushToTalkMainKeyRef.current
+      if (main !== undefined) {
+        // The main key is authoritative: modifiers may come up first and
+        // unrelated keys never stop the run.
+        if (mainKeyCode !== main) return
+      } else if (mainKeyCode !== undefined && isModifierKeyCode(mainKeyCode)) {
+        // The press was not captured, so the main key is unknown; a
+        // modifier release alone does not count as letting go.
+        return
+      }
+      if (phase === 'recording') void finishDictation()
+      else if (phase === 'checking' || phase === 'starting') pushToTalkReleasedRef.current = true
+      // While transcribing (or idle/feedback) the run is already stopping
+      // or stopped, so a late release changes nothing.
+    },
+    isPushToTalk: () => dictationModeRef.current === 'push-to-talk',
     undoLastTranscription: () => { void undoLastTranscription() },
     canUndo: () => canUndo,
   }
@@ -486,6 +565,9 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     if (root === null) return
     return registerVoiceControl(root, {
       toggleDictation: () => commandsRef.current.toggleDictation(),
+      pressDictation: (mainKeyCode?: string) => commandsRef.current.pressDictation?.(mainKeyCode),
+      releaseDictation: (mainKeyCode?: string) => commandsRef.current.releaseDictation?.(mainKeyCode),
+      isPushToTalk: () => commandsRef.current.isPushToTalk?.() ?? false,
       undoLastTranscription: () => commandsRef.current.undoLastTranscription(),
       canUndo: () => commandsRef.current.canUndo(),
     })
@@ -528,7 +610,9 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
   // Warm the probe cache so the first click can start recording quickly.
   useEffect(() => {
     const controller = new AbortController()
-    void fetchStatus(false, controller.signal).catch(() => undefined)
+    void fetchStatus(false, controller.signal).then(status => {
+      dictationModeRef.current = normalizeDictationMode(status.settings?.dictationMode)
+    }).catch(() => undefined)
     return () => { controller.abort() }
   }, [])
 
@@ -546,8 +630,12 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
 
   useEffect(() => {
     if (phase !== 'recording') return
-    const onBlur = (): void => { resetToIdle() }
-    const onVisibility = (): void => { if (document.hidden) resetToIdle() }
+    // Without focus the main-key release can be missed entirely. A
+    // push-to-talk run then falls back to its manual stop (the stop
+    // button, or the maximum length) instead of discarding the speech:
+    // toggle runs keep discarding on blur, unchanged.
+    const onBlur = (): void => { if (!pushToTalkRef.current) resetToIdle() }
+    const onVisibility = (): void => { if (document.hidden && !pushToTalkRef.current) resetToIdle() }
     window.addEventListener('blur', onBlur)
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
@@ -763,6 +851,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
             role="status"
             data-ending={endingSoon ? 'true' : undefined}
           >{`${t('recording')} ${formatElapsed(elapsed)} · ${t('recordingLeft', { time: formatElapsed(remaining) })}`}</span>
+          {pushToTalkRef.current && <span className="vc-help">{t('pushToTalkHint')}</span>}
           <button
             type="button"
             className="vc-round vc-round--stop"

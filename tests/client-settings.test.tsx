@@ -61,7 +61,7 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     pluginVersion: '0.1.1',
     settings: {
       cliPath: 'E:/tools/audio/audiocpp_cli.exe', modelsRoot: 'E:/models', model: '', backend: 'auto', language: 'fr',
-      pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0',
+      pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle',
     },
     editable: true,
     maxDurationSeconds: 120,
@@ -423,6 +423,25 @@ describe('SettingsPage', () => {
     expect(save.disabled).toBe(false)
     fireEvent.click(save)
     await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ persistentServer: 'on' }))
+    await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
+  })
+
+  it('saves the advanced dictation shortcut mode, toggle by default', async () => {
+    const saved = status({
+      settings: { ...status().settings, dictationMode: 'push-to-talk' },
+    })
+    apiMocks.fetchStatus.mockReset().mockResolvedValueOnce(status()).mockResolvedValueOnce(saved)
+    renderPage()
+    await screen.findByText(en['settings.ready'])
+    const select = screen.getByLabelText(en['settings.dictationModeLabel']) as HTMLSelectElement
+    expect(select.value).toBe('toggle')
+    expect([...select.options].map(option => option.value)).toEqual(['toggle', 'push-to-talk'])
+    expect(screen.getByText(en['settings.dictationModeHelp'])).toBeTruthy()
+    fireEvent.change(select, { target: { value: 'push-to-talk' } })
+    const save = screen.getByRole('button', { name: en['settings.save'] }) as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    fireEvent.click(save)
+    await waitFor(() => expect(apiMocks.saveSettings).toHaveBeenCalledWith({ dictationMode: 'push-to-talk' }))
     await waitFor(() => expect(screen.getByText(en['settings.saved'])).toBeTruthy())
   })
 

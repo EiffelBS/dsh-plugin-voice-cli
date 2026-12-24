@@ -29,7 +29,7 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     pluginVersion: PLUGIN_VERSION,
     settings: {
       cliPath: 'E:/tools/audio/audiocpp_cli.exe', modelsRoot: '', model: '', backend: 'auto', language: 'fr',
-      pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0',
+      pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle',
     },
     editable: true,
     maxDurationSeconds: 120,

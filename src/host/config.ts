@@ -1,9 +1,11 @@
 /** Plugin configuration schema and in-place readers for volatile fields. */
 import z from '@deepseek-ai/schemastery'
 import {
+  DICTATION_MODE_OPTIONS,
   IDLE_UNLOAD_OPTIONS_MS,
   PERSISTENT_SERVER_OPTIONS,
   RECORDING_DURATION_OPTIONS,
+  normalizeDictationMode,
   normalizeIdleUnloadMs,
   normalizeMaxDurationSeconds,
   normalizePersistentServer,
@@ -30,6 +32,7 @@ export interface Config {
   maxDurationSeconds?: ConfigValue<string>
   persistentServer?: ConfigValue<string>
   idleUnloadMs?: ConfigValue<string>
+  dictationMode?: ConfigValue<string>
 }
 
 export const DEFAULT_SETTINGS: VoiceCliSettings = {
@@ -43,6 +46,7 @@ export const DEFAULT_SETTINGS: VoiceCliSettings = {
   maxDurationSeconds: '120',
   persistentServer: 'off',
   idleUnloadMs: '600000',
+  dictationMode: 'toggle',
 }
 
 /** Canonical string values accepted for the recording-length setting. */
@@ -51,6 +55,8 @@ const RECORDING_DURATION_VALUES: ReadonlySet<string> = new Set(RECORDING_DURATIO
 const PERSISTENT_SERVER_VALUES: ReadonlySet<string> = new Set(PERSISTENT_SERVER_OPTIONS)
 /** Canonical string values accepted for the idle-unload setting. */
 const IDLE_UNLOAD_VALUES: ReadonlySet<string> = new Set(IDLE_UNLOAD_OPTIONS_MS.map(String))
+/** Canonical string values accepted for the dictation shortcut mode setting. */
+const DICTATION_MODE_VALUES: ReadonlySet<string> = new Set(DICTATION_MODE_OPTIONS)
 
 /** Schema exported to the DSH Loader. Every field is volatile so saving settings needs no restart. */
 export const Config = z.object({
@@ -74,6 +80,8 @@ export const Config = z.object({
     .description('Persistent audio.cpp server mode: off (default, one-shot audiocpp_cli per dictation) or on (keep audiocpp_server warm with the selected model between dictations; any server failure falls back to one-shot). Only the exact value "on" enables it.'),
   idleUnloadMs: z.string().default('600000').volatile()
     .description('Idle unload for the persistent audio.cpp server, in milliseconds: 0 (never unload the model), 60000 (1 minute), 300000 (5 minutes), 600000 (10 minutes, default), or 1800000 (30 minutes). Passed to audiocpp_server as --idle-unload-ms together with --max-loaded-models 1; only applies while persistentServer is on. Values outside this set fall back to 600000.'),
+  dictationMode: z.string().default('toggle').volatile()
+    .description('Dictation shortcut mode: toggle (default, one press starts recording and the next press stops it) or push-to-talk (holding the shortcut records and releasing its main key stops and transcribes; a release that cannot be seen falls back to the stop button and the maximum recording length). Only the exact value "push-to-talk" enables hold-to-talk.'),
 })
 
 function readField(value: unknown, fallback: string): string {
@@ -120,6 +128,9 @@ export function readSettings(config?: Config): VoiceCliSettings {
     idleUnloadMs: String(normalizeIdleUnloadMs(
       readField(config?.idleUnloadMs, DEFAULT_SETTINGS.idleUnloadMs),
     )),
+    dictationMode: normalizeDictationMode(
+      readField(config?.dictationMode, DEFAULT_SETTINGS.dictationMode),
+    ),
   }
 }
 
@@ -140,6 +151,7 @@ export function parseSettingsPatch(input: unknown): { ok: true; patch: ConfigSav
     if (key === 'maxDurationSeconds' && !RECORDING_DURATION_VALUES.has(value)) return { ok: false }
     if (key === 'persistentServer' && !PERSISTENT_SERVER_VALUES.has(value)) return { ok: false }
     if (key === 'idleUnloadMs' && !IDLE_UNLOAD_VALUES.has(value)) return { ok: false }
+    if (key === 'dictationMode' && !DICTATION_MODE_VALUES.has(value)) return { ok: false }
     ;(patch as Record<string, string>)[key] = value
   }
   return { ok: true, patch }

@@ -33,8 +33,23 @@ export interface ShortcutsServiceLike {
         invoke(id: string, context: ShortcutContextLike): void;
     };
 }
+/**
+ * Tracks physically held keys so a push-to-talk press can name the main
+ * key of its chord. DSH's shortcut command fires on keydown and reports
+ * no key, so the capture-phase window listener below records the code
+ * first; the main key is the most recent non-modifier still held. When
+ * nothing non-modifier is held (the capture missed the press), the main
+ * key stays unknown and the control falls back to any main-key release.
+ */
+export interface DictationKeyTracker {
+    recordDown(code: string): void;
+    recordUp(code: string): void;
+    mainKeyCode(): string | undefined;
+    clearDown(): void;
+}
+export declare function createDictationKeyTracker(): DictationKeyTracker;
 /** Build the command definitions; exposed for tests and the client entry. */
-export declare function voiceShortcutCommands(labelFor?: (key: string) => string): ShortcutCommandLike[];
+export declare function voiceShortcutCommands(labelFor?: (key: string) => string, tracker?: DictationKeyTracker): ShortcutCommandLike[];
 /** Register both shortcuts and return one disposer that removes them. */
 export declare function registerVoiceShortcuts(shortcuts: ShortcutsServiceLike, labelFor?: (key: string) => string): () => void;
 /**

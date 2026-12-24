@@ -37,6 +37,7 @@ export const SETTINGS_KEYS = [
   'maxDurationSeconds',
   'persistentServer',
   'idleUnloadMs',
+  'dictationMode',
 ] as const
 
 export type SettingsKey = (typeof SETTINGS_KEYS)[number]
@@ -67,6 +68,14 @@ export interface VoiceCliSettings {
    * that long without a load/run, and the next dictation reloads it lazily.
    */
   idleUnloadMs: string
+  /**
+   * How the dictation shortcut behaves, stored as 'toggle' (default) or
+   * 'push-to-talk'. In toggle mode one press starts recording and the next
+   * stops it. In push-to-talk mode holding the shortcut records and
+   * releasing its main key stops and transcribes; the microphone button
+   * and the maximum recording length keep working as manual fallbacks.
+   */
+  dictationMode: string
 }
 
 /**
@@ -120,6 +129,20 @@ export function normalizeIdleUnloadMs(value: unknown): IdleUnloadMs {
   return (IDLE_UNLOAD_OPTIONS_MS as readonly number[]).includes(ms)
     ? ms as IdleUnloadMs
     : DEFAULT_IDLE_UNLOAD_MS
+}
+
+/** Canonical values accepted for the dictation shortcut mode setting. */
+export const DICTATION_MODE_OPTIONS = ['toggle', 'push-to-talk'] as const
+export type DictationMode = (typeof DICTATION_MODE_OPTIONS)[number]
+
+/**
+ * Resolve a stored dictation-mode setting. Only the exact opt-in value
+ * 'push-to-talk' enables hold-to-talk; anything else (including a missing
+ * value) keeps the historical press-to-toggle behaviour, so an unknown
+ * stored string can never change how the shortcut feels by surprise.
+ */
+export function normalizeDictationMode(value: unknown): DictationMode {
+  return typeof value === 'string' && value.trim() === 'push-to-talk' ? 'push-to-talk' : 'toggle'
 }
 
 export type VoiceCliErrorCode =

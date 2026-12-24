@@ -103,6 +103,7 @@ function baseSettings(fixture: ReturnType<typeof makeFixture>): VoiceCliSettings
     maxDurationSeconds: '120',
     persistentServer: 'off',
     idleUnloadMs: '0',
+    dictationMode: 'toggle',
   }
 }
 

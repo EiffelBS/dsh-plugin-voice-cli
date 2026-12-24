@@ -23,7 +23,7 @@ export declare const MAX_UPLOAD_BYTES: number;
 export declare const AUDIO_SAMPLE_RATE = 16000;
 /** Longest configuration value accepted by the Host. */
 export declare const MAX_PATH_LENGTH = 2048;
-export declare const SETTINGS_KEYS: readonly ["cliPath", "modelsRoot", "model", "backend", "language", "pythonPath", "modelManagerPath", "maxDurationSeconds", "persistentServer", "idleUnloadMs"];
+export declare const SETTINGS_KEYS: readonly ["cliPath", "modelsRoot", "model", "backend", "language", "pythonPath", "modelManagerPath", "maxDurationSeconds", "persistentServer", "idleUnloadMs", "dictationMode"];
 export type SettingsKey = (typeof SETTINGS_KEYS)[number];
 /** Persisted plugin configuration with every field resolved to a string. */
 export interface VoiceCliSettings {
@@ -51,6 +51,14 @@ export interface VoiceCliSettings {
      * that long without a load/run, and the next dictation reloads it lazily.
      */
     idleUnloadMs: string;
+    /**
+     * How the dictation shortcut behaves, stored as 'toggle' (default) or
+     * 'push-to-talk'. In toggle mode one press starts recording and the next
+     * stops it. In push-to-talk mode holding the shortcut records and
+     * releasing its main key stops and transcribes; the microphone button
+     * and the maximum recording length keep working as manual fallbacks.
+     */
+    dictationMode: string;
 }
 /**
  * Resolve a stored setting (number or numeric string) to one of the offered
@@ -80,6 +88,16 @@ export declare const DEFAULT_IDLE_UNLOAD_MS: IdleUnloadMs;
  * server with an arbitrary delay.
  */
 export declare function normalizeIdleUnloadMs(value: unknown): IdleUnloadMs;
+/** Canonical values accepted for the dictation shortcut mode setting. */
+export declare const DICTATION_MODE_OPTIONS: readonly ["toggle", "push-to-talk"];
+export type DictationMode = (typeof DICTATION_MODE_OPTIONS)[number];
+/**
+ * Resolve a stored dictation-mode setting. Only the exact opt-in value
+ * 'push-to-talk' enables hold-to-talk; anything else (including a missing
+ * value) keeps the historical press-to-toggle behaviour, so an unknown
+ * stored string can never change how the shortcut feels by surprise.
+ */
+export declare function normalizeDictationMode(value: unknown): DictationMode;
 export type VoiceCliErrorCode = 'not-configured' | 'cli-missing' | 'cli-failed' | 'catalog-missing' | 'model-missing' | 'backend-unavailable' | 'invalid-audio' | 'audio-too-long' | 'empty' | 'busy' | 'timeout' | 'cancelled' | 'download-unavailable' | 'download-busy' | 'insufficient-disk-space' | 'model-active' | 'unknown-package' | 'invalid-request' | 'request-too-large' | 'forbidden' | 'method-not-allowed' | 'config-unavailable' | 'config-save-failed' | 'internal';
 export interface ApiError {
     ok: false;

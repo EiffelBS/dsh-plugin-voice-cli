@@ -3,10 +3,39 @@
 export interface VoiceControl {
   /** Start recording when idle, or stop when already recording. */
   toggleDictation(): void
+  /**
+   * Push-to-talk press: start recording only. A press while a dictation is
+   * already starting or recording is ignored, so key repeat and a second
+   * press never toggle it off. `mainKeyCode` is the KeyboardEvent.code of
+   * the pressed chord's main key, when the shortcut layer could capture
+   * it; the matching release is reported through releaseDictation.
+   */
+  pressDictation?(mainKeyCode?: string): void
+  /**
+   * Push-to-talk release of `mainKeyCode`: stop recording and transcribe.
+   * Idle controls ignore it, and when the main key is known a release of
+   * any other key is ignored too (modifiers may come up first).
+   */
+  releaseDictation?(mainKeyCode?: string): void
+  /** Whether this control currently uses hold-to-talk shortcut behaviour. */
+  isPushToTalk?(): boolean
   /** Undo the last inserted dictation when it is still the latest edit. */
   undoLastTranscription(): void
   /** Whether the last dictation can currently be undone. */
   canUndo(): boolean
+}
+
+/** KeyboardEvent.code values that only modify a chord instead of carrying it. */
+const MODIFIER_KEY_CODES: ReadonlySet<string> = new Set([
+  'AltLeft', 'AltRight', 'AltGraph',
+  'ControlLeft', 'ControlRight',
+  'MetaLeft', 'MetaRight',
+  'ShiftLeft', 'ShiftRight',
+])
+
+/** True when a KeyboardEvent.code is a pure chord modifier, never its main key. */
+export function isModifierKeyCode(code: string): boolean {
+  return MODIFIER_KEY_CODES.has(code)
 }
 
 const controls = new Map<HTMLElement, VoiceControl>()
@@ -42,6 +71,15 @@ export function voiceControlForTarget(target: Element | null): VoiceControl | un
   const occurrence = target?.closest('[data-conversation-session]') ?? null
   if (occurrence !== null) return visible.find(([root]) => occurrence.contains(root))?.[1]
   return visible.length === 1 ? visible[0]?.[1] : undefined
+}
+
+/**
+ * Every registered control, for push-to-talk release forwarding: a release
+ * is only meaningful to the one control that is recording, and every other
+ * control ignores it, so broadcasting a keyup never disturbs idle composers.
+ */
+export function allVoiceControls(): VoiceControl[] {
+  return [...controls.values()]
 }
 
 /** Find the Lexical draft editor that shares a composer with this activity. */

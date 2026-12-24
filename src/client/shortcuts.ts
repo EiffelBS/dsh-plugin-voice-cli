@@ -1,5 +1,5 @@
 /** Window shortcuts contributed to DSH's editable keyboard command catalog. */
-import { voiceControlForTarget } from './controls.ts'
+import { allVoiceControls, isModifierKeyCode, voiceControlForTarget } from './controls.ts'
 import { en } from './locales.ts'
 
 export interface ShortcutBindingLike {
@@ -57,8 +57,48 @@ function defaultLabel(key: string): string {
   return (en as Record<string, string>)[key] ?? key
 }
 
+/**
+ * Tracks physically held keys so a push-to-talk press can name the main
+ * key of its chord. DSH's shortcut command fires on keydown and reports
+ * no key, so the capture-phase window listener below records the code
+ * first; the main key is the most recent non-modifier still held. When
+ * nothing non-modifier is held (the capture missed the press), the main
+ * key stays unknown and the control falls back to any main-key release.
+ */
+export interface DictationKeyTracker {
+  recordDown(code: string): void
+  recordUp(code: string): void
+  mainKeyCode(): string | undefined
+  clearDown(): void
+}
+
+export function createDictationKeyTracker(): DictationKeyTracker {
+  const down = new Set<string>()
+  return {
+    recordDown(code) {
+      if (code !== '') down.add(code)
+    },
+    recordUp(code) {
+      down.delete(code)
+    },
+    mainKeyCode() {
+      let main: string | undefined
+      for (const code of down) {
+        if (!isModifierKeyCode(code)) main = code
+      }
+      return main
+    },
+    clearDown() {
+      down.clear()
+    },
+  }
+}
+
 /** Build the command definitions; exposed for tests and the client entry. */
-export function voiceShortcutCommands(labelFor: (key: string) => string = defaultLabel): ShortcutCommandLike[] {
+export function voiceShortcutCommands(
+  labelFor: (key: string) => string = defaultLabel,
+  tracker?: DictationKeyTracker,
+): ShortcutCommandLike[] {
   return [
     {
       id: 'voiceCli.toggleDictation',
@@ -71,6 +111,13 @@ export function voiceShortcutCommands(labelFor: (key: string) => string = defaul
         if (context.modal !== null || context.region === 'terminal') return { status: 'pass' }
         const control = voiceControlForTarget(context.target)
         if (control === undefined) return { status: 'pass' }
+        // Push-to-talk: the DSH command fires on press, so it only ever
+        // starts. The matching release is forwarded separately (see
+        // registerVoiceShortcuts) and stops the recording there.
+        if (control.isPushToTalk?.() === true && typeof control.pressDictation === 'function') {
+          const mainKeyCode = tracker?.mainKeyCode()
+          return { status: 'handled', run: () => { control.pressDictation?.(mainKeyCode) } }
+        }
         return { status: 'handled', run: () => { control.toggleDictation() } }
       },
     },
@@ -97,9 +144,10 @@ export function registerVoiceShortcuts(
   shortcuts: ShortcutsServiceLike,
   labelFor: (key: string) => string = defaultLabel,
 ): () => void {
+  const tracker = createDictationKeyTracker()
   const disposers: Array<() => void> = []
   try {
-    for (const command of voiceShortcutCommands(labelFor)) {
+    for (const command of voiceShortcutCommands(labelFor, tracker)) {
       disposers.push(shortcuts.register(command))
     }
   } catch (error) {
@@ -110,7 +158,25 @@ export function registerVoiceShortcuts(
     }
     throw error
   }
+  // Observe keydowns in the capture phase so the main key of a chord is
+  // known when DSH runs the command on the same press, and forward every
+  // keyup as a possible push-to-talk release. Only the recording control
+  // acts on a release; idle controls ignore it. Listening never alters
+  // the events themselves.
+  const view = typeof window === 'undefined' ? undefined : window
+  const onKeyDown = (event: KeyboardEvent): void => { tracker.recordDown(event.code) }
+  const onKeyUp = (event: KeyboardEvent): void => {
+    tracker.recordUp(event.code)
+    for (const control of allVoiceControls()) control.releaseDictation?.(event.code)
+  }
+  const onBlur = (): void => { tracker.clearDown() }
+  view?.addEventListener('keydown', onKeyDown, true)
+  view?.addEventListener('keyup', onKeyUp, true)
+  view?.addEventListener('blur', onBlur)
   return () => {
+    view?.removeEventListener('keydown', onKeyDown, true)
+    view?.removeEventListener('keyup', onKeyUp, true)
+    view?.removeEventListener('blur', onBlur)
     for (const dispose of disposers) {
       try { dispose() } catch { /* continue removing the other command */ }
     }

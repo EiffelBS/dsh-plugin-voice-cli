@@ -2,11 +2,29 @@
 export interface VoiceControl {
     /** Start recording when idle, or stop when already recording. */
     toggleDictation(): void;
+    /**
+     * Push-to-talk press: start recording only. A press while a dictation is
+     * already starting or recording is ignored, so key repeat and a second
+     * press never toggle it off. `mainKeyCode` is the KeyboardEvent.code of
+     * the pressed chord's main key, when the shortcut layer could capture
+     * it; the matching release is reported through releaseDictation.
+     */
+    pressDictation?(mainKeyCode?: string): void;
+    /**
+     * Push-to-talk release of `mainKeyCode`: stop recording and transcribe.
+     * Idle controls ignore it, and when the main key is known a release of
+     * any other key is ignored too (modifiers may come up first).
+     */
+    releaseDictation?(mainKeyCode?: string): void;
+    /** Whether this control currently uses hold-to-talk shortcut behaviour. */
+    isPushToTalk?(): boolean;
     /** Undo the last inserted dictation when it is still the latest edit. */
     undoLastTranscription(): void;
     /** Whether the last dictation can currently be undone. */
     canUndo(): boolean;
 }
+/** True when a KeyboardEvent.code is a pure chord modifier, never its main key. */
+export declare function isModifierKeyCode(code: string): boolean;
 /** Register one mounted composer activity root for shortcut targeting. */
 export declare function registerVoiceControl(root: HTMLElement, control: VoiceControl): () => void;
 /**
@@ -15,6 +33,12 @@ export declare function registerVoiceControl(root: HTMLElement, control: VoiceCo
  * one, an unambiguous single visible control may handle the shortcut.
  */
 export declare function voiceControlForTarget(target: Element | null): VoiceControl | undefined;
+/**
+ * Every registered control, for push-to-talk release forwarding: a release
+ * is only meaningful to the one control that is recording, and every other
+ * control ignores it, so broadcasting a keyup never disturbs idle composers.
+ */
+export declare function allVoiceControls(): VoiceControl[];
 /** Find the Lexical draft editor that shares a composer with this activity. */
 export declare function findDraftEditor(anchor: Element | null): HTMLElement | null;
 /** Focus the draft editor without scrolling the conversation. */

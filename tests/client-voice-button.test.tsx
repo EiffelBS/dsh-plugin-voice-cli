@@ -46,6 +46,7 @@ vi.mock('../src/client/recorder.ts', async (importOriginal) => {
 })
 
 import { ApiFailure } from '../src/client/api.ts'
+import { voiceControlForTarget, type VoiceControl } from '../src/client/controls.ts'
 import { RecorderError } from '../src/client/recorder.ts'
 import { VoiceButton } from '../src/client/VoiceButton.tsx'
 import type { Translate } from '../src/client/VoiceButton.tsx'
@@ -61,7 +62,7 @@ const t: Translate = (key, params) => {
 function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
   return {
     pluginVersion: '0.1.1',
-    settings: { cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: 'C:/models', model: '', backend: 'auto', language: 'fr', pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0' },
+    settings: { cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: 'C:/models', model: '', backend: 'auto', language: 'fr', pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0', dictationMode: 'toggle' },
     editable: true,
     maxDurationSeconds: 120,
     server: { state: 'off' },
@@ -186,6 +187,21 @@ async function dictate(button: ReturnType<typeof renderButton>): Promise<void> {
 async function waitForIdleWithTranscript(button: ReturnType<typeof renderButton>): Promise<void> {
   await waitFor(() => expect(button.state.text).toBe('Bonjour le monde'))
   await waitFor(() => expect(screen.getByRole('button', { name: en.dictate })).toBeTruthy())
+}
+
+/** The registered shortcut control for this composer, with jsdom visibility stubbed. */
+function visibleControlFor(button: ReturnType<typeof renderButton>): VoiceControl {
+  const root = button.container.querySelector('[data-voice-cli-control]')
+  if (root !== null) {
+    Object.defineProperty(root, 'getClientRects', { value: () => [{ width: 28, height: 28 }] })
+  }
+  const control = voiceControlForTarget(button.editor)
+  if (control === undefined) throw new Error('no voice control registered for the test composer')
+  return control
+}
+
+function pushToTalkStatus(): VoiceCliStatus {
+  return status({ settings: { ...status().settings, dictationMode: 'push-to-talk' } })
 }
 
 beforeEach(() => {
@@ -525,4 +541,149 @@ describe('VoiceButton', () => {
     expect(window.localStorage.getItem('dsh-plugin-voice-cli:transcriptions:v1')).toBeNull()
     expect(screen.getByText(en.historyCleared)).toBeTruthy()
   })
+
+  it('push-to-talk: holding the shortcut records, releasing the main key transcribes and inserts', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(pushToTalkStatus())
+    const button = renderButton()
+    const control = visibleControlFor(button)
+    await waitFor(() => expect(control.isPushToTalk?.()).toBe(true))
+
+    act(() => { control.pressDictation?.('Space') })
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    expect(screen.getByText(en.pushToTalkHint)).toBeTruthy()
+    expect(recorderMocks.instances).toHaveLength(1)
+
+    // A second press (or key repeat) while recording never toggles it off.
+    act(() => { control.pressDictation?.('Space') })
+    act(() => { control.toggleDictation() })
+    expect(recorderMocks.instances).toHaveLength(1)
+    expect(screen.getByRole('button', { name: en.stop })).toBeTruthy()
+
+    // Modifiers and unrelated keys coming up are not the release.
+    act(() => { control.releaseDictation?.('ShiftLeft') })
+    act(() => { control.releaseDictation?.('KeyX') })
+    expect(apiMocks.transcribeWav).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: en.stop })).toBeTruthy()
+
+    act(() => { control.releaseDictation?.('Space') })
+    await waitForIdleWithTranscript(button)
+    expect(screen.getByRole('button', { name: en.undoLast })).toBeTruthy()
+
+    // Undo works exactly as in toggle mode.
+    fireEvent.click(screen.getByRole('button', { name: en.undoLast }))
+    await waitFor(() => expect(button.state.text).toBe(''))
+    expect(button.state.undoes).toBe(1)
+  })
+
+  it('push-to-talk: an uncaptured main key still stops on a real key release, not on a modifier', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(pushToTalkStatus())
+    const button = renderButton()
+    const control = visibleControlFor(button)
+    await waitFor(() => expect(control.isPushToTalk?.()).toBe(true))
+
+    act(() => { control.pressDictation?.() })
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    act(() => { control.releaseDictation?.('ControlLeft') })
+    expect(apiMocks.transcribeWav).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: en.stop })).toBeTruthy()
+
+    act(() => { control.releaseDictation?.('Space') })
+    await waitForIdleWithTranscript(button)
+  })
+
+  it('push-to-talk: releasing during setup finishes as soon as recording starts', async () => {
+    const gate = deferredStatus()
+    apiMocks.fetchStatus.mockReset()
+      .mockResolvedValueOnce(pushToTalkStatus())
+      .mockImplementationOnce(() => gate.promise)
+    const button = renderButton()
+    const control = visibleControlFor(button)
+    await waitFor(() => expect(control.isPushToTalk?.()).toBe(true))
+
+    act(() => { control.pressDictation?.('Space') })
+    act(() => { control.releaseDictation?.('Space') })
+    gate.resolve(pushToTalkStatus())
+    await waitForIdleWithTranscript(button)
+    expect(recorderMocks.instances).toHaveLength(1)
+    expect(recorderMocks.instances[0]?.stop).toHaveBeenCalled()
+  })
+
+  it('push-to-talk: losing focus keeps the recording for a manual stop instead of discarding it', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(pushToTalkStatus())
+    const button = renderButton()
+    const control = visibleControlFor(button)
+    await waitFor(() => expect(control.isPushToTalk?.()).toBe(true))
+
+    act(() => { control.pressDictation?.('Space') })
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    fireEvent.blur(window)
+    expect(screen.getByRole('button', { name: en.stop })).toBeTruthy()
+    expect(recorderMocks.instances[0]?.cancel).not.toHaveBeenCalled()
+    expect(apiMocks.transcribeWav).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: en.stop }))
+    await waitForIdleWithTranscript(button)
+  })
+
+  it('push-to-talk: the maximum recording length still stops the run without a release', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({
+      maxDurationSeconds: 1,
+      settings: { ...pushToTalkStatus().settings, maxDurationSeconds: '120' },
+    }))
+    const button = renderButton()
+    const control = visibleControlFor(button)
+    await waitFor(() => expect(control.isPushToTalk?.()).toBe(true))
+
+    act(() => { control.pressDictation?.('Space') })
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    await waitFor(() => expect(apiMocks.transcribeWav).toHaveBeenCalledTimes(1), { timeout: 4000 })
+    expect(recorderMocks.instances[0]?.stop).toHaveBeenCalledWith(1)
+    await waitForIdleWithTranscript(button)
+  })
+
+  it('toggle mode through the shortcut control is unchanged: press starts, press stops', async () => {
+    const button = renderButton()
+    const control = visibleControlFor(button)
+    await waitFor(() => expect(control.isPushToTalk?.()).toBe(false))
+
+    act(() => { control.toggleDictation() })
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    expect(screen.queryByText(en.pushToTalkHint)).toBeNull()
+    act(() => { control.toggleDictation() })
+    await waitForIdleWithTranscript(button)
+    expect(screen.getByRole('button', { name: en.undoLast })).toBeTruthy()
+  })
+
+  it('a shortcut start adopts push-to-talk when the setting changed since the cached mode', async () => {
+    // Mount warm-up caches toggle; the dictation start itself re-reads the
+    // setting and finds push-to-talk, so the release must still stop it.
+    apiMocks.fetchStatus.mockReset()
+      .mockResolvedValueOnce(status())
+      .mockResolvedValue(pushToTalkStatus())
+    const button = renderButton()
+    const control = visibleControlFor(button)
+    await waitFor(() => expect(control.isPushToTalk?.()).toBe(false))
+
+    act(() => { control.toggleDictation() })
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    await waitFor(() => expect(control.isPushToTalk?.()).toBe(true))
+    act(() => { control.releaseDictation?.('Space') })
+    await waitForIdleWithTranscript(button)
+  })
+
+  it('toggle mode still discards a recording when the window loses focus', async () => {
+    renderButton()
+    fireEvent.click(screen.getByRole('button', { name: en.dictate }))
+    await waitFor(() => expect(screen.getByRole('button', { name: en.stop })).toBeTruthy())
+    fireEvent.blur(window)
+    await waitFor(() => expect(screen.getByRole('button', { name: en.dictate })).toBeTruthy())
+    expect(recorderMocks.instances[0]?.cancel).toHaveBeenCalled()
+    expect(apiMocks.transcribeWav).not.toHaveBeenCalled()
+  })
 })
+
+function deferredStatus(): { promise: Promise<VoiceCliStatus>; resolve: (status: VoiceCliStatus) => void } {
+  let resolve!: (status: VoiceCliStatus) => void
+  const promise = new Promise<VoiceCliStatus>((res) => { resolve = res })
+  return { promise, resolve }
+}

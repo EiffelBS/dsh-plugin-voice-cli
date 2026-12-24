@@ -6,9 +6,11 @@ import { parseSettingsPatch, readSettings, type Config } from '../src/host/confi
 import { VoiceCliError } from '../src/host/errors.ts'
 import { validateWav } from '../src/host/wav.ts'
 import {
+  DICTATION_MODE_OPTIONS,
   IDLE_UNLOAD_OPTIONS_MS,
   MAX_UPLOAD_BYTES,
   RECORDING_DURATION_OPTIONS,
+  normalizeDictationMode,
   normalizeIdleUnloadMs,
   normalizeMaxDurationSeconds,
   normalizePersistentServer,
@@ -180,6 +182,7 @@ describe('configuration', () => {
       maxDurationSeconds: '120',
       persistentServer: 'off',
       idleUnloadMs: '600000',
+      dictationMode: 'toggle',
     })
     state.cliPath = 'C:/second/audiocpp_cli.exe'
     state.language = 'auto'
@@ -213,6 +216,22 @@ describe('configuration', () => {
     expect(parseSettingsPatch({ persistentServer: 'off' })).toEqual({ ok: true, patch: { persistentServer: 'off' } })
     expect(parseSettingsPatch({ persistentServer: 'yes' }).ok).toBe(false)
     expect(parseSettingsPatch({ persistentServer: '' }).ok).toBe(false)
+  })
+
+  it('keeps dictation in toggle mode unless push-to-talk is explicitly chosen', () => {
+    expect(DICTATION_MODE_OPTIONS).toEqual(['toggle', 'push-to-talk'])
+    expect(normalizeDictationMode('push-to-talk')).toBe('push-to-talk')
+    expect(normalizeDictationMode(' push-to-talk ')).toBe('push-to-talk')
+    expect(normalizeDictationMode('toggle')).toBe('toggle')
+    expect(normalizeDictationMode('hold')).toBe('toggle')
+    expect(normalizeDictationMode(undefined)).toBe('toggle')
+    expect(readSettings({ dictationMode: 'push-to-talk' }).dictationMode).toBe('push-to-talk')
+    expect(readSettings({ dictationMode: 'banana' }).dictationMode).toBe('toggle')
+    expect(readSettings({}).dictationMode).toBe('toggle')
+    expect(parseSettingsPatch({ dictationMode: 'toggle' })).toEqual({ ok: true, patch: { dictationMode: 'toggle' } })
+    expect(parseSettingsPatch({ dictationMode: 'push-to-talk' })).toEqual({ ok: true, patch: { dictationMode: 'push-to-talk' } })
+    expect(parseSettingsPatch({ dictationMode: 'hold' }).ok).toBe(false)
+    expect(parseSettingsPatch({ dictationMode: '' }).ok).toBe(false)
   })
 
   it('defaults the idle unload to ten minutes unless a bounded step is chosen', () => {

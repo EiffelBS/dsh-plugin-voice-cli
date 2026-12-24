@@ -2,9 +2,11 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
+  DICTATION_MODE_OPTIONS,
   IDLE_UNLOAD_OPTIONS_MS,
   RECORDING_DURATION_OPTIONS,
   SETTINGS_KEYS,
+  normalizeDictationMode,
   normalizeIdleUnloadMs,
   normalizeMaxDurationSeconds,
   normalizePersistentServer,
@@ -109,6 +111,7 @@ function normalizeSettings(settings: VoiceCliSettings): VoiceCliSettings {
     maxDurationSeconds: String(normalizeMaxDurationSeconds(settings.maxDurationSeconds)),
     persistentServer: normalizePersistentServer(settings.persistentServer),
     idleUnloadMs: String(normalizeIdleUnloadMs(settings.idleUnloadMs)),
+    dictationMode: normalizeDictationMode(settings.dictationMode),
   }
 }
 
@@ -468,6 +471,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const maxDurationValue = String(normalizeMaxDurationSeconds(draft.maxDurationSeconds))
   const persistentServerValue = normalizePersistentServer(draft.persistentServer)
   const idleUnloadValue = String(normalizeIdleUnloadMs(draft.idleUnloadMs))
+  const dictationModeValue = normalizeDictationMode(draft.dictationMode)
   const modelValue = status.models.some(model => model.id === draft.model) ? draft.model : ''
   const currentModel = status.modelId === '' ? '' : (status.models.find(model => model.id === status.modelId)?.label ?? status.modelId)
   const explicitModelMissing = status.settings.model !== '' && status.models.length > 0 && status.modelId === ''
@@ -923,6 +927,25 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
           <details className="vc-advanced">
             <summary>{t('settings.advanced')}</summary>
             <div className="vc-advancedBody">
+              <div className="vc-field">
+                <label className="vc-fieldLabel" htmlFor={`${baseId}-dictation-mode`}>{t('settings.dictationModeLabel')}</label>
+                <div className="vc-fieldControl">
+                  <select
+                    id={`${baseId}-dictation-mode`}
+                    className="vc-select"
+                    value={dictationModeValue}
+                    onChange={(event) => updateField('dictationMode', event.target.value)}
+                    disabled={lockedForEdit}
+                  >
+                    {DICTATION_MODE_OPTIONS.map(mode => (
+                      <option key={mode} value={mode}>
+                        {t(mode === 'push-to-talk' ? 'settings.dictationModePushToTalk' : 'settings.dictationModeToggle')}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="vc-help">{t('settings.dictationModeHelp')}</p>
+                </div>
+              </div>
               <div className="vc-field">
                 <label className="vc-fieldLabel" htmlFor={`${baseId}-server-idle-unload`}>{t('settings.idleUnloadLabel')}</label>
                 <div className="vc-fieldControl">

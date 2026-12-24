@@ -4,6 +4,7 @@ import {
   dispatchEditorUndo,
   findDraftEditor,
   focusDraftEditor,
+  isModifierKeyCode,
   registerVoiceControl,
   voiceControlForTarget,
   type VoiceControl,
@@ -12,6 +13,7 @@ import {
   openShortcutReference,
   registerVoiceShortcuts,
   voiceShortcutCommands,
+  createDictationKeyTracker,
   type ShortcutCommandLike,
 } from '../src/client/shortcuts.ts'
 
@@ -37,16 +39,25 @@ function makeOccurrence(id: string): { occurrence: HTMLElement; root: HTMLElemen
 
 function fakeControl(overrides: Partial<VoiceControl> = {}): VoiceControl & {
   toggleDictation: ReturnType<typeof vi.fn>
+  pressDictation: ReturnType<typeof vi.fn>
+  releaseDictation: ReturnType<typeof vi.fn>
+  isPushToTalk: ReturnType<typeof vi.fn>
   undoLastTranscription: ReturnType<typeof vi.fn>
   canUndo: ReturnType<typeof vi.fn>
 } {
   return {
     toggleDictation: vi.fn(),
+    pressDictation: vi.fn(),
+    releaseDictation: vi.fn(),
+    isPushToTalk: vi.fn(() => false),
     undoLastTranscription: vi.fn(),
     canUndo: vi.fn(() => true),
     ...overrides,
   } as VoiceControl & {
     toggleDictation: ReturnType<typeof vi.fn>
+    pressDictation: ReturnType<typeof vi.fn>
+    releaseDictation: ReturnType<typeof vi.fn>
+    isPushToTalk: ReturnType<typeof vi.fn>
     undoLastTranscription: ReturnType<typeof vi.fn>
     canUndo: ReturnType<typeof vi.fn>
   }
@@ -139,6 +150,79 @@ describe('voice CLI shortcut commands', () => {
     if (blocked.status === 'blocked') expect(blocked.reason).toBe('undoUnavailable')
 
     unregisterA()
+  })
+
+  it('tracks the held main key of a chord, ignoring pure modifiers', () => {
+    const tracker = createDictationKeyTracker()
+    expect(isModifierKeyCode('ShiftLeft')).toBe(true)
+    expect(isModifierKeyCode('Space')).toBe(false)
+    tracker.recordDown('ControlLeft')
+    tracker.recordDown('ShiftLeft')
+    expect(tracker.mainKeyCode()).toBeUndefined()
+    tracker.recordDown('Space')
+    expect(tracker.mainKeyCode()).toBe('Space')
+    // Key repeat of the held main key keeps the same answer.
+    tracker.recordDown('Space')
+    expect(tracker.mainKeyCode()).toBe('Space')
+    // A modifier coming up first does not lose the main key.
+    tracker.recordUp('ShiftLeft')
+    expect(tracker.mainKeyCode()).toBe('Space')
+    tracker.recordUp('Space')
+    expect(tracker.mainKeyCode()).toBeUndefined()
+    tracker.recordDown('KeyD')
+    tracker.clearDown()
+    expect(tracker.mainKeyCode()).toBeUndefined()
+  })
+
+  it('starts push-to-talk on press with the captured main key and forwards the release', () => {
+    const occurrence = makeOccurrence('ptt')
+    const control = fakeControl({ isPushToTalk: vi.fn(() => true) })
+    const unregister = registerVoiceControl(occurrence.root, control)
+    const registered: ShortcutCommandLike[] = []
+    const dispose = registerVoiceShortcuts({
+      register(command: ShortcutCommandLike) {
+        registered.push(command)
+        return () => undefined
+      },
+    }, key => key)
+    const dictate = registered[0]!
+
+    window.dispatchEvent(new window.KeyboardEvent('keydown', { code: 'ControlLeft', bubbles: true }))
+    window.dispatchEvent(new window.KeyboardEvent('keydown', { code: 'ShiftLeft', bubbles: true }))
+    window.dispatchEvent(new window.KeyboardEvent('keydown', { code: 'Space', bubbles: true }))
+    const resolved = dictate.resolve({ modal: null, region: 'editable', target: occurrence.target })
+    expect(resolved.status).toBe('handled')
+    if (resolved.status === 'handled') resolved.run()
+    expect(control.pressDictation).toHaveBeenCalledWith('Space')
+    expect(control.toggleDictation).not.toHaveBeenCalled()
+
+    // Every keyup is forwarded; the control decides whether it is the release.
+    window.dispatchEvent(new window.KeyboardEvent('keyup', { code: 'ShiftLeft', bubbles: true }))
+    window.dispatchEvent(new window.KeyboardEvent('keyup', { code: 'Space', bubbles: true }))
+    expect(control.releaseDictation).toHaveBeenCalledWith('ShiftLeft')
+    expect(control.releaseDictation).toHaveBeenCalledWith('Space')
+
+    // Disposing removes the window listeners as well as the commands.
+    dispose()
+    control.releaseDictation.mockClear()
+    window.dispatchEvent(new window.KeyboardEvent('keyup', { code: 'Space', bubbles: true }))
+    expect(control.releaseDictation).not.toHaveBeenCalled()
+    unregister()
+  })
+
+  it('keeps toggle routing when push-to-talk is off', () => {
+    const occurrence = makeOccurrence('toggle')
+    const control = fakeControl()
+    const unregister = registerVoiceControl(occurrence.root, control)
+    const [dictate] = voiceShortcutCommands(key => key, createDictationKeyTracker())
+    window.dispatchEvent(new window.KeyboardEvent('keydown', { code: 'Space', bubbles: true }))
+    const resolved = dictate!.resolve({ modal: null, region: 'editable', target: occurrence.target })
+    expect(resolved.status).toBe('handled')
+    if (resolved.status === 'handled') resolved.run()
+    expect(control.toggleDictation).toHaveBeenCalledTimes(1)
+    expect(control.pressDictation).not.toHaveBeenCalled()
+    window.dispatchEvent(new window.KeyboardEvent('keyup', { code: 'Space', bubbles: true }))
+    unregister()
   })
 })
 
