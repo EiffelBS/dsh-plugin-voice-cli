@@ -11,12 +11,14 @@ import {
   IDLE_UNLOAD_OPTIONS_MS,
   MAX_UPLOAD_BYTES,
   RECORDING_DURATION_OPTIONS,
+  READ_ALOUD_SCOPE_OPTIONS,
   SILENCE_STOP_OPTIONS_SECONDS,
   normalizeAutoReadAfterInsert,
   normalizeDictationMode,
   normalizeIdleUnloadMs,
   normalizeMaxDurationSeconds,
   normalizePersistentServer,
+  normalizeReadAloudScope,
   normalizeSilenceStopSeconds,
 } from '../src/protocol.ts'
 import {
@@ -196,7 +198,7 @@ describe('configuration', () => {
       idleUnloadMs: '600000',
       dictationMode: 'toggle',
       silenceStopSeconds: '0',
-    ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off',
+    ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off', readAloudScope: 'both',
     })
     state.cliPath = 'C:/second/audiocpp_cli.exe'
     state.language = 'auto'
@@ -279,6 +281,21 @@ describe('configuration', () => {
     expect(parseSettingsPatch({ autoReadAfterInsert: 'off' })).toEqual({ ok: true, patch: { autoReadAfterInsert: 'off' } })
     expect(parseSettingsPatch({ autoReadAfterInsert: 'yes' }).ok).toBe(false)
     expect(parseSettingsPatch({ autoReadAfterInsert: '' }).ok).toBe(false)
+  })
+
+  it('keeps the read-aloud scope at both unless a bounded scope is chosen', () => {
+    expect(READ_ALOUD_SCOPE_OPTIONS).toEqual(['both', 'draft', 'assistant'])
+    expect(normalizeReadAloudScope('both')).toBe('both')
+    expect(normalizeReadAloudScope(' draft ')).toBe('draft')
+    expect(normalizeReadAloudScope('assistant')).toBe('assistant')
+    expect(normalizeReadAloudScope('banana')).toBe('both')
+    expect(normalizeReadAloudScope(undefined)).toBe('both')
+    expect(readSettings({ readAloudScope: 'assistant' }).readAloudScope).toBe('assistant')
+    expect(readSettings({ readAloudScope: 'banana' }).readAloudScope).toBe('both')
+    expect(readSettings({}).readAloudScope).toBe('both')
+    expect(parseSettingsPatch({ readAloudScope: 'draft' })).toEqual({ ok: true, patch: { readAloudScope: 'draft' } })
+    expect(parseSettingsPatch({ readAloudScope: 'banana' }).ok).toBe(false)
+    expect(parseSettingsPatch({ readAloudScope: '' }).ok).toBe(false)
   })
 
   it('defaults the idle unload to ten minutes unless a bounded step is chosen', () => {

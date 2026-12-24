@@ -195,6 +195,7 @@ To change them, open **Plugins → Voice CLI** and select **Open keyboard shortc
 | `ttsVoice` | empty | Built-in voice of the selected reading model (for example a Kokoro voice pack), passed as `--voice-id` only when the selected model's spec declares it. Empty uses the model's own default voice. |
 | `ttsLanguage` | `auto` | Reading language code, or `auto` (the default) to let the selected voice/model decide. A code the selected model does not declare is ignored. |
 | `autoReadAfterInsert` | `off` | `on` reads back only the just-inserted transcript after a successful insertion (direct dictation, or clicking **Insert** on a kept transcript), in the background, when a reading voice is installed. Off by default; a missing voice or a failed reading never changes dictation. Values outside the set fall back to `off`. |
+| `readAloudScope` | `both` | Which texts read-aloud may read: `both` (composer Listen buttons, automatic read-after-insert, and the Listen actions on assistant replies), `draft` (composer surfaces only), or `assistant` (reply actions only). Values outside the set fall back to `both`. |
 
 Settings are volatile: saving them applies immediately without restarting the Host plugin.
 

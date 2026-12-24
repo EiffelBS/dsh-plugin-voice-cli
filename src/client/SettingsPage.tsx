@@ -12,6 +12,7 @@ import {
   normalizeIdleUnloadMs,
   normalizeMaxDurationSeconds,
   normalizePersistentServer,
+  normalizeReadAloudScope,
   normalizeSilenceStopSeconds,
   type BackendView,
   type ConfigSaveRequest,
@@ -121,6 +122,7 @@ function normalizeSettings(settings: VoiceCliSettings): VoiceCliSettings {
     ttsVoice: settings.ttsVoice.trim(),
     ttsLanguage: settings.ttsLanguage.trim() || 'auto',
     autoReadAfterInsert: normalizeAutoReadAfterInsert(settings.autoReadAfterInsert),
+    readAloudScope: normalizeReadAloudScope(settings.readAloudScope),
   }
 }
 
@@ -536,6 +538,7 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
   const silenceStopValue = String(normalizeSilenceStopSeconds(draft.silenceStopSeconds))
   const silenceStopEnabled = silenceStopValue !== '0'
   const autoReadAfterInsertValue = normalizeAutoReadAfterInsert(draft.autoReadAfterInsert)
+  const readAloudScopeValue = normalizeReadAloudScope(draft.readAloudScope)
   const vadDownload = status.vadDownloads[0]
   const vadDownloadRunning = running && vadDownloadRef.current !== '' && (status.download.packageId ?? '') === vadDownloadRef.current
   const modelValue = status.models.some(model => model.id === draft.model) ? draft.model : ''
@@ -1050,6 +1053,24 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
                 ))}
               </select>
               <p className="vc-help">{t('settings.readingLanguageHelp')}</p>
+            </div>
+          </div>
+
+          <div className="vc-field">
+            <label className="vc-fieldLabel" htmlFor={`${baseId}-reading-scope`}>{t('settings.readingScopeLabel')}</label>
+            <div className="vc-fieldControl">
+              <select
+                id={`${baseId}-reading-scope`}
+                className="vc-select"
+                value={readAloudScopeValue}
+                onChange={(event) => updateField('readAloudScope', event.target.value)}
+                disabled={lockedForEdit}
+              >
+                <option value="both">{t('settings.readingScopeBoth')}</option>
+                <option value="draft">{t('settings.readingScopeDraft')}</option>
+                <option value="assistant">{t('settings.readingScopeAssistant')}</option>
+              </select>
+              <p className="vc-help">{t('settings.readingScopeHelp')}</p>
             </div>
           </div>
 

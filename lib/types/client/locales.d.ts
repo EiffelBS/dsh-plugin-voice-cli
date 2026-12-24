@@ -168,7 +168,13 @@ export declare const en: {
     readonly 'settings.autoReadAfterInsertLabel': "Read the transcript aloud after inserting it";
     readonly 'settings.autoReadAfterInsertHelp': "Off by default. When on, the text that was just inserted is read aloud as soon as dictation finishes — no extra click, and only the inserted text, never the whole draft. Each reading reloads the reading voice, so expect a few seconds before it starts. Starting a new dictation, or listening elsewhere, stops the reading. If no reading voice is installed or the reading fails, dictation finishes exactly as usual.";
     readonly 'settings.autoReadAfterInsertHelpNoVoice': "No reading voice is installed yet, so nothing will be read aloud until you download one under Get a reading voice below.";
+    readonly 'settings.readingScopeLabel': "Read-aloud scope";
+    readonly 'settings.readingScopeHelp': "Composer Listen buttons and the automatic read-after-insert count as the draft; the Listen buttons on assistant replies count as replies.";
+    readonly 'settings.readingScopeBoth': "Both";
+    readonly 'settings.readingScopeDraft': "Chat draft only";
+    readonly 'settings.readingScopeAssistant': "Assistant replies only";
     readonly 'settings.diagnosticAutoReadAfterInsert': "Read transcript after inserting: {value}";
+    readonly 'settings.diagnosticReadingScope': "Read-aloud scope: {value}";
     readonly 'settings.maxDurationLabel': "Maximum recording length";
     readonly 'settings.maxDurationHelp': "How long one dictation may run. Recording stops cleanly at this length and transcribes what was recorded. Longer dictations take proportionally longer to transcribe, and some models work less accurately on very long recordings.";
     readonly 'settings.maxDuration2Minutes': "2 minutes";

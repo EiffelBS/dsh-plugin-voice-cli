@@ -7,6 +7,17 @@ Installation and setup guidance lives in [`README.md`](README.md).
 
 ### Added
 
+- **Read-aloud scope.** Under the reading voice settings, **Read-aloud
+  scope** chooses what the local Listen buttons may read: **Both** (the
+  default — composer Listen buttons, automatic read-after-insert, and the
+  Listen actions on assistant replies), the **chat draft only**, or
+  **assistant replies only**. The composer Listen button and the automatic
+  reading belong to the draft side, so an assistant-only scope hides the
+  composer button and silences the automatic reading; a draft-only scope
+  hides the per-message actions. The per-message Listen reads only the
+  final reply text — never the thinking, tool calls, or other process
+  narration above it.
+
 - **Quick voice options in the composer.** The gear button beside the
   microphone now opens a small popup with the **Speech model** and **Reading
   voice** choices at the top — the same installed models and the same

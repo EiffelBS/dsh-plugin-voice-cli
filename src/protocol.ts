@@ -56,6 +56,7 @@ export const SETTINGS_KEYS = [
   'ttsVoice',
   'ttsLanguage',
   'autoReadAfterInsert',
+  'readAloudScope',
 ] as const
 
 export type SettingsKey = (typeof SETTINGS_KEYS)[number]
@@ -131,6 +132,14 @@ export interface VoiceCliSettings {
    * historical insertion-only behaviour.
    */
   autoReadAfterInsert: string
+  /**
+   * Which texts read-aloud may read, stored as 'both' (the default), 'draft',
+   * or 'assistant'. 'draft' keeps the composer Listen button and the
+   * automatic read-after-insert; 'assistant' keeps only the per-message
+   * Listen actions on finalized assistant replies; 'both' keeps every
+   * surface. Anything else falls back to 'both'.
+   */
+  readAloudScope: string
 }
 
 /**
@@ -234,6 +243,23 @@ export type AutoReadAfterInsertMode = (typeof AUTO_READ_AFTER_INSERT_OPTIONS)[nu
  */
 export function normalizeAutoReadAfterInsert(value: unknown): AutoReadAfterInsertMode {
   return typeof value === 'string' && value.trim() === 'on' ? 'on' : 'off'
+}
+
+/** Texts read-aloud may read: the composer draft, assistant replies, or both (the default). */
+export const READ_ALOUD_SCOPE_OPTIONS = ['both', 'draft', 'assistant'] as const
+export type ReadAloudScope = (typeof READ_ALOUD_SCOPE_OPTIONS)[number]
+
+/**
+ * Resolve a stored read-aloud scope setting to one of the offered scopes.
+ * Anything else — including a missing value — falls back to 'both', so a
+ * hand-edited config cannot hide every Listen surface by surprise.
+ */
+export function normalizeReadAloudScope(value: unknown): ReadAloudScope {
+  if (typeof value !== 'string') return 'both'
+  const trimmed = value.trim()
+  return (READ_ALOUD_SCOPE_OPTIONS as readonly string[]).includes(trimmed)
+    ? trimmed as ReadAloudScope
+    : 'both'
 }
 
 export type VoiceCliErrorCode =

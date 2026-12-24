@@ -43,7 +43,7 @@ function status(overrides: Partial<VoiceCliStatus> = {}): VoiceCliStatus {
     settings: {
       cliPath: 'C:/audio/audiocpp_cli.exe', modelsRoot: '', model: '', backend: 'auto', language: 'fr',
       pythonPath: '', modelManagerPath: '', maxDurationSeconds: '120', persistentServer: 'off', idleUnloadMs: '0',
-      dictationMode: 'toggle', silenceStopSeconds: '0', ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off',
+      dictationMode: 'toggle', silenceStopSeconds: '0', ttsModel: '', ttsVoice: '', ttsLanguage: 'auto', autoReadAfterInsert: 'off', readAloudScope: 'both',
     },
     editable: true,
     maxDurationSeconds: 120,
@@ -127,9 +127,9 @@ afterEach(() => {
 })
 
 describe('ListenMessageButton', () => {
-  it('resolves the surrounding assistant prose and the draft text blocks', () => {
+  it('resolves the surrounding assistant prose and the draft text blocks', async () => {
     const { host } = renderMessageButton()
-    const button = screen.getByRole('button', { name: en.listenMessage })
+    const button = await screen.findByRole('button', { name: en.listenMessage })
     expect(assistantTextForAction(button)).toBe('Bonjour le monde')
     const editor = document.createElement('div')
     editor.innerHTML = '<p>Premier paragraphe.</p><p>Deuxième paragraphe.</p>'
@@ -161,7 +161,7 @@ describe('ListenMessageButton', () => {
 
   it('explains the missing reading voice and offers the settings', async () => {
     const { openSettings } = renderMessageButton()
-    fireEvent.click(screen.getByRole('button', { name: en.listenMessage }))
+    fireEvent.click(await screen.findByRole('button', { name: en.listenMessage }))
     expect(await screen.findByText(en.listenNoModel)).toBeTruthy()
     expect(apiMocks.speakText).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: en.openSettings }))
@@ -171,11 +171,22 @@ describe('ListenMessageButton', () => {
   it('reads the message aloud and stops from the same button', async () => {
     apiMocks.fetchStatus.mockResolvedValue(status({ ttsModelId: 'kokoro_82m_q8_0' }))
     renderMessageButton()
-    fireEvent.click(screen.getByRole('button', { name: en.listenMessage }))
+    fireEvent.click(await screen.findByRole('button', { name: en.listenMessage }))
     await waitFor(() => expect(apiMocks.speakText).toHaveBeenCalledWith('Bonjour le monde', expect.any(AbortSignal)))
     await waitFor(() => expect(screen.getByRole('button', { name: en.stopListening })).toBeTruthy())
     fireEvent.click(screen.getByRole('button', { name: en.stopListening }))
     expect(playerMocks.stops[0]).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.getByRole('button', { name: en.listenMessage })).toBeTruthy())
+  })
+
+  it('renders nothing when the read-aloud scope is draft-only', async () => {
+    apiMocks.fetchStatus.mockResolvedValue(status({
+      settings: { ...status().settings, readAloudScope: 'draft' },
+    }))
+    renderMessageButton()
+    await waitFor(() => expect(apiMocks.fetchStatus).toHaveBeenCalled())
+    // Let the mount fetch settle into its scope decision.
+    await waitFor(() => expect(screen.queryByRole('button', { name: en.listenMessage })).toBeNull())
+    expect(apiMocks.speakText).not.toHaveBeenCalled()
   })
 })
