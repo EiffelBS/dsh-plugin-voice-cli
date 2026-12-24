@@ -22,6 +22,9 @@
     "dictation",
     "speech-to-text",
     "asr",
+    "text-to-speech",
+    "tts",
+    "read-aloud",
     "audio.cpp"
   ],
   "type": "module",
