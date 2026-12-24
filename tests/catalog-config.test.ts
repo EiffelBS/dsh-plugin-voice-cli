@@ -471,6 +471,19 @@ describe('model catalog', () => {
     expect(catalog.downloads.map(model => model.id)).toContain('alpha_q8')
   })
 
+  it('does not offer unsupported-kind packages for download but still lists them when installed', () => {
+    const { root, modelsRoot, specsDir } = catalogFixture()
+    writeSpec(specsDir, 'gamma_asr.json', spec({
+      family: 'gamma_asr',
+      package_defaults: { download: { kind: 'unsupported', reason: 'local conversion only' } },
+    }))
+    const catalog = readCatalog(join(root, 'release', 'audiocpp_cli.exe'), modelsRoot)
+    expect(catalog.downloads.some(model => model.family === 'gamma_asr')).toBe(false)
+    // Files already on disk still count as installed and stay listed: the
+    // fixture's Alpha-ASR-GGUF payload satisfies the gamma packages too.
+    expect(catalog.models.some(model => model.family === 'gamma_asr')).toBe(true)
+  })
+
   it('discovers the spec folder beside the CLI or above a shared model store', () => {
     const { root, modelsRoot, specsDir } = catalogFixture()
     expect(findSpecsDir(join(root, 'release'), modelsRoot)).toBe(specsDir)

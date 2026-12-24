@@ -18,6 +18,14 @@ export interface SpecPackage {
     isDefault: boolean;
     /** Size announced by the catalog for this package, when the spec carries one. */
     sizeBytes: number | null;
+    /**
+     * Effective download kind from the spec (`packages[].download.kind`, else
+     * `package_defaults.download.kind`), or '' when the spec declares none.
+     * Only snapshot kinds are installable by the model managers today.
+     */
+    downloadKind: string;
+    /** Whether a manager can actually install this package by download. */
+    downloadable: boolean;
 }
 export interface SpecFamily {
     family: string;

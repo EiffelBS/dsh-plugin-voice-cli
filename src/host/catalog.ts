@@ -46,6 +46,7 @@ type RawSpec = {
   options?: unknown
   ui?: unknown
   capabilities?: unknown
+  package_defaults?: unknown
 }
 
 type RawPackage = {
@@ -84,6 +85,14 @@ export interface SpecPackage {
   isDefault: boolean
   /** Size announced by the catalog for this package, when the spec carries one. */
   sizeBytes: number | null
+  /**
+   * Effective download kind from the spec (`packages[].download.kind`, else
+   * `package_defaults.download.kind`), or '' when the spec declares none.
+   * Only snapshot kinds are installable by the model managers today.
+   */
+  downloadKind: string
+  /** Whether a manager can actually install this package by download. */
+  downloadable: boolean
 }
 
 export interface SpecFamily {
@@ -448,6 +457,34 @@ export function findSpecsDirForCli(cliPath: string, modelsRoot: string): string 
  * whose runtime entry point the spec `sources` declaration must still
  * resolve in full — see declaredEntryPoint).
  */
+/** Download kinds the model managers can actually install today. */
+const SUPPORTED_DOWNLOAD_KINDS: ReadonlySet<string> = new Set(['huggingface_snapshot', 'modelscope_snapshot'])
+
+/**
+ * Effective download kind of one package: its own `download.kind`, else the
+ * spec's `package_defaults.download.kind`, else '' (undeclared, as in older
+ * catalogs). Packages declared with any other kind — notably 'unsupported',
+ * used when only a local conversion is approved — cannot be downloaded by
+ * either manager and must not be offered as downloads.
+ */
+function effectiveDownloadKind(spec: RawSpec, pkg: RawPackage): string {
+  const own = (typeof pkg.download === 'object' && pkg.download !== null)
+    ? text((pkg.download as Record<string, unknown>).kind)
+    : ''
+  if (own !== '') return own
+  const defaults = (typeof spec.package_defaults === 'object' && spec.package_defaults !== null)
+    ? spec.package_defaults as Record<string, unknown>
+    : {}
+  const defaultDownload = (typeof defaults.download === 'object' && defaults.download !== null)
+    ? defaults.download as Record<string, unknown>
+    : {}
+  return text(defaultDownload.kind)
+}
+
+function isSupportedDownloadKind(kind: string): boolean {
+  return kind === '' || SUPPORTED_DOWNLOAD_KINDS.has(kind)
+}
+
 function parseSpecPackages(spec: RawSpec, allowMultiGguf: boolean): SpecPackage[] | undefined {
   const packages: SpecPackage[] = []
   if (!Array.isArray(spec.packages)) return undefined
@@ -489,6 +526,7 @@ function parseSpecPackages(spec: RawSpec, allowMultiGguf: boolean): SpecPackage[
       if (declared === undefined) continue
       entry = declared
     }
+    const downloadKind = effectiveDownloadKind(spec, pkg)
     packages.push({
       id,
       displayName: text(pkg.display_name),
@@ -500,6 +538,8 @@ function parseSpecPackages(spec: RawSpec, allowMultiGguf: boolean): SpecPackage[
       entryDeclaredBySpec: declaresExplicitEntry(spec),
       isDefault: pkg.default === true,
       sizeBytes: announcedSizeBytes(pkg),
+      downloadKind,
+      downloadable: isSupportedDownloadKind(downloadKind),
     })
   }
   return packages
@@ -730,8 +770,9 @@ export function readCatalog(cliPath: string, modelsRootSetting: string): Catalog
     }
     // Once a family has an installed package, do not advertise another
     // precision of the same family as a suggested download.
-    if (!familyInstalled && compatible.length > 0) {
-      const chosenDownload = compatible.find(pkg => pkg.isDefault) ?? compatible[0]!
+    const downloadable = compatible.filter(pkg => pkg.downloadable)
+    const chosenDownload = downloadable.find(pkg => pkg.isDefault) ?? downloadable[0]
+    if (!familyInstalled && chosenDownload !== undefined) {
       downloads.push({
         id: chosenDownload.id,
         family: family.family,
@@ -795,8 +836,9 @@ export function readCatalog(cliPath: string, modelsRootSetting: string): Catalog
         compatible.push(pkg)
       }
     }
-    if (!familyInstalled && compatible.length > 0) {
-      const chosenDownload = compatible.find(pkg => pkg.isDefault) ?? compatible[0]!
+    const downloadable = compatible.filter(pkg => pkg.downloadable)
+    const chosenDownload = downloadable.find(pkg => pkg.isDefault) ?? downloadable[0]
+    if (!familyInstalled && chosenDownload !== undefined) {
       vadDownloads.push({
         id: chosenDownload.id,
         family: family.family,
@@ -854,8 +896,9 @@ export function readCatalog(cliPath: string, modelsRootSetting: string): Catalog
         compatible.push(pkg)
       }
     }
-    if (!familyInstalled && compatible.length > 0) {
-      const chosenDownload = compatible.find(pkg => pkg.isDefault) ?? compatible[0]!
+    const downloadable = compatible.filter(pkg => pkg.downloadable)
+    const chosenDownload = downloadable.find(pkg => pkg.isDefault) ?? downloadable[0]
+    if (!familyInstalled && chosenDownload !== undefined) {
       ttsDownloadsList.push({
         id: chosenDownload.id,
         family: family.family,
