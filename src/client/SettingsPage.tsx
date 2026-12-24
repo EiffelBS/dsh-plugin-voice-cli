@@ -23,7 +23,6 @@ import { CopyIcon, FileIcon, FolderIcon, PasteIcon, StarIcon } from './icons.tsx
 import {
   AUDIO_CPP_CREATOR_AVATAR_URL,
   AUDIO_CPP_CREATOR_NAME,
-  AUDIO_CPP_CREATOR_URL,
   AUDIO_CPP_LATEST_RELEASE_URL,
   AUDIO_CPP_REPO_URL,
   VOICE_CLI_REPO_URL,
@@ -606,7 +605,18 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
       {style}
       <section className="vc-settings" aria-label={t('settings.heading')}>
         <div className="vc-settingsHead">
-          <h3 className="vc-settingsTitle">{t('settings.heading')}</h3>
+          <div className="vc-settingsHeadRow">
+            <h3 className="vc-settingsTitle">{t('settings.heading')}</h3>
+            <a
+              className="vc-secondary vc-starButton"
+              href={VOICE_CLI_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span className="vc-starIcon"><StarIcon size={15} /></span>
+              {t('credits.starPlugin')}
+            </a>
+          </div>
           <p className="vc-settingsIntro">{t('settings.intro')}</p>
           <div className="vc-shortcutHelp">
             <p className="vc-help">{t('settings.shortcutHint')}</p>
@@ -667,32 +677,18 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
             <p className="vc-help">{t('install.hint')}</p>
           </div>
           <div className="vc-credits">
-            <p className="vc-creditText">
-              {t('credits.poweredBy')}{' '}
-              <a className="vc-creditLink" href={AUDIO_CPP_REPO_URL} target="_blank" rel="noopener noreferrer">
-                <img
-                  className="vc-creditAvatar"
-                  src={AUDIO_CPP_CREATOR_AVATAR_URL}
-                  alt=""
-                  width={20}
-                  height={20}
-                  loading="lazy"
-                />
-                audio.cpp
-              </a>{' '}
-              {t('credits.createdBy')}{' '}
-              <a className="vc-creditLink" href={AUDIO_CPP_CREATOR_URL} target="_blank" rel="noopener noreferrer">
-                @{AUDIO_CPP_CREATOR_NAME}
-              </a>
-            </p>
-            <a
-              className="vc-secondary vc-starButton"
-              href={VOICE_CLI_REPO_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <StarIcon size={15} />
-              {t('credits.starPlugin')}
+            <a className="vc-creditBadge" href={AUDIO_CPP_REPO_URL} target="_blank" rel="noopener noreferrer">
+              <img
+                className="vc-creditAvatar"
+                src={AUDIO_CPP_CREATOR_AVATAR_URL}
+                alt=""
+                width={26}
+                height={26}
+                loading="lazy"
+              />
+              <span className="vc-creditBadgeBy">{t('credits.poweredBy')}</span>
+              <span className="vc-creditBadgeName">audio.cpp</span>
+              <span className="vc-creditBadgeBy">{t('credits.createdBy')} @{AUDIO_CPP_CREATOR_NAME}</span>
             </a>
           </div>
         </section>

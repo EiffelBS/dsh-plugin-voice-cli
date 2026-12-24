@@ -143,9 +143,7 @@ describe('SettingsPage', () => {
       en['install.windows'],
       en['install.macos'],
       en['install.linux'],
-      'audio.cpp',
-      '@0xShug0',
-      en['credits.starPlugin'],
+      `${en['credits.poweredBy']}audio.cpp${en['credits.createdBy']} @0xShug0`,
     ])
     for (const link of links.slice(0, 3)) {
       expect(link.href).toBe('https://github.com/0xShug0/audio.cpp/releases/latest')
@@ -155,10 +153,10 @@ describe('SettingsPage', () => {
     const repoLink = links[3]!
     expect(repoLink.href).toBe('https://github.com/0xShug0/audio.cpp')
     expect(repoLink.querySelector('img')?.getAttribute('src')).toContain('github.com/0xShug0.png')
-    expect(links[4]!.href).toBe('https://github.com/0xShug0')
-    expect(links[5]!.href).toBe('https://github.com/EiffelBS/dsh-plugin-voice-cli')
-    expect(links[5]!.target).toBe('_blank')
-    expect(links[5]!.rel).toBe('noopener noreferrer')
+    const starLink = screen.getByRole('link', { name: en['credits.starPlugin'] }) as HTMLAnchorElement
+    expect(starLink.href).toBe('https://github.com/EiffelBS/dsh-plugin-voice-cli')
+    expect(starLink.target).toBe('_blank')
+    expect(starLink.rel).toBe('noopener noreferrer')
   })
 
   it('opens DSH keyboard shortcuts from the settings card and reports when it cannot', async () => {
