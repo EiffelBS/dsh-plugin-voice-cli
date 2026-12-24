@@ -200,28 +200,34 @@ export function assistantTextForAction(anchor: HTMLElement | null): string {
   if (tail === null) return ''
   const tailText = proseTextOf(tail, anchor)
   if (tailText !== '') return tailText
-  const plainText = plainTextOfTail(tail, anchor)
-  if (plainText !== '') return plainText
   let container: HTMLElement | null = tail.parentElement
+  let plainRoot: HTMLElement | null = null
   while (container !== null && container !== anchor.ownerDocument.body) {
     if (container.querySelectorAll('[data-turn-tail]').length > 1) break
+    plainRoot = container
     const text = proseTextOf(container, tail)
     if (text !== '') return text
     container = container.parentElement
+  }
+  // Bare-text replies (no prose elements) can sit either inside the tail
+  // or in the markdown body beside it, while the tail's own action row
+  // carries metadata text (usage, clock time) that must never be read.
+  if (plainRoot !== null) {
+    const plainText = plainTextOf(plainRoot, anchor, tail)
+    if (plainText !== '') return plainText
   }
   return ''
 }
 
 /**
  * Plain-text fallback for replies the shell renders without prose block
- * elements (a short greeting can be a bare text node in the tail): every
- * text node of the tail that is neither inside a button (the action rows)
+ * elements (a short greeting can be a bare text node beside the tail):
+ * every text node of the turn container that is neither inside a button
  * nor inside a process subtree (thinking/tool calls) nor inside our own
- * action span, joined in document order. Buttons carry accessible names,
- * not reply text, so skipping them keeps copy/like labels out of the
- * reading.
+ * action span nor inside the tail's action row (whose usage/clock
+ * metadata is not reply text), joined in document order.
  */
-function plainTextOfTail(tail: Element, anchor: Element): string {
+function plainTextOf(container: Element, anchor: Element, tail: Element): string {
   const pieces: string[] = []
   // Our own action span (it carries a <style> block whose CSS text must
   // never be read) is skipped as a whole subtree.
@@ -238,10 +244,15 @@ function plainTextOfTail(tail: Element, anchor: Element): string {
       if (element === ownRoot || element === anchor || anchor.contains(element)) continue
       if (element.tagName === 'BUTTON' || element.tagName === 'STYLE' || element.tagName === 'SCRIPT') continue
       if (element.closest('[data-turn-process], [data-turn-process-messages], [data-turn-process-tool-calls], [data-turn-process-subagents]') !== null) continue
+      // The tail's action row (copy/like/share, token usage, clock time)
+      // lives inside the tail; metadata there is never reply text.
+      if (element !== tail && tail.contains(element)
+        && typeof element.className === 'string'
+        && element.className.toLowerCase().includes('actions')) continue
       visit(element)
     }
   }
-  visit(tail)
+  visit(container)
   return pieces.join(' ').replace(/\s+/g, ' ').trim()
 }
 

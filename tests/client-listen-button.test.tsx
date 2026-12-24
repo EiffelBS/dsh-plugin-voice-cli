@@ -175,6 +175,34 @@ describe('ListenMessageButton', () => {
     expect(assistantTextForAction(anchor)).toBe('Salut ! Ça va super, merci — et toi ?')
   })
 
+  it('reads a bare-text reply beside the tail, never the action-row metadata', () => {
+    const host = document.createElement('div')
+    const turn = document.createElement('div')
+    const process = document.createElement('button')
+    process.setAttribute('data-turn-process', '6')
+    process.textContent = 'Terminé en 17s'
+    const markdown = document.createElement('div')
+    markdown.append(document.createTextNode('Salut ! Ça va super, merci — et toi, comment ça va de ton côté ?'))
+    const tail = document.createElement('div')
+    tail.setAttribute('data-turn-tail', '6')
+    const actions = document.createElement('div')
+    actions.className = 'x_actions'
+    const copyButton = document.createElement('button')
+    copyButton.textContent = 'Copier'
+    const usage = document.createElement('span')
+    usage.textContent = 'Utilisation Jeton 15.9K'
+    const clock = document.createElement('span')
+    clock.textContent = '13:36'
+    const anchor = document.createElement('span')
+    anchor.className = 'vc-listenAction'
+    actions.append(copyButton, usage, clock, anchor)
+    tail.append(actions)
+    turn.append(process, markdown, tail)
+    host.append(turn)
+    document.body.append(host)
+    expect(assistantTextForAction(anchor)).toBe('Salut ! Ça va super, merci — et toi, comment ça va de ton côté ?')
+  })
+
   it('explains the missing reading voice and offers the settings', async () => {
     const { openSettings } = renderMessageButton()
     fireEvent.click(await screen.findByRole('button', { name: en.listenMessage }))
