@@ -195,10 +195,10 @@ export declare const en: {
     readonly 'settings.diagnosticModelAuto': "Model in use: {model} (chosen automatically)";
     readonly 'settings.diagnosticModelNamed': "Model in use: {model}";
     readonly 'settings.diagnosticModelsFolder': "Models folder: {value}";
-    readonly 'settings.diagnosticServer': "Speech model kept ready between dictations: {value}";
-    readonly 'settings.diagnosticServerOff': "off";
-    readonly 'settings.diagnosticServerReady': "on and ready";
-    readonly 'settings.diagnosticServerStopped': "on, starting on the next dictation";
+    readonly 'settings.diagnosticServer': "Persistent audio.cpp server: {value}";
+    readonly 'settings.diagnosticServerOff': "off (audiocpp_cli is launched for each dictation)";
+    readonly 'settings.diagnosticServerReady': "on, warm and ready";
+    readonly 'settings.diagnosticServerStopped': "on, not started yet (starts on the next dictation)";
     readonly 'settings.diagnosticServerStarting': "on, starting now";
     readonly 'settings.diagnosticServerFailed': "on but unavailable right now (standard dictation is used instead)";
     readonly 'settings.diagnosticManagerReady': "Model manager: ready";

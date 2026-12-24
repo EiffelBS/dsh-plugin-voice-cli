@@ -865,31 +865,32 @@ export function SettingsPage(props: SettingsPageProps): ReactNode {
             </div>
           </div>
 
+          <div className="vc-field">
+            <label className="vc-fieldLabel" htmlFor={`${baseId}-persistent-server`}>{t('settings.persistentServerLabel')}</label>
+            <div className="vc-fieldControl">
+              <select
+                id={`${baseId}-persistent-server`}
+                className="vc-select"
+                value={persistentServerValue}
+                onChange={(event) => updateField('persistentServer', event.target.value)}
+                disabled={lockedForEdit}
+              >
+                <option value="off">{t('settings.persistentServerOff')}</option>
+                <option value="on">{t('settings.persistentServerOn')}</option>
+              </select>
+              {persistentServerValue === 'on' && status.server.state === 'ready' ? (
+                <p className="vc-help">{t('settings.persistentServerReady')}</p>
+              ) : persistentServerValue === 'on' && status.server.state === 'failed' ? (
+                <p className="vc-help">{t('settings.persistentServerFailed')}</p>
+              ) : (
+                <p className="vc-help">{t('settings.persistentServerHelp')}</p>
+              )}
+            </div>
+          </div>
+
           <details className="vc-advanced">
             <summary>{t('settings.advanced')}</summary>
             <div className="vc-advancedBody">
-              <div className="vc-field">
-                <label className="vc-fieldLabel" htmlFor={`${baseId}-persistent-server`}>{t('settings.persistentServerLabel')}</label>
-                <div className="vc-fieldControl">
-                  <select
-                    id={`${baseId}-persistent-server`}
-                    className="vc-select"
-                    value={persistentServerValue}
-                    onChange={(event) => updateField('persistentServer', event.target.value)}
-                    disabled={lockedForEdit}
-                  >
-                    <option value="off">{t('settings.persistentServerOff')}</option>
-                    <option value="on">{t('settings.persistentServerOn')}</option>
-                  </select>
-                  {persistentServerValue === 'on' && status.server.state === 'ready' ? (
-                    <p className="vc-help">{t('settings.persistentServerReady')}</p>
-                  ) : persistentServerValue === 'on' && status.server.state === 'failed' ? (
-                    <p className="vc-help">{t('settings.persistentServerFailed')}</p>
-                  ) : (
-                    <p className="vc-help">{t('settings.persistentServerHelp')}</p>
-                  )}
-                </div>
-              </div>
               <div className="vc-field">
                 <label className="vc-fieldLabel" htmlFor={`${baseId}-server-idle-unload`}>{t('settings.idleUnloadLabel')}</label>
                 <div className="vc-fieldControl">

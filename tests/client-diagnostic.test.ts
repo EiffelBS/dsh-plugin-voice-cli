@@ -79,7 +79,7 @@ describe('buildDiagnosticReport', () => {
       'Installed models: 2; downloadable models offered: 1',
       'Model in use: Parakeet-TDT 0.6B v3 Q8_0 GGUF (chosen automatically)',
       'Models folder: E:/tools/audio/models (default folder beside the program)',
-      'Speech model kept ready between dictations: off',
+      'Persistent audio.cpp server: off (audiocpp_cli is launched for each dictation)',
       'Model manager: ready (Python script at E:/tools/audio/tools/model_manager_v2.py; Python: python, version 3.13.15)',
       'Setup problem: none (ready to dictate)',
     ])
@@ -87,9 +87,11 @@ describe('buildDiagnosticReport', () => {
 
   it('reports the persistent-server state in plain words', () => {
     expect(buildDiagnosticReport(status({ server: { state: 'ready' } }), t))
-      .toContain('Speech model kept ready between dictations: on and ready')
+      .toContain('Persistent audio.cpp server: on, warm and ready')
     expect(buildDiagnosticReport(status({ server: { state: 'failed' } }), t))
-      .toContain('Speech model kept ready between dictations: on but unavailable right now (standard dictation is used instead)')
+      .toContain('Persistent audio.cpp server: on but unavailable right now (standard dictation is used instead)')
+    expect(buildDiagnosticReport(status({ server: { state: 'off' } }), t))
+      .toContain('Persistent audio.cpp server: off (audiocpp_cli is launched for each dictation)')
   })
 
   it('does not mark an explicitly configured models folder as the default', () => {
