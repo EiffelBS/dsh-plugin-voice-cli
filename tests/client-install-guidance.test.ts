@@ -35,6 +35,14 @@ describe('clientOsFromNavigator', () => {
 })
 
 describe('buildGuidedInstallPrompt', () => {
+  it('warns upfront that installation needs a full-access session', () => {
+    for (const topic of ['python', 'audio-cpp'] as const) {
+      const prompt = buildGuidedInstallPrompt(topic, 'windows')
+      expect(prompt).toContain('danger-full-access')
+      expect(prompt).toContain('restricted session cannot write outside this workspace')
+      expect(prompt).toContain('stop before starting')
+    }
+  })
   it('asks for confirmation before installing and uses only official Python channels', () => {
     const prompt = buildGuidedInstallPrompt('python', 'windows')
     expect(prompt).toContain('Help me install Python 3')

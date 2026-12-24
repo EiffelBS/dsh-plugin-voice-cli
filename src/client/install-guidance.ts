@@ -71,6 +71,7 @@ function supervisedIntro(what: string): string[] {
     '',
     'Please work step by step:',
     '- Explain each step in plain language, in my language.',
+    '- First check your access level: installing software needs a session with full access (danger-full-access). A restricted session cannot write outside this workspace or run system installers and would get stuck — if you do not have full access, stop before starting and tell me to reopen this in a new full-access session instead of working around the restriction.',
     '- Ask me to confirm before you run anything that installs software, needs administrator rights, or changes system settings. My sending this message is not yet that confirmation.',
     '- Use only the official sources named below; do not download installers or binaries from anywhere else.',
   ]
