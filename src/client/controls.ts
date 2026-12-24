@@ -200,6 +200,8 @@ export function assistantTextForAction(anchor: HTMLElement | null): string {
   if (tail === null) return ''
   const tailText = proseTextOf(tail, anchor)
   if (tailText !== '') return tailText
+  const plainText = plainTextOfTail(tail, anchor)
+  if (plainText !== '') return plainText
   let container: HTMLElement | null = tail.parentElement
   while (container !== null && container !== anchor.ownerDocument.body) {
     if (container.querySelectorAll('[data-turn-tail]').length > 1) break
@@ -208,6 +210,39 @@ export function assistantTextForAction(anchor: HTMLElement | null): string {
     container = container.parentElement
   }
   return ''
+}
+
+/**
+ * Plain-text fallback for replies the shell renders without prose block
+ * elements (a short greeting can be a bare text node in the tail): every
+ * text node of the tail that is neither inside a button (the action rows)
+ * nor inside a process subtree (thinking/tool calls) nor inside our own
+ * action span, joined in document order. Buttons carry accessible names,
+ * not reply text, so skipping them keeps copy/like labels out of the
+ * reading.
+ */
+function plainTextOfTail(tail: Element, anchor: Element): string {
+  const pieces: string[] = []
+  // Our own action span (it carries a <style> block whose CSS text must
+  // never be read) is skipped as a whole subtree.
+  const ownRoot = anchor.closest('.vc-listenAction')
+  const visit = (node: Node): void => {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType === 3) {
+        const text = (child.textContent ?? '').replace(/\s+/g, ' ').trim()
+        if (text !== '') pieces.push(text)
+        continue
+      }
+      if (child.nodeType !== 1) continue
+      const element = child as Element
+      if (element === ownRoot || element === anchor || anchor.contains(element)) continue
+      if (element.tagName === 'BUTTON' || element.tagName === 'STYLE' || element.tagName === 'SCRIPT') continue
+      if (element.closest('[data-turn-process], [data-turn-process-messages], [data-turn-process-tool-calls], [data-turn-process-subagents]') !== null) continue
+      visit(element)
+    }
+  }
+  visit(tail)
+  return pieces.join(' ').replace(/\s+/g, ' ').trim()
 }
 
 /**

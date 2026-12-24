@@ -159,6 +159,22 @@ describe('ListenMessageButton', () => {
     expect(assistantTextForAction(anchor)).toBe('Réponse finale')
   })
 
+  it('reads a bare-text reply with no prose elements, excluding action labels', () => {
+    const host = document.createElement('div')
+    const tail = document.createElement('div')
+    tail.setAttribute('data-turn-tail', '5')
+    tail.append(document.createTextNode('Salut ! Ça va super, merci — et toi ?'))
+    const actions = document.createElement('div')
+    const copyButton = document.createElement('button')
+    copyButton.textContent = 'Copier'
+    const anchor = document.createElement('span')
+    actions.append(copyButton, anchor)
+    tail.append(actions)
+    host.append(tail)
+    document.body.append(host)
+    expect(assistantTextForAction(anchor)).toBe('Salut ! Ça va super, merci — et toi ?')
+  })
+
   it('explains the missing reading voice and offers the settings', async () => {
     const { openSettings } = renderMessageButton()
     fireEvent.click(await screen.findByRole('button', { name: en.listenMessage }))
