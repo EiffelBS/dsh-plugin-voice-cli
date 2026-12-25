@@ -13,6 +13,7 @@
  */
 import { useId } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import type { VoiceCliStatus } from '../protocol.ts'
 import type { TranscriptionHistoryEntry } from './history.ts'
 import { CheckIcon, CloseIcon, CopyIcon } from './icons.tsx'
@@ -88,7 +89,10 @@ export function QuickOptionsPanel(props: QuickOptionsPanelProps): ReactNode {
   const ttsVoiceValue = status !== null && status.settings.ttsVoice !== '' && ttsVoices.includes(status.settings.ttsVoice)
     ? status.settings.ttsVoice
     : ''
-  return (
+  // Portalled to the body (like the program picker) so the panel escapes
+  // the composer subtree's stacking context: shell session/context
+  // popovers paint at the root and used to cover this popup.
+  return createPortal(
     <div
       ref={panelRef}
       className="vc-historyPanel vc-quickPanel"
@@ -305,6 +309,7 @@ export function QuickOptionsPanel(props: QuickOptionsPanelProps): ReactNode {
           onClick={props.onOpenFullSettings}
         >{t('quickOpenFullSettings')}</button>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

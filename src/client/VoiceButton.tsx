@@ -1482,19 +1482,43 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
       }
     }
     const onResize = (): void => {
-      quickGenerationRef.current += 1
-      setOptionsOpen(false)
-      setConfirmClear(false)
+      // Layout shifts (window resize, shell panels opening/closing) move
+      // the gear button: stay glued to it inside the viewport instead of
+      // closing or drifting off-screen.
+      const button = optionsBtnRef.current
+      if (button !== null) {
+        setOptionsPos(quickPanelPosition(button.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight }))
+      }
     }
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
     window.addEventListener('resize', onResize)
+    window.visualViewport?.addEventListener('resize', onResize)
     return () => {
       document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('resize', onResize)
+      window.visualViewport?.removeEventListener('resize', onResize)
     }
   }, [optionsOpen, closeOptions])
+
+  // Self-correct the open-time estimate against the panel's real measured
+  // box: zoom, transforms, or a shell layout that shifted between the
+  // click and the mount can otherwise leave an edge outside the viewport.
+  useLayoutEffect(() => {
+    if (!optionsOpen) return
+    const panel = optionsPanelRef.current
+    if (panel === null) return
+    const rect = panel.getBoundingClientRect()
+    setOptionsPos(pos => {
+      let left = pos.left
+      let bottom = pos.bottom
+      if (rect.right > window.innerWidth - 8) left = Math.max(8, left - (rect.right - (window.innerWidth - 8)))
+      if (rect.left < 8) left = 8
+      if (rect.top < 8) bottom = Math.max(8, bottom - (8 - rect.top))
+      return left === pos.left && bottom === pos.bottom ? pos : { left, bottom }
+    })
+  }, [optionsOpen])
 
   // Keep focus in the draft when a toolbar control is pressed with the mouse;
   // keyboard activation still focuses the buttons normally.

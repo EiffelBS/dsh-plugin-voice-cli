@@ -34,7 +34,7 @@ export const CLIENT_CSS = `
 .vc-ghost:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 .vc-ghost:disabled { opacity: .5; cursor: default; }
 
-.vc-historyPanel { position: fixed; z-index: 10000; display: flex; flex-direction: column; width: min(340px, calc(100vw - 16px)); max-height: min(420px, calc(100vh - 16px)); box-sizing: border-box; padding: 10px 12px 12px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 12px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); box-shadow: 0 14px 44px rgba(0, 0, 0, .28); font-size: 12px; line-height: 1.45; }
+.vc-historyPanel { position: fixed; z-index: 1000000; display: flex; flex-direction: column; width: min(340px, calc(100vw - 16px)); max-height: min(420px, calc(100vh - 16px)); box-sizing: border-box; padding: 10px 12px 12px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 12px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); box-shadow: 0 14px 44px rgba(0, 0, 0, .28); font-size: 12px; line-height: 1.45; }
 .vc-historyHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; }
 .vc-historyTitle { font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--dsw-alias-label-primary); }
 .vc-historyClose { width: 26px; height: 26px; }
