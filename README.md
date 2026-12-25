@@ -79,7 +79,7 @@ dsh plugin --profile web add dsh-plugin-voice-cli
 Pinned to a version:
 
 ```sh
-dsh plugin --profile web add dsh-plugin-voice-cli@0.3.0
+dsh plugin --profile web add dsh-plugin-voice-cli@0.3.1
 ```
 
 From a local checkout (build first if you changed sources):
@@ -93,7 +93,7 @@ dsh plugin --profile web add link:/absolute/path/to/dsh-plugin-voice-cli
 From GitHub, pinned to a release tag:
 
 ```sh
-dsh plugin --profile web add github:EiffelBS/dsh-plugin-voice-cli#v0.3.0
+dsh plugin --profile web add github:EiffelBS/dsh-plugin-voice-cli#v0.3.1
 ```
 
 Use the profile you actually run (`--profile web` for a standalone web server; choose your Desktop profile when installing into DSH Desktop). Restart the DSH instance after adding the bundle, then confirm **Voice CLI** appears under **Plugins**.

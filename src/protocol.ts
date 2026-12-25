@@ -6,7 +6,7 @@
 export const PACKAGE_NAME = 'dsh-plugin-voice-cli'
 export const API_PREFIX = '/api/voice-cli'
 /** Plugin version reported in status and in the copyable diagnostic. Kept in step with package.json by test. */
-export const PLUGIN_VERSION = '0.3.0'
+export const PLUGIN_VERSION = '0.3.1'
 
 /** Recording lengths offered in settings, in seconds (2, 5, and 10 minutes). */
 export const RECORDING_DURATION_OPTIONS = [120, 300, 600] as const

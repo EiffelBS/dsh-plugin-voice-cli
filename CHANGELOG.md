@@ -3,6 +3,17 @@
 What changed in each release, written for the people using the plugin.
 Installation and setup guidance lives in [`README.md`](README.md).
 
+## 0.3.1 - 2026-12-25
+
+### Fixed
+
+- **Quick-options popup stays on screen.** The gear popup could slide off
+  the right edge, hide underneath the DSH session panel, or grow over the
+  whole window height when the transcription history was long, pushing
+  its model and voice choices out of view. The popup is now clamped
+  inside the viewport on both axes, sits above the session panel, and
+  caps its history list with its own scroll so the choices always stay
+  visible at the top.
 
 ## 0.3.0 - 2026-12-24
 
