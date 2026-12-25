@@ -53,7 +53,8 @@ describe('buildGuidedInstallPrompt', () => {
     expect(prompt).toContain('py --version')
     expect(prompt).toContain('python --version')
     expect(prompt).toContain('Voice CLI plugin settings')
-    expect(prompt).toContain('Do not change the Voice CLI plugin configuration yourself')
+    expect(prompt).toContain('apply the Python path to the Voice CLI plugin settings')
+    expect(prompt).toContain('Never change any other setting')
   })
 
   it('adapts the Python prompt to macOS and Linux routes', () => {
@@ -91,6 +92,9 @@ describe('buildGuidedInstallPrompt', () => {
     expect(prompt).toContain('model_specs')
     expect(prompt).toContain('"audio.cpp program" field')
     expect(prompt).toContain('Detect automatically')
+    expect(prompt).toContain('apply the installed program path to the Voice CLI plugin settings')
+    expect(prompt).toContain('never show me file paths, key names, or config formats')
+    expect(prompt).toContain('Never change any other setting')
   })
 
   it('adapts the audio.cpp prompt to macOS and Linux assets', () => {
@@ -107,10 +111,12 @@ describe('buildGuidedInstallPrompt', () => {
     expect(linux).not.toContain('cudart')
   })
 
-  it('never asks the agent to change plugin configuration itself', () => {
+  it('lets the agent save the path only with confirmation, one key at a time', () => {
     for (const os of ['windows', 'macos', 'linux', 'unknown'] as const) {
       const prompt = buildGuidedInstallPrompt('audio-cpp', os)
-      expect(prompt, os).toContain('do not edit its settings files')
+      expect(prompt, os).toContain('apply the installed program path to the Voice CLI plugin settings')
+      expect(prompt, os).toContain('(only that one path value')
+      expect(prompt, os).toContain('Never change any other setting')
       expect(prompt, os).toContain('Ask me to confirm before')
       expect(prompt, os).toContain('only from the official latest release')
     }

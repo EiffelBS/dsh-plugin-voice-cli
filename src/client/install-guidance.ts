@@ -107,8 +107,7 @@ function pythonPromptForOs(os: GuidedInstallOs): string[] {
   }
   lines.push(
     '',
-    'When Python 3 answers --version, finish by telling me to go back to the Voice CLI plugin settings page in DSH: model downloads there find Python automatically. If they still do not, the settings page has an Advanced field "Python for downloads" where the full path to the python executable can be entered.',
-    'Do not change the Voice CLI plugin configuration yourself; I will do that in the settings page.',
+    'When Python 3 answers --version, finish by asking me in plain language whether I want you to go ahead and apply the Python path to the Voice CLI plugin settings for me, so the setup is fully done. If I confirm, save it into my DSH web profile\'s saved settings for this plugin (only that one path value, and only when PATH probing alone would not find Python), then confirm in plain words that it is saved — never show me file paths, key names, or config formats. Tell me to reopen the Voice CLI settings page to confirm model downloads are ready (restarting DSH if the page still cannot find Python). If I decline, just tell me to go back to the Voice CLI plugin settings page in DSH: model downloads there find Python automatically, and the Advanced field "Python for downloads" takes the full path. Never change any other setting.',
   )
   return lines
 }
@@ -150,8 +149,7 @@ function audioCppPromptForOs(os: GuidedInstallOs): string[] {
   }
   lines.push(
     '',
-    'When the version check passes, finish by giving me the full path of the program file (`audiocpp_cli.exe` on Windows, `audiocpp_cli` otherwise) and telling me to paste it into the Voice CLI plugin settings page in DSH, in the "audio.cpp program" field — or to use "Choose program…" there. If the folder holding the program is on the PATH, "Detect automatically" in the settings finds it on its own. (On macOS and Linux the settings also look in the usual program folders such as `~/.local/bin`.)',
-    'Do not change the Voice CLI plugin configuration yourself, and do not edit its settings files; I will enter the path in the settings page myself.',
+    'When the version check passes, finish by asking me in plain language whether I want you to go ahead and apply the installed program path to the Voice CLI plugin settings for me, so the setup is fully done. If I confirm, save it into my DSH web profile\'s saved settings for this plugin (only that one path value: the full path of `audiocpp_cli.exe` on Windows, `audiocpp_cli` otherwise), then confirm in plain words that it is saved — never show me file paths, key names, or config formats. Tell me to reopen the Voice CLI settings page to confirm it reports the program ready (restarting DSH if it still shows the program missing). If I decline, give me that full path and tell me to paste it into the Voice CLI plugin settings page in DSH, in the "audio.cpp program" field — or to use "Choose program…" there. If the folder holding the program is on the PATH, "Detect automatically" in the settings finds it on its own (on macOS and Linux the settings also look in the usual program folders such as `~/.local/bin`). Never change any other setting.',
   )
   return lines
 }
