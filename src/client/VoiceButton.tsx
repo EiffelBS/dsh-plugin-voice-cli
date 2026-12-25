@@ -28,6 +28,29 @@ import {
   type VoiceControl,
 } from './controls.ts'
 import { addToHistory, clearHistory, loadHistory, type TranscriptionHistoryEntry } from './history.ts'
+
+/** Width of the quick-options popup, matching `.vc-historyPanel`. */
+const QUICK_PANEL_WIDTH = 340
+/** Tallest the quick-options popup may grow, matching `.vc-quickPanel`. */
+const QUICK_PANEL_MAX_HEIGHT = 560
+
+/**
+ * Fixed position for the quick-options popup, clamped so the whole panel
+ * stays inside the viewport: horizontally against either edge, and
+ * vertically so its top (combos first) never leaves the screen even when
+ * the composer button sits high in the window.
+ */
+export function quickPanelPosition(
+  buttonRect: { readonly right: number; readonly top: number },
+  viewport: { readonly width: number; readonly height: number },
+): { left: number; bottom: number } {
+  const width = Math.min(QUICK_PANEL_WIDTH, viewport.width - 16)
+  const left = Math.min(Math.max(buttonRect.right - width, 8), Math.max(8, viewport.width - 8 - width))
+  const maxHeight = Math.min(QUICK_PANEL_MAX_HEIGHT, viewport.height - 16)
+  const desiredBottom = Math.max(8, viewport.height - buttonRect.top + 8)
+  const maxBottom = Math.max(8, viewport.height - 16 - maxHeight)
+  return { left, bottom: Math.min(desiredBottom, maxBottom) }
+}
 import { CloseIcon, GearIcon, MicrophoneIcon, SpeakerIcon, StopIcon, UndoIcon } from './icons.tsx'
 import { readingVoicePatch, speechModelPatch } from './model-selection.ts'
 import { QuickOptionsPanel } from './QuickOptionsPanel.tsx'
@@ -1293,7 +1316,6 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     if (!opened) setFeedback({ key: 'setupManual', tone: 'error', action: 'none' })
   }, [openSettings])
 
-  const QUICK_PANEL_WIDTH = 340
 
   // Fresh status every time the popup opens, and a retry path after a failed
   // load: the choices always edit the selections the Host currently resolves.
@@ -1394,11 +1416,7 @@ function VoiceButtonView(props: VoiceButtonViewProps): ReactNode {
     setQuickLoadFailed(false)
     const button = optionsBtnRef.current
     if (button !== null) {
-      const rect = button.getBoundingClientRect()
-      const width = Math.min(QUICK_PANEL_WIDTH, window.innerWidth - 16)
-      const left = Math.min(Math.max(rect.right - width, 8), Math.max(8, window.innerWidth - 8 - width))
-      const bottom = Math.max(8, window.innerHeight - rect.top + 8)
-      setOptionsPos({ left, bottom })
+      setOptionsPos(quickPanelPosition(button.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight }))
     }
     setOptionsOpen(true)
     void loadQuickStatus()

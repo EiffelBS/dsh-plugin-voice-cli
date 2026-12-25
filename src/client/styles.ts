@@ -34,7 +34,7 @@ export const CLIENT_CSS = `
 .vc-ghost:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 .vc-ghost:disabled { opacity: .5; cursor: default; }
 
-.vc-historyPanel { position: fixed; z-index: 1000; display: flex; flex-direction: column; width: min(340px, calc(100vw - 16px)); max-height: min(420px, calc(100vh - 24px)); box-sizing: border-box; padding: 10px 12px 12px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 12px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); box-shadow: 0 14px 44px rgba(0, 0, 0, .28); font-size: 12px; line-height: 1.45; }
+.vc-historyPanel { position: fixed; z-index: 10000; display: flex; flex-direction: column; width: min(340px, calc(100vw - 16px)); max-height: min(420px, calc(100vh - 16px)); box-sizing: border-box; padding: 10px 12px 12px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 12px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); box-shadow: 0 14px 44px rgba(0, 0, 0, .28); font-size: 12px; line-height: 1.45; }
 .vc-historyHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; }
 .vc-historyTitle { font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--dsw-alias-label-primary); }
 .vc-historyClose { width: 26px; height: 26px; }
@@ -54,14 +54,14 @@ export const CLIENT_CSS = `
 .vc-listenNotice { font-size: 12px; line-height: 1.45; color: var(--dsw-alias-state-error-primary); }
 .vc-historyFoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; padding-top: 10px; }
 .vc-historyClear { color: var(--dsw-alias-state-error-primary); }
-.vc-quickPanel { max-height: min(560px, calc(100vh - 24px)); }
-.vc-quickSection { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; margin-bottom: 4px; border-bottom: 0.5px solid var(--dsw-alias-border-l1); }
+.vc-quickPanel { max-height: min(560px, calc(100vh - 16px)); overflow: hidden; }
+.vc-quickSection { display: flex; flex: none; flex-direction: column; gap: 8px; padding-bottom: 10px; margin-bottom: 4px; border-bottom: 0.5px solid var(--dsw-alias-border-l1); }
 .vc-quickField { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .vc-quickLabel { font-weight: 500; line-height: 1.4; color: var(--dsw-alias-label-primary); }
 .vc-quickLoading { display: flex; align-items: center; gap: 8px; margin: 2px 0; color: var(--dsw-alias-label-secondary); }
 .vc-quickRetry { display: flex; }
 .vc-quickHistory { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
-.vc-quickHistory .vc-historyList { flex: 1 1 auto; }
+.vc-quickHistory .vc-historyList { flex: 1 1 auto; max-height: 180px; }
 .vc-quickFoot { display: flex; justify-content: flex-end; padding-top: 10px; margin-top: 2px; border-top: 0.5px solid var(--dsw-alias-border-l1); }
 .vc-settings { display: flex; flex-direction: column; gap: 16px; margin: 8px 0 18px; padding: 16px 0 14px; border-top: 0.5px solid var(--dsw-alias-border-l1); border-bottom: 0.5px solid var(--dsw-alias-border-l1); font-size: 13px; line-height: 1.5; color: var(--dsw-alias-label-primary); }
 .vc-settingsHead { display: flex; flex-direction: column; gap: 4px; }

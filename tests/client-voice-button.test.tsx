@@ -89,7 +89,7 @@ vi.mock('../src/client/recorder.ts', async (importOriginal) => {
 import { ApiFailure } from '../src/client/api.ts'
 import { voiceControlForTarget, type VoiceControl } from '../src/client/controls.ts'
 import { RecorderError } from '../src/client/recorder.ts'
-import { VoiceButton } from '../src/client/VoiceButton.tsx'
+import { VoiceButton, quickPanelPosition } from '../src/client/VoiceButton.tsx'
 import type { Translate } from '../src/client/VoiceButton.tsx'
 
 const t: Translate = (key, params) => {
@@ -319,6 +319,27 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   for (const host of hosts.splice(0)) host.remove()
+})
+
+describe('quickPanelPosition', () => {
+  it('keeps the panel inside the right edge when the button is at the edge', () => {
+    const pos = quickPanelPosition({ right: 1512, top: 900 }, { width: 1512, height: 982 })
+    expect(pos.left).toBe(1512 - 8 - 340)
+    expect(pos.bottom).toBeGreaterThanOrEqual(8)
+  })
+
+  it('keeps the panel top on screen when the button sits high in the window', () => {
+    const pos = quickPanelPosition({ right: 900, top: 120 }, { width: 1512, height: 982 })
+    // Panel top = height - bottom - panelHeight stays >= 8.
+    expect(982 - pos.bottom - 560).toBeGreaterThanOrEqual(8)
+    expect(pos.bottom).toBeLessThan(982 - 120 + 8)
+  })
+
+  it('fits a small viewport without negative offsets', () => {
+    const pos = quickPanelPosition({ right: 320, top: 40 }, { width: 360, height: 480 })
+    expect(pos.left).toBe(8)
+    expect(pos.bottom).toBe(8)
+  })
 })
 
 describe('VoiceButton', () => {

@@ -1,5 +1,21 @@
 import type { ReactNode } from 'react';
 import { type UseChatLike, type UseSessionLike } from './assistant-auto-read.ts';
+/**
+ * Fixed position for the quick-options popup, clamped so the whole panel
+ * stays inside the viewport: horizontally against either edge, and
+ * vertically so its top (combos first) never leaves the screen even when
+ * the composer button sits high in the window.
+ */
+export declare function quickPanelPosition(buttonRect: {
+    readonly right: number;
+    readonly top: number;
+}, viewport: {
+    readonly width: number;
+    readonly height: number;
+}): {
+    left: number;
+    bottom: number;
+};
 export type Translate = (key: string, params?: Record<string, string | number>) => string;
 export interface ComposerInputActions {
     /** Capture the current draft cursor and revision for a later insertText call. */
