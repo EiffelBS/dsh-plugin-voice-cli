@@ -3,6 +3,26 @@
 What changed in each release, written for the people using the plugin.
 Installation and setup guidance lives in [`README.md`](README.md).
 
+## 0.3.2 - 2026-12-25
+
+### Fixed
+
+- **Quick-options popup stays above shell popovers.** Depending on the
+  shell layout, the gear popup could still hide underneath the DSH
+  session/context popovers or drift off the right edge when the layout
+  moved after opening. It is now rendered at the page root above those
+  popovers, follows the gear button on layout changes, and corrects
+  itself once against its measured box so it always lands fully inside
+  the window.
+
+### Changed
+
+- **Guided setup can finish the job.** When a guided installation
+  session (for the audio.cpp program or for Python) verifies the
+  install, the agent now offers to apply the installed path to the
+  plugin settings for you — in plain words, with your confirmation —
+  instead of leaving you a path to paste yourself.
+
 ## 0.3.1 - 2026-12-25
 
 ### Fixed
