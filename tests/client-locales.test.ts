@@ -69,20 +69,22 @@ describe('DSH interface locale coverage', () => {
     }
   })
 
-  it('declares localized metadata and validates the one-image detail document for every language', () => {
+  it('declares localized metadata and validates the simplified detail presentation for every language', () => {
     for (const locale of localeIds) {
       const metadata = JSON.parse(readUtf8(resolve(root, 'locale', `${locale}.json`))) as {
         meta: { title: string; description: string; detail: string }
       }
       expect(metadata.meta.title, locale).toBe('Voice CLI')
       expect(metadata.meta.description, locale).toContain('audio.cpp')
-      expect(metadata.meta.description, locale).toContain(releaseUrl)
       expect(metadata.meta.detail, locale).toBe(locale === 'en' ? 'docs/DETAIL.md' : `docs/DETAIL.${locale}.md`)
       expect(existsSync(resolve(root, metadata.meta.detail)), locale).toBe(true)
       const detail = readUtf8(resolve(root, metadata.meta.detail)).trim().split(/\r?\n/)
-      expect(detail, locale).toHaveLength(1)
-      expect(detail[0], locale).toMatch(/^!\[[^\]]+\]\(preview\.svg\)$/)
-      expect(existsSync(resolve(root, dirname(metadata.meta.detail), 'preview.svg'))).toBe(true)
+      const detailText = detail.join('\n')
+      expect(detail[0], locale).toBe('# Voice CLI')
+      expect(detail.length, locale).toBeGreaterThan(10)
+      expect(detailText, locale).toContain(releaseUrl)
+      expect(detailText, locale).not.toContain('preview.svg')
+      expect(detail.filter(line => line.startsWith('## ')), locale).toHaveLength(5)
     }
   })
 })

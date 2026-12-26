@@ -3,6 +3,23 @@
 What changed in each release, written for the people using the plugin.
 Installation and setup guidance lives in [`README.md`](README.md).
 
+## 0.3.3 - 2026-12-26
+
+### Changed
+
+- **The settings page adapts to the narrower Plugins pane.** Recent DSH
+  layouts give the plugin detail pane less width, which squeezed the
+  path fields and pushed their buttons onto awkward lines. Fields now
+  stack label-over-control based on the pane's own width instead of
+  the window width, and path inputs hold a readable minimum before
+  their buttons wrap.
+- **The Preview tab now presents the plugin.** It shows a short
+  structured overview in all eight languages — dictate, listen aloud,
+  shortcuts and voice options, settings, and requirements, with the
+  exact button names — instead of a single illustration. Bundle
+  summaries are shorter as a result; the audio.cpp download link
+  moved into the overview's requirements section.
+
 ## 0.3.2 - 2026-12-25
 
 ### Fixed
